@@ -47,6 +47,10 @@ const CHROME_PATH = process.env.CHROME_PATH || '';
 
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3000/api';
 
+// В окружении агента заданы http(s)_proxy: axios по умолчанию уводит запросы в прокси,
+// и проверки localhost получают 503. Для e2e прокси не нужен нигде.
+axios.defaults.proxy = false;
+
 async function waitForBackend(maxRetries = 30, delay = 1000): Promise<boolean> {
   console.log('   Waiting for backend...');
   for (let i = 0; i < maxRetries; i++) {

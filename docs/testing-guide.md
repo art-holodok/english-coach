@@ -82,7 +82,12 @@ node scripts/ui-check.mjs --url http://localhost:3000/admin --expect "h1\" --ful
 Скрипт запускает Chromium с `--host-resolver-rules=MAP en-coach.duckdns.org 192.168.9.165`
 (LAN-IP того же сервера/Caddy/сертификата) и `--no-proxy-server` (иначе запрос уйдёт в HTTP-прокси).
 
-Важно: dev-frontend слушает только `::1` → используй `http://localhost:3000`, а не `127.0.0.1`.
+Важно про окружение агента:
+- dev-frontend слушает только `::1` → `http://localhost:3000`, а не `127.0.0.1`;
+- в шелле заданы `http_proxy`/`https_proxy` (`192.168.9.50:10809`). Chromium и axios из-за этого
+  уводят **даже localhost** в прокси → 503/таймауты. Поэтому в `scripts/ui-check.mjs` и
+  `e2e/global-setup.ts` прокси отключён явно (`--no-proxy-server`, `axios.defaults.proxy = false`),
+  а браузеру прода дополнительно подменяется DNS (`--host-resolver-rules`).
 
 ### 2. MCP-браузер `chrome-devtools` — интерактивные проверки локального стенда
 
