@@ -64,6 +64,25 @@ test.describe('My Feature', () => {
 4. Не используйте `waitForTimeout()` — используйте `expect().toBeVisible()`
 5. Для API-вызовов используйте `axios` напрямую (не через `page.evaluate()`)
 
+## Браузер для UI-проверок (chrome-devtools MCP)
+
+Для визуальных/поведенческих проверок есть MCP-сервер `chrome-devtools` — headless Chromium,
+запускается автоматически, отдельный Chrome на `:9222` поднимать не нужно.
+
+| Что есть | Команда/факт |
+|---|---|
+| Навигация | `chrome-devtools_navigate { url }` |
+| Скриншот | `chrome-devtools_screenshot { filePath }` → `screenshots/*.png` (не коммитится) |
+| DOM / клики / сеть / консоль | `chrome-devtools_evaluate { script }` |
+| Запуск субагента | **только `async: true`** — в foreground-детях MCP-тулы не подгружаются |
+
+Ограничения (осознанные, не баги): slim-набор — нет `take_snapshot`/`click`/`fill`;
+**нет эмуляции viewport** (мобильная вёрстка — только приближённо); консоль не читается ретроспективно.
+Подробно — `.pi/agents/browser-checker.md`.
+
+Что проверять этой связкой: локальный стенд (`http://localhost:3000`, backend на `3001`).
+Внешние домены с этой машины недоступны (нет публичного DNS); прод — только косвенно через `curl --resolve ...:192.168.9.165`.
+
 ## CDP режим (опционально)
 
 Для запуска тестов в реальном браузере (не headless):

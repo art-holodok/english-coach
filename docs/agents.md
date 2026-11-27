@@ -24,7 +24,7 @@
 
 | Субагент | Вызов | Назначение |
 |----------|-------|------------|
-| `browser-checker` | `@browser-checker проверь страницу` | Вся браузерная работа — навигация, скриншоты, консоль, DOM, сетевой анализ. **Никогда не вызывать `chrome_devtools_*` инструменты напрямую** — делегируйте этому субагенту. |
+| `browser-checker` | `@browser-checker проверь страницу` | Вся браузерная работа: навигация, скриншоты, DOM/сеть/консоль. **Только этот субагент** — `chrome-devtools_*` напрямую не вызывать. |
 | `docs-maintainer` | `@docs-maintainer обнови docs` | Обновляет `docs/` после изменений в коде. Сравнивает текущий код с документацией и вносит точечные правки. Вызывать после каждой задачи. |
 | `test-runner` | `@test-runner запусти тесты` | Запускает e2e тесты и возвращает отчёт (pass/fail с ошибками). Не чинит код — только отчёт. |
 | `test-fixer` | `@test-fixer почини тесты` | Запускает тесты, анализирует ошибки, чинит root cause в коде, перезапускает, подтверждает passing. |
@@ -55,13 +55,20 @@
 ## Правила
 
 1. **Не запускайте сервисы** — используйте `logs/backend.log` и `logs/frontend.log` для дебага.
-2. **Не вызывать `chrome_devtools_*` напрямую** — вся браузерная работа через `@browser-checker`.
-3. **E2E-тесты импортируйте от `@playwright/test`** напрямую, используйте `{ page }` fixture.
-4. **Всегда используйте полные URL** в E2E (не относительные пути).
-5. **Не коммитьте `.env.local`, `*.sqlite`, `logs/`, `test-results/`** — см. `.gitignore`. `.env.local` переопределяет `.env` (креды S3/MinIO); шаблон `apps/backend/.env.local.example`.
-6. **JWT-secret**: замените `dev-secret-change-me` в production.
-7. **Порядок маршрутов**: статические пути (`users/count`, `users`) ДО параметризованных (`:id`).
-8. **После изменений в коде** — вызывайте `@docs-maintainer` для обновления документации.
+2. **Браузер — только через `@browser-checker`.** MCP-сервер `chrome-devtools` (`--headless --isolated --slim`)
+   даёт три инструмента: `chrome-devtools_navigate`, `chrome-devtools_screenshot`, `chrome-devtools_evaluate`.
+   Всё остальное (клики, формы, DOM, сеть) — через `evaluate`. Эмуляции viewport нет → мобильная вёрстка
+   проверяется только приближённо (см. `.pi/agents/browser-checker.md`).
+3. **Субагент с MCP-тулами обязан запускаться в фоне** (`async: true`): foreground-дети не подгружают
+   ambient-расширения, и `chrome-devtools_*` в их тулсете отсутствуют (известная грабля, ловилась на
+   `school_angara_website`). Запуск в фоне — иначе агент отчитается «инструмент недоступен».
+4. **Скриншоты** — в `screenshots/<что-проверял>-<YYYYMMDD-HHMM>.png`; каталог в `.gitignore`.
+5. **E2E-тесты импортируйте от `@playwright/test`** напрямую, используйте `{ page }` fixture.
+6. **Всегда используйте полные URL** в E2E (не относительные пути).
+7. **Не коммитьте `.env.local`, `*.sqlite`, `logs/`, `test-results/`** — см. `.gitignore`. `.env.local` переопределяет `.env` (креды S3/MinIO); шаблон `apps/backend/.env.local.example`.
+8. **JWT-secret**: замените `dev-secret-change-me` в production.
+9. **Порядок маршрутов**: статические пути (`users/count`, `users`) ДО параметризованных (`:id`).
+10. **После изменений в коде** — вызывайте `@docs-maintainer` для обновления документации.
 
 ## Контекстные файлы
 

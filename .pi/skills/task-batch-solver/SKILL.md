@@ -186,6 +186,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 ## Ограничения (из AGENTS.md)
 - **Ты (оркестратор) не пишешь код и не запускаешь dev-серверы/e2e/браузер.** Весь код — через `code-solver`/`e2e-writer`/`test-fixer`; прогоны — через `test-runner`; доки — через `docs-maintainer`; браузер — через `browser-checker` (если понадобится).
 - Один коммит на задачу (код + e2e + docs); оформление задачи можно влить через `--amend`.
+- **`browser-checker` — только в фоне** (`async: true`): в foreground-детях MCP-тулы (`chrome-devtools_*`) не подгружаются. В slim-наборе три инструмента — `navigate`/`screenshot`/`evaluate`; клики, формы, DOM и сеть — через `evaluate`.
 - Пиши на русском.
 - Соблюдай архитектуру из корневого `AGENTS.md`.
 
