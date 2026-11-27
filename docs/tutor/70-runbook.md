@@ -89,6 +89,26 @@ curl -sS "https://www.duckdns.org/update?domains=en-coach&token=$TOKEN&ip=<ZT-IP
 Ограничения: десктоп держит сколько угодно сетей одновременно, **мобильные — только одну**;
 подсети разных сетей не должны совпадать, managed-маршрута `0.0.0.0/0` быть не должно.
 
+### Мобильный интернет (LTE/5G): что знать
+
+Домашний интернет сервера — **за CGNAT оператора** (`100.64.0.0/10`), входящие извне невозможны.
+Поэтому с мобильных данных путь идёт через NAT-punching ZeroTier и поднимается **не сразу: ~40–60 с**
+после смены сети (Wi-Fi → LTE). Первое открытие страницы может дать таймаут — просто открыть ещё раз.
+
+Что проверить, если с мобильного не открывается:
+
+```bash
+zerotier-cli peers | grep <ZT-адрес-телефона>   # ждём LEAF DIRECT/RELAY с латентностью и свежим lastRX
+```
+
+- В приложении ZT на Android должно быть включено **«Allow mobile data»** (иначе VPN выпускает только Wi-Fi);
+- Android разрешает **один VPN за раз** — AdGuard/другой VPN/Always-on VPN от чужого приложения надо выключить;
+- отключить battery optimization для ZeroTier (Pixel агрессивно усыпляет VPN);
+- в access-логе Caddy должен быть `client_ip` телефона: `docker exec english-tutor-caddy-1 grep <ZT-IP> /data/access.log`.
+
+Если узел не появляется в `peers` вообще — оператор режет UDP: тогда рабочий путь только через релей ZT,
+а для постоянной работы без Wi-Fi потребуется другой канал (публичный хост/туннель) — это архитектурное решение, не правка конфига (R19).
+
 ## 3. Первый запуск
 
 ```bash
@@ -162,6 +182,9 @@ docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
 | `curl` к домену изнутри своей же сети идёт мимо и отдаёт `000` | в окружении задан `https_proxy` — добавить `--noproxy '*'` (или `--resolve ... :<LAN-IP>` вместе с `--noproxy`) |
 | `502` от Caddy | frontend не поднялся: `docker compose logs frontend`, `curl frontend:3000` изнутри app-net |
 | PWA не устанавливается | открыт `http://`, а не `https://`; либо сертификат невалиден |
+| С телефона по мобильным данным сайт не открывается, по Wi-Fi — открывается | норма для первого захода: путь поднимается ~40–60 с (CGNAT дома, punching через ZT). Повторить открытие; проверить «Allow mobile data» в ZT, отсутствие второго VPN, battery optimization, и узел в `zerotier-cli peers` (§2.1) |
+| Телефона нет в `zerotier-cli peers` с мобильного | узел не авторизован в Members, либо ZT не получил VPN-слот (другой VPN), либо оператор режет UDP 9993/443 |
+| Сайт открылся на Mac, но не на телефоне | сравнивать не «работает/нет», а `client_ip` в `/data/access.log`: если запросов с ZT-IP телефона нет — проблема в ZT-пути, а не в Caddy |
 | Продление не пришло | `docker compose logs caddy | grep -i renew`; срок: `openssl s_client -connect en-coach.duckdns.org:443 -servername en-coach.duckdns.org </dev/null 2>/dev/null | openssl x509 -noout -dates` (R16) |
 
 ## 8. Обновление приложения
