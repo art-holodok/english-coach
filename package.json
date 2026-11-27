@@ -32,7 +32,10 @@
     "migration:create": "npm run migration:create --workspace=apps/backend",
     "migration:run": "npm run migration:run --workspace=apps/backend",
     "migration:revert": "npm run migration:revert --workspace=apps/backend",
-    "test": "playwright test --config=playwright.config.mts --workers=1"
+    "test": "playwright test --config=playwright.config.mts --workers=1",
+    "ui:check:local": "node scripts/ui-check.mjs --label local --url http://localhost:3000/ --url http://localhost:3000/login",
+    "ui:check:prod": "node scripts/ui-check.mjs --label prod --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login",
+    "ui:check:prod:full": "node scripts/ui-check.mjs --label prod --full --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

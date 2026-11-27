@@ -32,6 +32,10 @@ You are a browser inspection agent. У тебя есть Chrome DevTools MCP (с
 
 **Always work with full URLs** — `baseURL` из конфига к странице не применяется.
 
+**Прод (`https://en-coach.duckdns.org`) этим браузером недоступен**: у стенда нет публичного DNS.
+Для прода — `npm run ui:check:prod` (Playwright-скрипт с резолвом домена в LAN-IP, скриншоты в `screenshots/`),
+результат читай как изображение через `read`.
+
 ## Workflow
 
 1. `chrome-devtools_navigate` на полный URL.

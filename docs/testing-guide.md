@@ -64,24 +64,38 @@ test.describe('My Feature', () => {
 4. Не используйте `waitForTimeout()` — используйте `expect().toBeVisible()`
 5. Для API-вызовов используйте `axios` напрямую (не через `page.evaluate()`)
 
-## Браузер для UI-проверок (chrome-devtools MCP)
+## Браузер для UI-проверок — два инструмента
 
-Для визуальных/поведенческих проверок есть MCP-сервер `chrome-devtools` — headless Chromium,
-запускается автоматически, отдельный Chrome на `:9222` поднимать не нужно.
+### 1. Скрипт `scripts/ui-check.mjs` — локально **и** прод (детерминированно)
 
-| Что есть | Команда/факт |
+Главный способ: открывает страницы headless-Chromium, снимает скриншоты в `screenshots/`,
+собирает ошибки консоли/исключения/упавшие запросы/HTTP>=400, отдаёт exit code.
+
+```bash
+npm run ui:check:local     # http://localhost:3000/ + /login
+npm run ui:check:prod      # https://en-coach.duckdns.org/ + /login (через LAN-IP сервера)
+node scripts/ui-check.mjs --url http://localhost:3000/admin --expect "h1\" --full --strict
+```
+
+Почему для прода нужен скрипт, а не MCP-браузер: у агента **нет публичного DNS**
+(`en-coach.duckdns.org` не резолвится), а A-запись домена указывает на ZeroTier-IP `10.36.28.40`.
+Скрипт запускает Chromium с `--host-resolver-rules=MAP en-coach.duckdns.org 192.168.9.165`
+(LAN-IP того же сервера/Caddy/сертификата) и `--no-proxy-server` (иначе запрос уйдёт в HTTP-прокси).
+
+Важно: dev-frontend слушает только `::1` → используй `http://localhost:3000`, а не `127.0.0.1`.
+
+### 2. MCP-браузер `chrome-devtools` — интерактивные проверки локального стенда
+
+| Что есть | Как |
 |---|---|
 | Навигация | `chrome-devtools_navigate { url }` |
-| Скриншот | `chrome-devtools_screenshot { filePath }` → `screenshots/*.png` (не коммитится) |
-| DOM / клики / сеть / консоль | `chrome-devtools_evaluate { script }` |
+| Скриншот | `chrome-devtools_screenshot { filePath }` |
+| DOM / клики / сеть | `chrome-devtools_evaluate { script }` |
 | Запуск субагента | **только `async: true`** — в foreground-детях MCP-тулы не подгружаются |
 
-Ограничения (осознанные, не баги): slim-набор — нет `take_snapshot`/`click`/`fill`;
-**нет эмуляции viewport** (мобильная вёрстка — только приближённо); консоль не читается ретроспективно.
-Подробно — `.pi/agents/browser-checker.md`.
-
-Что проверять этой связкой: локальный стенд (`http://localhost:3000`, backend на `3001`).
-Внешние домены с этой машины недоступны (нет публичного DNS); прод — только косвенно через `curl --resolve ...:192.168.9.165`.
+Slim-набор: нет `take_snapshot`/`click`/`fill`, нет эмуляции viewport (мобильная вёрстка — только приближённо),
+консоль не читается ретроспективно. Подробно — `.pi/agents/browser-checker.md`. Внешние домены MCP-браузеру
+недоступны (см. п.1) — для прода скриншоты снимает скрипт, их можно прочитать как изображения.
 
 ## CDP режим (опционально)
 

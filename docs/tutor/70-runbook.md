@@ -194,6 +194,7 @@ cd /srv/tutor
 git pull
 cd docker && docker compose --env-file env -f compose.tutor.yml up -d --build
 curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz   # smoke-проверка
+npm run ui:check:prod                                        # скриншоты + ошибки консоли/запросов (из корня репо)
 ```
 
 Без blue-green и CI (D16): короткий простой при пересборке принят.
