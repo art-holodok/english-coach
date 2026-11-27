@@ -1,0 +1,58 @@
+# =============================================================================
+# Caddyfile — единственная точка входа (443).
+#
+# Домен en-coach.duckdns.org резолвится в ZeroTier-IP LXC: наружу ничего не
+# публикуется, но Let's Encrypt валидирует владение доменом по DNS (DNS-01),
+# поэтому публичный доступ к серверу не нужен (D19).
+#
+# Переменные окружения (docker/env):
+#   DOMAIN         — en-coach.duckdns.org
+#   DUCKDNS_TOKEN  — токен из личного кабинета DuckDNS
+#   ACME_EMAIL     — email для Let's Encrypt
+# =============================================================================
+
+{
+	log {
+		level INFO
+	}
+
+	# ACME по умолчанию — Let's Encrypt (Caddy сам продлевает сертификаты).
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	tls {
+		# DuckDNS хранит ровно одну TXT-запись (_acme-challenge) — для apex
+		# сертификата этого достаточно. Wildcard одновременно с apex не
+		# запрашивать: значения перезапишут друг друга.
+		dns duckdns {
+			api_token {env.DUCKDNS_TOKEN}
+			resolver 8.8.8.8:53
+		}
+		# DNS-01 у DuckDNS применяется почти мгновенно; 15 секунд гасят
+		# редкие случаи, когда проверка видит старые NS-кеши (R16).
+		propagation_delay 15s
+	}
+
+	# Health-check для деплой-скрипта и мониторинга.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Всё остальное — Nuxt (он сам проксирует /api/** → backend:3001,
+	# поэтому отдельный маршрут для API здесь не нужен).
+	reverse_proxy frontend:3000 {
+		# Стриминг ответов LLM не должен буферизоваться.
+		flush_interval -1
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+		format console
+	}
+}

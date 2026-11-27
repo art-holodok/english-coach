@@ -1,0 +1,119 @@
+# =============================================================================
+# Production compose — персональный репетитор английского.
+#
+# Схема (см. docs/tutor/20-architecture.md):
+#
+#   интернет ✗ / LAN + ZeroTier ✓
+#        │
+#        ▼
+#      caddy :443  ← DNS-01 (DuckDNS), наружу сервер не публикуется (D19)
+#        │
+#        ▼
+#     frontend (Nuxt SSR) ──/api/**──► backend (NestJS + SQLite)
+#                                          │
+#                                          └─(позже) agent-net → pi-worker
+#
+# Почему НЕ nginx-proxy/blue-green из шаблона: один пользователь, простой
+# не критичен, docker.sock монтировать не хотим (D16, D19).
+#
+# Запуск:  cd docker && cp env.tutor.example env
+#          docker compose --env-file env -f compose.tutor.yml up -d --build
+# (--env-file обязателен: DOMAIN/DUCKDNS_TOKEN/ACME_EMAIL берутся из docker/env,
+#  а compose по умолчанию ищет .env)
+# =============================================================================
+
+name: english-tutor
+
+services:
+  caddy:
+    build:
+      context: ./caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"     # только редирект на https внутри LAN/ZT
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is required}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?DUCKDNS_TOKEN is required}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - app-net
+    mem_limit: 128m
+    depends_on:
+      - frontend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile.frontend
+    restart: unless-stopped
+    environment:
+      # SSR-фетч ходит напрямую к backend по имени сервиса в app-net.
+      NUXT_API_BASE: http://backend:3001/api
+      NUXT_PUBLIC_API_BASE: /api
+    networks:
+      - app-net
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  backend:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      - ./env
+    environment:
+      NODE_ENV: production
+      DB_TYPE: sqlite
+      DB_SQLITE_PATH: /data/tutor.sqlite
+      DB_SYNCHRONIZE: "false"
+      CORS_ORIGIN: https://${DOMAIN}
+      # Агент появится на этапе 6; до тех пор переменная не используется.
+      AGENT_URL: http://pi-worker:3010
+    volumes:
+      - ./volumes/data:/data            # SQLite + файлы (вне любых синков, D15)
+      - ./volumes/backups:/backups      # сюда пишет scripts/backup-sqlite.sh
+    networks:
+      - app-net
+      - agent-net
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3001/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # --- Этап 6: pi-worker (изолирован, только agent-net) ---------------------
+  # pi-worker:
+  #   build: ../agent/worker
+  #   restart: unless-stopped
+  #   environment: { PI_PROVIDER_KEY: ${PI_PROVIDER_KEY} }
+  #   volumes:
+  #     - ../agent/workspace:/workspace
+  #   networks: [agent-net]
+  #   mem_limit: 768m
+  #   security_opt: ["no-new-privileges:true"]
+
+networks:
+  app-net:
+  agent-net:
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,20 @@
+# Несекретные переменные окружения production-стенда (деплой).
+# Мёржатся с secret.enc.yaml в docker/deploy_ci.sh (secret перекрывает public).
+# Ключи — ВЕРХНИМ регистром: они экспортируются как переменные окружения.
+#
+# GENERIC PASS-THROUGH: любая переменная, добавленная в этот файл (или в
+# secret.enc.yaml), автоматически уезжает на сервер в docker/env — править
+# деплой-скрипты не нужно. Исключение — базовые ключи деплоя
+# (SSH_*, DEPLOY_*, DOMAIN, PROJECT_*, BRAND_*, ADMIN_*, PROXY_DIR, ...).
+
+# SSH_HOST: <адрес сервера>        # заполнить перед первым деплоем
+SSH_USER: root
+SSH_PORT: 22
+# DOMAIN: <домен проекта>          # A-запись должна указывать на SSH_HOST
+# LETSENCRYPT_EMAIL: <email для Let's Encrypt>
+PROJECT_NAME: english-coach
+BRAND_TITLE: English Coach
+# Подзаголовок под названием в хедере (пустой по умолчанию — не рендерится)
+#BRAND_SUBTITLE: ""
+BRAND_FAVICON_URL: /favicon.svg
+ADMIN_LOGIN: admin

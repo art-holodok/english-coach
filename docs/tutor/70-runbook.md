@@ -1,0 +1,184 @@
+# 70 · Runbook: развёртывание и эксплуатация
+
+Технический чек-лист этапа 1. Пишется для агента (и для владельца, который выполняет команды по подсказке).
+Связанные решения: D7 (SQLite), D8 (сети), D15 (бэкапы), D16 (эксплуатация), D19 (HTTPS/DNS-01).
+
+## 0. Что должно быть готово
+
+| Что | Где взять |
+|---|---|
+| Домен `en-coach.duckdns.org` | DuckDNS, бесплатно (уже зарегистрирован) |
+| `DUCKDNS_TOKEN` | личный кабинет DuckDNS |
+| ZeroTier-IP LXC | `zerotier-cli listnetworks` внутри LXC |
+| Файлы этапа 1 | `docker/compose.tutor.yml`, `docker/caddy/`, `scripts/backup-sqlite.sh` |
+| Прокси для LLM (этапы 2+) | `http://192.168.9.50:10809` — HTTP CONNECT на VPN-gateway (D27); на этапе 1 не используется |
+
+## 1. Проверка LXC (закрывает Q4/Q5)
+
+Выполнить **на хосте Proxmox**:
+
+```bash
+# Q5: работает ли Docker в контейнере (nesting)?
+pct config <CTID> | grep -E 'features|unprivileged|memory|swap'
+pct exec <CTID> -- docker version --format '{{.Server.Version}}'
+pct exec <CTID> -- docker run --rm hello-world | tail -3
+
+# Q4: swap
+pct exec <CTID> -- free -m
+pct exec <CTID> -- swapon --show
+
+# ZeroTier внутри LXC: есть ли tun и IP в сети
+pct exec <CTID> -- ls -l /dev/net/tun
+pct exec <CTID> -- zerotier-cli listnetworks
+```
+
+Ожидаемо и как исправить:
+
+| Симптом | Причина / действие |
+|---|---|
+| `docker: not found` или ошибка overlay | в `/etc/pve/lxc/<CTID>.conf` нужно `features: nesting=1,keyctl=1` |
+| `swapon` пусто, swap 0 | добавить `swap: 4096` в конфиг LXC и перезапустить контейнер |
+| нет `/dev/net/tun` | добавить в конфиг: `lxc.cgroup2.devices.allow: c 10:200 rwm` и `lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file` |
+| Docker медленный/падает | `/var/lib/docker` должен лежать на ext4-томе, не на ZFS-overlay |
+
+## 2. DuckDNS: домен, A-запись, токен
+
+Домен `en-coach.duckdns.org` уже зарегистрирован (2026-11-26). Остаётся:
+
+1. **A-запись → ZeroTier-IP**: в кабинете DuckDNS поле `current ip` заменить на ZT-IP контейнера (например `10.147.20.5`) и нажать `update ip`.
+   Публичный IP дома указывать **нельзя** — сервер наружу не публикуется.
+   Важно: не запускать на роутере/в LXC никакой DuckDNS-апдейтер — он перезапишет A-запись публичным IP, и доступ по домену сломается.
+2. **Токен**: строка `token` вверху страницы кабинета → в `docker/env` как `DUCKDNS_TOKEN`.
+   Отдельных прав настраивать не нужно: токен правит A- и TXT-записи этой зоны.
+3. Проверка: `curl -sS "https://dns.google/resolve?name=en-coach.duckdns.org&type=A"` (или `dig +short`) → должен вернуть ZT-IP.
+
+Особенности DuckDNS, которые влияют на конфиг:
+
+| Ограничение | Следствие |
+|---|---|
+| Только **одна** TXT-запись (`_acme-challenge`) на домен | Сертификат на apex и на wildcard одновременно не запрашивать — они перезапишут друг друга (Caddyfile это уже учитывает) |
+| Аккаунт удаляется при неактивности (вход ≈ раз в 30 дней) | Раз в месяц заходить в кабинет; это же время — проверка бэкапа (§6) |
+| Нет вложенных зон/поддоменов | A-запись ровно на apex `en-coach.duckdns.org`; поддомены не нужны |
+
+## 2.1. ZeroTier: доступ с устройств
+
+Сеть **отдельная** от игровой/других проектов (R11): Access Control = Private, свой диапазон auto-assign, без managed-маршрутов.
+ID сети — секрет: в git и доки **не коммитим**, храним в кабинете и на сервере (`/root/zt-network-id`, `600`).
+
+```bash
+# в контейнере: пакета нет в Debian main, только официальный скрипт (он добавляет репозиторий+ключ)
+curl -fsSL https://install.zerotier.com/ -o /tmp/zt.sh && bash /tmp/zt.sh
+
+zerotier-cli info                    # узел online, 10-символьный адрес
+zerotier-cli join <NETWORK_ID>
+zerotier-cli listnetworks            # OK PRIVATE, <ZT-IP>/24  (ACCESS_DENIED → авторизовать в Members)
+zerotier-cli peers                   # PLANET и контроллер сети должны быть DIRECT с латентностью
+```
+
+Требуется `/dev/net/tun` в LXC (см. §1); без него в журнале
+`unable to configure virtual network port: could not open TUN/TAP device`.
+
+После получения ZT-IP — A-запись DuckDNS на него (§2):
+
+```bash
+TOKEN=$(grep '^DUCKDNS_TOKEN=' /srv/tutor/docker/env | cut -d= -f2-)
+curl -sS "https://www.duckdns.org/update?domains=en-coach&token=$TOKEN&ip=<ZT-IP>"
+```
+
+Устройства владельца: в приложении ZeroTier `join` тот же ID, затем авторизовать узел в кабинете.
+Ограничения: десктоп держит сколько угодно сетей одновременно, **мобильные — только одну**;
+подсети разных сетей не должны совпадать, managed-маршрута `0.0.0.0/0` быть не должно.
+
+## 3. Первый запуск
+
+```bash
+cd /srv/tutor/docker
+cp env.tutor.example env          # вписать DUCKDNS_TOKEN, ACME_EMAIL, JWT_SECRET, APP_ENCRYPTION_KEY
+mkdir -p volumes/data volumes/backups
+chmod 600 env
+
+# --env-file обязателен: compose ищет .env, а файл называется env.
+docker compose --env-file env -f compose.tutor.yml up -d --build
+docker compose --env-file env -f compose.tutor.yml ps
+docker compose --env-file env -f compose.tutor.yml logs -f caddy | head -50
+```
+
+В логах Caddy должно появиться `certificate obtained successfully` для `en-coach.duckdns.org`.
+Первый выпуск занимает 1–3 минуты (DNS-01 + `propagation_delay 15s`).
+
+## 4. Приёмка этапа 1
+
+| Проверка | Команда / действие | Ожидание |
+|---|---|---|
+| HTTPS из LAN | `curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz` (с Mac/телефона в ZT-сети) | `ok`, без предупреждений о сертификате |
+| HTTPS через ZeroTier | то же с телефона в мобильной сети + ZT | `ok` |
+| Сертификат публичный | открыть сайт на Android | нет предупреждения, замок |
+| PWA-установка | Chrome на Android → «Установить приложение» | иконка на рабочем столе |
+| Вход | залогиниться | редирект на главную, сессия живёт после перезапуска контейнеров |
+| Автозапуск | `pct reboot 108`, затем `docker compose ... ps` | все сервисы снова `healthy`, сертификат на месте (`caddy_data`) |
+| Бэкап | `cd /srv/tutor && ./scripts/backup-sqlite.sh` | `OK: tutor-*.sqlite.gz`, `integrity_check` = ok |
+| Восстановление | см. §6 | данные на месте |
+
+## 5. Cron: бэкап
+
+```bash
+crontab -e
+# каждый день в 04:15 UTC
+15 4 * * * cd /srv/tutor && ./scripts/backup-sqlite.sh >> docker/volumes/backups/backup.log 2>&1
+```
+
+Ротация — 14 дней внутри `backup-sqlite.sh`; внешний слой (restic на USB-диск / папку хоста Proxmox) добавляется на этапе 9.
+
+## 6. Тест восстановления (раз в месяц, обязательно)
+
+```bash
+cd /srv/tutor/docker
+LAST=$(ls -1t volumes/backups/tutor-*.sqlite.gz | head -1)
+gunzip -c "$LAST" > /tmp/restore.sqlite
+docker compose -f compose.tutor.yml exec -T backend sqlite3 /backups/../data/../../tmp/restore.sqlite "PRAGMA integrity_check;"
+```
+
+Проще и надёжнее — восстановить в отдельный контейнер/каталог и сравнить количество строк в ключевых таблицах:
+
+```bash
+docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
+  'apk add -q sqlite && sqlite3 /t/restore.sqlite "SELECT count(*) FROM lexemes;"'
+```
+
+Отсутствие `lexemes` на этапе 1 — нормально (таблицы появятся на этапе 3); проверяем, что база открывается и `integrity_check` = ok.
+
+## 7. Типовые проблемы
+
+| Симптом | Что проверить |
+|---|---|
+| Caddy: `no solvers available for remaining challenges` | не собран образ с DuckDNS-плагином (`docker compose build caddy`), либо DNS-01 не сконфигурирован |
+| Caddy: `401`/`403`/`KO` от DuckDNS | неверный или просроченный токен; токен от другого аккаунта |
+| Caddy: `propagation timeout` | `propagation_delay 15s` + `resolver 8.8.8.8:53`; проверить, что LXC вообще имеет DNS-egress (ACME без него не работает) |
+| Caddy: TXT-запись не создалась при втором домене | у DuckDNS одна TXT-запись; не запрашивать wildcard и apex одновременно |
+| Домен перестал открываться, хотя локально всё работает | A-запись в DuckDNS перезаписана на публичный IP (апдейтер, автозаполнение в кабинете) — вернуть ZT-IP |
+| Браузер: сертификат невалиден | открывается не тот домен; либо A-запись указывает не туда |
+| Caddy отвечает заглушкой «Welcome to caddy» / слушает только `:80` | образ собран базовым: в `docker/caddy/Dockerfile` нет `COPY Caddyfile /etc/caddy/Caddyfile` (грабля, поймана 2026-11-26) |
+| compose: `required variable DOMAIN is missing a value` | забыт `--env-file env` (compose ищет `.env`, а секреты лежат в `docker/env`) |
+| `curl` к домену изнутри своей же сети идёт мимо и отдаёт `000` | в окружении задан `https_proxy` — добавить `--noproxy '*'` (или `--resolve ... :<LAN-IP>` вместе с `--noproxy`) |
+| `502` от Caddy | frontend не поднялся: `docker compose logs frontend`, `curl frontend:3000` изнутри app-net |
+| PWA не устанавливается | открыт `http://`, а не `https://`; либо сертификат невалиден |
+| Продление не пришло | `docker compose logs caddy | grep -i renew`; срок: `openssl s_client -connect en-coach.duckdns.org:443 -servername en-coach.duckdns.org </dev/null 2>/dev/null | openssl x509 -noout -dates` (R16) |
+
+## 8. Обновление приложения
+
+```bash
+cd /srv/tutor
+git pull
+cd docker && docker compose --env-file env -f compose.tutor.yml up -d --build
+curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz   # smoke-проверка
+```
+
+Без blue-green и CI (D16): короткий простой при пересборке принят.
+
+## 9. Что нельзя делать
+
+- Не пробрасывать 80/443 наружу и не публиковать A-запись на публичный IP.
+- Не монтировать `/var/run/docker.sock` ни в один контейнер (D19).
+- Не копировать `.sqlite` через `cp` при работающем сервисе (только `.backup`).
+- Не класть `volumes/data` в Syncthing/облако.
+- Не коммитить `docker/env`.

@@ -1,0 +1,69 @@
+
+
+
+
+
+
+
+
+
+
+
+# Build outputs
+# CI-деплой: приватные age-ключи (per-env: .envs/<env>/.agekey, правило .agekey — на любом
+# уровне) и открытые секреты энвов — НИКОГДА не коммитить.
+# Публичные ключи .envs/<env>/.agekey.public — В git (recipient для encrypt.sh).
+.agekey
+.envs/*/secret.yaml
+# Coverage
+# Database
+# Dependencies
+# Environment
+# IDE
+# Local agent configs (Pi/MCP)
+# Logs
+# Notification test output
+# OS
+# Test artifacts
+*.log
+*.sqlite
+*.sqlite-journal
+*.swo
+*.swp
+*.tsbuildinfo
+.DS_Store
+.app.secrets
+# Состояние blue-green деплоя (активный слот; создаёт docker/deploy_0downtime.sh)
+docker/.active-slot
+.env.*.local
+.env.local
+.idea/
+.vscode/
+/.ai/
+/.env
+Thumbs.db
+apps/backend/dist/
+apps/backend/notifications-test/
+apps/frontend/.nuxt/
+apps/frontend/.output/
+apps/frontend/dist/
+coverage/
+data/ed255519key
+e2e/playwright-report/
+e2e/test-results/
+e2e/traces/
+e2e/videos/
+logs/
+node_modules/
+test-results/*
+
+# Локальные бинарники sops/yq для deploy_local.sh (Windows)
+.tools/
+
+# --- Персональный репетитор: секреты и рантайм-данные ---
+# Без ведущего слеша: docker/env лежит в подкаталоге, а `/docker/env` матчил только корень
+# и из-за этого файл однажды попал в git (2026-11-26, значения были плейсхолдерами).
+docker/env
+docker/env.*
+!docker/env.tutor.example
+docker/volumes/
