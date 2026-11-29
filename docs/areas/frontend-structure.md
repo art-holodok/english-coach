@@ -20,7 +20,12 @@ apps/frontend/
 ├── nuxt.config.ts        # Конфиг: routeRules прокси /api, runtimeConfig, devServer.port из PORT (dotenv → .env.local)
 ├── app.vue                # Корень: глобальный брендинг (useHead) + NuxtLayout/NuxtPage
 ├── public/
-│   └── favicon.svg        # Favicon (Nuxt отдаёт public/ автоматически; дефолт useBranding)
+│   ├── favicon.svg        # Favicon (Nuxt отдаёт public/ автоматически; дефолт useBranding)
+│   ├── sw.js              # Service worker: офлайн-обёртка (network-first навигация, /api не кэширует)
+│   ├── offline.html       # Офлайн-заглушка (инлайн-CSS, без внешних запросов)
+│   └── icons/*.png        # Иконки PWA 192/512 + maskable + apple-touch (генератор scripts/gen-pwa-icons.mjs)
+├── server/routes/
+│   └── manifest.webmanifest.ts  # «Паспорт» PWA: имя из брендинга, иконки, display: standalone
 ├── assets/css/style.css   # Tailwind directives + компонентные классы
 ├── pages/
 │   ├── index.vue          # Публичная страница (SSR user count)
@@ -43,9 +48,30 @@ apps/frontend/
 │   └── guest.ts           # /login: редирект /admin если уже авторизован
 ├── plugins/
 │   ├── theme.server.ts    # <html class="dark"> по cookie (SSR, без FOUC)
-│   └── theme.client.ts    # matchMedia + localStorage-зеркало (client)
+│   ├── theme.client.ts    # matchMedia + localStorage-зеркало (client)
+│   └── pwa.client.ts      # Регистрация /sw.js — только в проде (в dev мешает HMR)
 └── tsconfig.json          # extends .nuxt/tsconfig.json
 ```
+
+## PWA (установка на телефон + офлайн)
+
+Даёт «установить приложение» на Android/iOS и показ страницы вместо ошибки
+браузера при пропаже сети. Ключевые части:
+
+| Файл | Роль |
+|---|---|
+| `server/routes/manifest.webmanifest.ts` | manifest генерируется на сервере из `GET /api/branding` (имя = `BRAND_TITLE`) + иконки + `display: standalone` |
+| `public/sw.js` | service worker: навигация — network-first с фолбэком на `/offline.html`; статика (`/_nuxt/`, иконки) — stale-while-revalidate; `/api/**` **не кэшируется никогда** (данные и авторизация) |
+| `public/offline.html` | офлайн-заглушка, всё инлайном (иначе сама не откроется без сети) |
+| `plugins/pwa.client.ts` | регистрация SW только в проде (`import.meta.dev` → выход); регистрирует сразу, если `document.readyState === 'complete'` |
+| `scripts/gen-pwa-icons.mjs` | рисует PNG-иконки без внешних зависимостей (SDF + суперсэмплинг, PNG пишется вручную через zlib) |
+
+При изменении логики SW **обязательно поднимать `VERSION` в `sw.js`** — старый кэш
+удалится на `activate`, иначе у клиентов навсегда останется старая версия.
+
+Проверка: `npm run build:frontend` → `node .output/server/index.mjs` → в браузере
+`navigator.serviceWorker.ready` → `active`, затем остановить сервер и открыть
+страницу: должна появиться «Нет соединения» (не ошибка браузера).
 
 ## Роуты (file-based, history)
 
@@ -186,3 +212,8 @@ URL backend (без правок кода).
    `apps/frontend/public/favicon.svg` (Nuxt отдаёт `public/` автоматически).
 6. **401 на /admin под SSR** — cookie не проксируется: проверь `useApi` (useRequestHeaders).
 7. **CORS на клиенте** — `CORS_ORIGIN` backend должен включать origin Nuxt.
+8. **SW не регистрируется в dev** — так и задумано (`import.meta.dev`); проверять
+   установку нужно на собранном приложении (`npm run build` + `node .output/server/index.mjs`)
+   или на проде.
+9. **После правки `sw.js` у клиента старое поведение** — не поднят `VERSION`: кэш
+   не удалится, старый SW продолжит работать до обновления версии.
