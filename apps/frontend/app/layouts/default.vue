@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
 import { useBranding } from '~/composables/useBranding';
-import ThemeToggle from '~/components/ThemeToggle.vue';
 
 /**
  * layouts/default.vue — дефолтный layout для публичных/гостевых страниц.
@@ -34,7 +33,7 @@ const { title, subtitle } = useBranding();
         </button>
 
         <div class="flex items-center gap-2">
-          <ThemeToggle />
+          <UColorModeButton color="neutral" variant="subtle" />
           <NuxtLink
             to="/admin"
             class="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"

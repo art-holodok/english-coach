@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
-import ThemeToggle from '~/components/ThemeToggle.vue';
 
 /**
  * layouts/admin.vue — layout админ-панели с левым вертикальным сайдбаром.
@@ -118,7 +117,7 @@ onUnmounted(() => {
 
       <div class="shrink-0 border-t border-slate-200 px-3 py-3 dark:border-slate-800">
         <div class="mb-2 flex items-center justify-center">
-          <ThemeToggle />
+          <UColorModeButton color="neutral" variant="subtle" />
         </div>
         <div class="mb-2 truncate rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
           {{ user?.login }}

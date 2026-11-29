@@ -1,0 +1,80 @@
+/**
+ * main.css — единственный источник дизайн-токенов (Tailwind 4 + Nuxt UI).
+ *
+ * Здесь только «сырьё»: шрифты, палитра, радиусы. Смысловые роли
+ * (primary / neutral / success) назначаются в app.config.ts, а не здесь —
+ * так тему можно менять в одном месте, не трогая компоненты.
+ *
+ * Правило проекта: НИКАКИХ hex-кодов в .vue-файлах. Новый цвет = токен здесь.
+ */
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme {
+  /* Типографика: Inter подхватывается @nuxt/fonts (самохостинг, без внешних запросов). */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Брендовая палитра (совпадает по оттенку с indigo: 600 = #4f46e5). */
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+  --color-brand-950: #1e1b4b;
+}
+
+:root {
+  /* Единый радиус скругления для всех компонентов Nuxt UI. */
+  --ui-radius: 0.75rem;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+  }
+
+  /* Tailwind 4 сделал у кнопок cursor: default — возвращаем ожидаемое поведение. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    @apply bg-brand-500/20;
+  }
+}
+
+@layer components {
+  /* Наследие шаблона: классы постепенно заменяются компонентами Nuxt UI,
+     но пока держим их на токенах, чтобы миграция шла по одному экрану. */
+  .surface-card {
+    @apply rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-sm transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900/80;
+  }
+
+  .surface-muted {
+    @apply rounded-2xl border border-slate-200/70 bg-slate-50/80 transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900/40;
+  }
+
+  .input-base {
+    @apply w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800;
+  }
+}

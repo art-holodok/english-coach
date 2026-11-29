@@ -46,10 +46,21 @@ const SERVER_API_BASE =
 const DEV_PORT = Number(process.env.PORT) || 3000;
 
 export default defineNuxtConfig({
-  compatibilityDate: '2024-11-01',
-  dev: true,
+  compatibilityDate: '2025-07-15',
+
+  // Nuxt UI v4 (Tailwind 4 внутри): все компоненты и их доступность — из одного
+  // источника, тема — через токены (app/assets/css/main.css) и app.config.ts.
+  modules: ['@nuxt/ui'],
 
   ssr: true,
+
+  // Тёмная/светлая тема — штатный механизм Nuxt UI (cookie + класс dark на <html>,
+  // без FOUC на SSR). Свои plugins/theme.* и useTheme больше не нужны.
+  colorMode: {
+    preference: 'system',
+    fallback: 'light',
+    classSuffix: '',
+  },
 
   // Публичная часть (/, /login) — полноценный SSR.
   // /admin — целевой ориентир тоже SSR (меню/хром админки приходят готовыми).
@@ -88,14 +99,7 @@ export default defineNuxtConfig({
     },
   },
 
-  css: ['~/assets/css/style.css'],
-
-  postcss: {
-    plugins: {
-      tailwindcss: {},
-      autoprefixer: {},
-    },
-  },
+  css: ['~/assets/css/main.css'],
 
   typescript: {
     strict: true,
