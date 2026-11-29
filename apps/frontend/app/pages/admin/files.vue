@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui';
 import { useApi } from '~/composables/useApi';
 
 definePageMeta({
@@ -21,9 +22,6 @@ interface ListFilesResponse { items: FileItem[]; total: number; }
 
 const api = useApi();
 
-const items = ref<FileItem[]>([]);
-const total = ref(0);
-const loading = ref(true);
 const error = ref<string | null>(null);
 
 const search = ref('');
@@ -33,24 +31,17 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const totalPages = () => Math.max(1, Math.ceil(total.value / pageSize.value));
 
+/**
+ * Перезагрузка — это refresh() у useAsyncData: данные и loading живут в одном
+ * источнике (см. ниже), поэтому copировать их в ref нельзя.
+ */
 const loadFiles = async () => {
-  loading.value = true;
   error.value = null;
   try {
-    const res = await api.request<ListFilesResponse>('/files', {
-      params: {
-        search: search.value.trim() || undefined,
-        limit: pageSize.value,
-        offset: page.value * pageSize.value,
-      },
-    });
-    items.value = res.items;
-    total.value = res.total;
+    await refresh();
   } catch (e: any) {
     error.value = 'Не удалось загрузить список файлов';
     console.error(e);
-  } finally {
-    loading.value = false;
   }
 };
 
@@ -78,9 +69,16 @@ const formatSize = (size: string | null): string => {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 };
 
-const formatDate = (iso: string): string => {
-  try { return new Date(iso).toLocaleString('ru-RU'); } catch { return iso; }
-};
+const columns: TableColumn<FileItem>[] = [
+  { accessorKey: 'id', header: 'ID' },
+  { accessorKey: 'fileKey', header: 'Файл' },
+  { accessorKey: 'originalName', header: 'Имя' },
+  { accessorKey: 'contentType', header: 'Тип' },
+  { accessorKey: 'size', header: 'Размер' },
+  { accessorKey: 'inStorage', header: 'Статус' },
+  { accessorKey: 'createdAt', header: 'Создан' },
+  { id: 'actions', header: '' },
+];
 
 const deletingKey = ref<string | null>(null);
 
@@ -177,163 +175,202 @@ const handleDownload = async (file: FileItem) => {
 };
 
 // Первичная загрузка (SSR + клиент) — данные в HTML с сервера.
-const { data: filesData, pending } = await useAsyncData<ListFilesResponse>(
+// items/total/loading — computed от единственного источника (см. admin/index.vue):
+// так первый клиентский рендер совпадает с серверным.
+const { data: filesData, status, refresh } = await useAsyncData<ListFilesResponse>(
   'admin-files',
   () => api.request<ListFilesResponse>('/files', {
-    params: { limit: pageSize.value, offset: 0 },
+    params: {
+      search: search.value.trim() || undefined,
+      limit: pageSize.value,
+      offset: page.value * pageSize.value,
+    },
   }),
+  { default: () => ({ items: [], total: 0 }) },
 );
-watchEffect(() => {
-  if (filesData.value) {
-    items.value = filesData.value.items;
-    total.value = filesData.value.total;
-  }
-});
-// watch регистрируется ПОСЛЕ await — к этому моменту pending уже false,
-// поэтому берём текущее значение и включаем immediate для последующих refresh.
-loading.value = pending.value;
-watch(pending, (p) => { loading.value = p; }, { immediate: true });
+
+const items = computed<FileItem[]>(() => filesData.value?.items ?? []);
+const total = computed(() => filesData.value?.total ?? 0);
+const loading = computed(() => status.value === 'pending');
 
 watch(pageSize, () => {
   page.value = 0;
   loadFiles();
 });
 </script>
-
 <template>
   <div class="space-y-6">
     <div>
-      <h2 class="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">Файлы</h2>
-      <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Управление файлами в S3</p>
+      <h2 class="text-xl font-semibold text-highlighted">Файлы</h2>
+      <p class="mt-1 text-sm text-muted">Управление файлами в хранилище</p>
     </div>
 
-    <div class="surface-card p-5">
-      <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Загрузить файл (рандомное имя)</h3>
+    <UCard>
+      <template #header>
+        <h3 class="text-sm font-medium text-highlighted">Загрузить файл (имя генерируется автоматически)</h3>
+      </template>
+
       <div
-        class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center"
+        class="flex flex-col gap-3 sm:flex-row sm:items-center"
         @dragover.prevent="isDragOver = true"
         @dragleave.prevent="isDragOver = false"
         @drop.prevent="onDrop"
       >
-        <label
-          class="flex flex-1 cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed px-4 py-4 transition"
-          :class="isDragOver ? 'border-brand-500 bg-brand-50 dark:bg-brand-950/30' : 'border-slate-300 hover:border-brand-400 dark:border-slate-700 dark:hover:border-brand-500'"
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-upload"
+          class="flex-1 justify-start border-dashed py-6"
+          :class="isDragOver ? 'border-primary text-primary' : ''"
+          @click="fileInput?.click()"
         >
-          <svg class="h-6 w-6 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 7.5m0 0L7.5 12M12 7.5v9" />
-          </svg>
-          <span class="text-sm text-slate-600 dark:text-slate-300">
-            <span v-if="selectedFile" class="font-medium text-slate-900 dark:text-white">{{ selectedFile.name }}</span>
-            <span v-else>Перетащите файл сюда или нажмите для выбора…</span>
-          </span>
-          <input ref="fileInput" type="file" class="hidden" @change="onFilePicked" />
-        </label>
-        <button @click="handleUpload" :disabled="uploading || !selectedFile" class="btn-primary shrink-0 disabled:opacity-50">
-          <span v-if="uploading" class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>
+          <span v-if="selectedFile" class="truncate">{{ selectedFile.name }}</span>
+          <span v-else>Перетащите файл сюда или нажмите для выбора…</span>
+        </UButton>
+        <input ref="fileInput" type="file" class="hidden" @change="onFilePicked" />
+
+        <UButton
+          icon="i-lucide-cloud-upload"
+          :loading="uploading"
+          :disabled="!selectedFile"
+          class="shrink-0"
+          @click="handleUpload"
+        >
           {{ uploading ? 'Загрузка…' : 'Загрузить' }}
-        </button>
+        </UButton>
       </div>
 
       <div v-if="uploading && uploadProgress > 0" class="mt-3">
-        <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-          <div class="h-full rounded-full bg-brand-600 transition-all" :style="{ width: uploadProgress + '%' }"></div>
-        </div>
-        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ uploadProgress }}%</p>
+        <UProgress :model-value="uploadProgress" size="sm" />
       </div>
 
-      <div v-if="uploadResult" class="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
-        ✅ Загружено: <code class="font-mono">{{ uploadResult.fileKey }}</code> (id #{{ uploadResult.fileId }})
-      </div>
-      <div v-if="uploadError" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200">{{ uploadError }}</div>
-    </div>
+      <UAlert
+        v-if="uploadResult"
+        class="mt-3"
+        color="success"
+        variant="soft"
+        icon="i-lucide-circle-check"
+        :title="`Загружено: ${uploadResult.fileKey} (id #${uploadResult.fileId})`"
+      />
+      <UAlert
+        v-if="uploadError"
+        class="mt-3"
+        color="error"
+        variant="soft"
+        icon="i-lucide-circle-alert"
+        :title="uploadError"
+      />
+    </UCard>
 
-    <div class="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex flex-1 items-center gap-2">
-        <div class="relative flex-1 max-w-md">
-          <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z" />
-          </svg>
-          <input v-model="search" @input="onSearchInput" type="text" class="input-base pl-9" placeholder="Фильтр по fileKey (подстрока)…" />
-        </div>
-        <button v-if="search" @click="search = ''; page = 0; loadFiles()" class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">Сбросить</button>
-      </div>
-      <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <UInput
+        v-model="search"
+        icon="i-lucide-search"
+        placeholder="Фильтр по имени файла…"
+        class="w-full sm:max-w-md"
+        @input="onSearchInput"
+      />
+      <div class="flex items-center gap-2 text-sm text-muted">
         <span>Всего:</span>
-        <span class="font-medium text-slate-700 dark:text-slate-200">{{ total }}</span>
+        <span class="font-medium text-highlighted">{{ total }}</span>
       </div>
     </div>
 
-    <div v-if="error" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200">{{ error }}</div>
+    <UAlert
+      v-if="error"
+      color="error"
+      variant="soft"
+      icon="i-lucide-circle-alert"
+      :title="error"
+    />
 
-    <div v-if="loading" class="surface-card flex min-h-[200px] items-center justify-center">
-      <div class="h-10 w-10 animate-spin rounded-full border-b-2 border-brand-600"></div>
-    </div>
+    <ClientOnly>
+      <UCard :ui="{ body: 'p-0 sm:p-0' }">
+        <UTable
+        :data="items"
+        :columns="columns"
+        :loading="loading"
+        :empty="search ? 'Файлов не найдено по фильтру.' : 'Файлов пока нет.'"
+      >
+        <template #fileKey-cell="{ row }">
+          <span class="break-all font-mono text-sm text-highlighted">{{ row.original.fileKey }}</span>
+        </template>
 
-    <div v-else class="surface-card overflow-hidden">
-      <div class="overflow-x-auto">
-        <table v-if="items.length > 0" class="w-full">
-          <thead>
-            <tr class="border-b border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/50">
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">ID</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">fileKey</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Имя</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Тип</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Размер</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Статус</th>
-              <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Создан</th>
-              <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Действия</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            <tr v-for="file in items" :key="file.id" class="transition hover:bg-slate-50 dark:hover:bg-slate-900/60">
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-slate-500 dark:text-slate-400">#{{ file.id }}</td>
-              <td class="px-4 py-3 text-sm font-mono text-slate-900 dark:text-white">
-                <span class="break-all">{{ file.fileKey }}</span>
-              </td>
-              <td class="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">
-                <span v-if="file.originalName" class="break-all">{{ file.originalName }}</span>
-                <span v-else class="text-slate-400 dark:text-slate-500">—</span>
-              </td>
-              <td class="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">
-                <span v-if="file.contentType" class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300">{{ file.contentType }}</span>
-                <span v-else class="text-slate-400 dark:text-slate-500">—</span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-slate-600 dark:text-slate-300">{{ formatSize(file.size) }}</td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm">
-                <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="file.inStorage ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'">
-                  {{ file.inStorage ? 'в хранилище' : 'ожидает' }}
-                </span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-slate-500 dark:text-slate-400">{{ formatDate(file.createdAt) }}</td>
-              <td class="whitespace-nowrap px-4 py-3 text-right text-sm space-x-3">
-                <button @click="handleDownload(file)" :disabled="downloadingKey === file.fileKey || !file.inStorage" class="text-blue-600 hover:text-blue-800 disabled:opacity-50 dark:text-blue-400 dark:hover:text-blue-300" :title="!file.inStorage ? 'Файл ещё не залит в хранилище' : 'Скачать'">
-                  <span v-if="downloadingKey === file.fileKey" class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-blue-300 border-t-blue-600"></span>
-                  <span v-else>Скачать</span>
-                </button>
-                <button @click="handleDelete(file)" :disabled="deletingKey === file.fileKey" class="text-red-600 hover:text-red-800 disabled:opacity-50 dark:text-red-400 dark:hover:text-red-300">
-                  <span v-if="deletingKey === file.fileKey" class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-red-300 border-t-red-600"></span>
-                  <span v-else>Удалить</span>
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else class="flex flex-col items-center justify-center px-6 py-12 text-center">
-          <p class="text-sm text-slate-500 dark:text-slate-400">
-            {{ search ? 'Файлов не найдено по фильтру.' : 'Файлов пока нет.' }}
-          </p>
-        </div>
-      </div>
+        <template #originalName-cell="{ row }">
+          <span class="break-all text-sm text-muted">{{ row.original.originalName || '—' }}</span>
+        </template>
 
-      <div v-if="total > pageSize" class="flex items-center justify-between border-t border-slate-200 px-4 py-3 dark:border-slate-800">
-        <div class="text-sm text-slate-500 dark:text-slate-400">Страница {{ page + 1 }} из {{ totalPages() }}</div>
-        <div class="flex items-center gap-2">
-          <button @click="goToPage(0)" :disabled="page === 0" class="btn-secondary px-2 py-1 text-xs disabled:opacity-50">⏮</button>
-          <button @click="goToPage(page - 1)" :disabled="page === 0" class="btn-secondary px-3 py-1 text-xs disabled:opacity-50">Назад</button>
-          <button @click="goToPage(page + 1)" :disabled="page + 1 >= totalPages()" class="btn-secondary px-3 py-1 text-xs disabled:opacity-50">Далее</button>
-          <button @click="goToPage(totalPages() - 1)" :disabled="page + 1 >= totalPages()" class="btn-secondary px-2 py-1 text-xs disabled:opacity-50">⏭</button>
-        </div>
-      </div>
-    </div>
+        <template #contentType-cell="{ row }">
+          <UBadge v-if="row.original.contentType" color="neutral" variant="subtle" size="sm">
+            {{ row.original.contentType }}
+          </UBadge>
+          <span v-else class="text-sm text-muted">—</span>
+        </template>
+
+        <template #size-cell="{ row }">
+          <span class="whitespace-nowrap text-sm text-muted">{{ formatSize(row.original.size) }}</span>
+        </template>
+
+        <template #inStorage-cell="{ row }">
+          <UBadge
+            :color="row.original.inStorage ? 'success' : 'warning'"
+            variant="soft"
+            size="sm"
+            :icon="row.original.inStorage ? 'i-lucide-cloud-check' : 'i-lucide-clock'"
+          >
+            {{ row.original.inStorage ? 'в хранилище' : 'ожидает' }}
+          </UBadge>
+        </template>
+
+        <template #createdAt-cell="{ row }">
+          <span class="whitespace-nowrap text-sm text-muted">{{ formatDateTime(row.original.createdAt) }}</span>
+        </template>
+
+        <template #actions-cell="{ row }">
+          <div class="flex justify-end gap-1">
+            <UButton
+              icon="i-lucide-download"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Скачать"
+              :disabled="!row.original.inStorage"
+              :loading="downloadingKey === row.original.fileKey"
+              @click="handleDownload(row.original)"
+            />
+            <UButton
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="ghost"
+              size="sm"
+              aria-label="Удалить"
+              :loading="deletingKey === row.original.fileKey"
+              @click="handleDelete(row.original)"
+            />
+          </div>
+        </template>
+        </UTable>
+
+        <template v-if="total > pageSize" #footer>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <span class="text-sm text-muted">Страница {{ page + 1 }} из {{ totalPages() }}</span>
+          <div class="flex items-center gap-1">
+            <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" size="sm" :disabled="page === 0" aria-label="Первая страница" @click="goToPage(0)" />
+            <UButton icon="i-lucide-chevron-left" color="neutral" variant="outline" size="sm" :disabled="page === 0" @click="goToPage(page - 1)">Назад</UButton>
+            <UButton icon="i-lucide-chevron-right" color="neutral" variant="outline" size="sm" :disabled="page + 1 >= totalPages()" @click="goToPage(page + 1)">Далее</UButton>
+            <UButton icon="i-lucide-chevrons-right" color="neutral" variant="ghost" size="sm" :disabled="page + 1 >= totalPages()" aria-label="Последняя страница" @click="goToPage(totalPages() - 1)" />
+          </div>
+          </div>
+        </template>
+      </UCard>
+
+      <template #fallback>
+        <UCard :ui="{ body: 'p-4 sm:p-4' }">
+          <div class="space-y-2">
+            <USkeleton v-for="i in 6" :key="i" class="h-10 rounded-lg" />
+          </div>
+        </UCard>
+      </template>
+    </ClientOnly>
   </div>
 </template>

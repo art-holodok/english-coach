@@ -22,5 +22,12 @@ export default defineAppConfig({
         root: 'rounded-2xl',
       },
     },
+    // В Nuxt UI описание в UAlert идёт с opacity-90 — на мягких (soft) фонах
+    // это уводит контраст ниже AA. Убираем прозрачность: цвет уже семантический.
+    alert: {
+      slots: {
+        description: 'text-sm opacity-100',
+      },
+    },
   },
 });

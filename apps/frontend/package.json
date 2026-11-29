@@ -12,13 +12,14 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
+    "@nuxt/ui": "^4.13.1",
     "dotenv": "^16.6.1",
     "nuxt": "^4.7.0",
-    "@nuxt/ui": "^4.13.1",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.161",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.7.0",
     "vue-tsc": "^2.2.0"

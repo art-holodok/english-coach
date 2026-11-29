@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
     name: title,
     // В лаунчере Android подпись обрезается до ~12 символов; режем по границе
     // слова, чтобы не получалось «English Coac».
-    short_name: title.length <= 12 ? title : title.split(' ')[0].slice(0, 12),
+    short_name: title.length <= 12 ? title : (title.split(' ')[0] ?? title).slice(0, 12),
     description: subtitle || 'Персональный репетитор английского',
     lang: 'ru',
     dir: 'ltr',

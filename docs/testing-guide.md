@@ -102,6 +102,24 @@ Slim-набор: нет `take_snapshot`/`click`/`fill`, нет эмуляции 
 консоль не читается ретроспективно. Подробно — `.pi/agents/browser-checker.md`. Внешние домены MCP-браузеру
 недоступны (см. п.1) — для прода скриншоты снимает скрипт, их можно прочитать как изображения.
 
+## Дизайн и доступность — `scripts/design-check.mjs`
+
+Отдельный инструмент (не тесты): проверяет вид и доступность страниц.
+
+```bash
+npm run design:check:local     # 3 страницы × 390/768/1440 × light/dark
+npm run design:check:prod      # то же на проде
+node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --strict
+```
+
+Что проверяет: ошибки консоли, упавшие запросы, **axe-core** (WCAG 2.0/2.1 A+AA:
+контраст, подписи полей, alt, роли, заголовки), делает полноэкранные скриншоты в
+`screenshots/design/`. Код выхода 1 при проблемах — можно ставить в CI.
+
+Правила (из `DESIGN.md`): контраст ≥ 4.5:1, ноль critical/serious у axe, нет
+горизонтального скролла на 390px, все состояния (hover/focus/disabled/loading/empty/error).
+Скилл-напоминание: `.pi/skills/design-review/SKILL.md` — прогонять перед сдачей UI-правок.
+
 ## CDP режим (опционально)
 
 Для запуска тестов в реальном браузере (не headless):

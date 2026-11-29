@@ -57,19 +57,21 @@ export default defineNuxtConfig({
   // Тёмная/светлая тема — штатный механизм Nuxt UI (cookie + класс dark на <html>,
   // без FOUC на SSR). Свои plugins/theme.* и useTheme больше не нужны.
   colorMode: {
-    preference: 'system',
+    // Храним выбор в cookie, а не в localStorage: тогда SSR сразу знает тему
+    // и рендерит страницу без мигания (и без рассинхрона при гидрации).
+    storage: 'cookie',
+    preference: 'light',
     fallback: 'light',
     classSuffix: '',
+    cookieAttrs: { sameSite: 'lax', path: '/' },
   },
 
   // Публичная часть (/, /login) — полноценный SSR.
   // /admin — целевой ориентир тоже SSR (меню/хром админки приходят готовыми).
   // Если cookie-auth окажется рискованным — можно переключить admin на CSR-shell
   // через routeRules: { '/admin/**': { ssr: false } }. Сейчас оставляем SSR.
-  routeRules: {
-    // Прокси /api/** → backend (Nitro проксирует на сервере; клиент идёт через свой же origin).
-    '/api/**': { proxy: `${SERVER_API_BASE.replace(/\/$/, '')}/**` },
-  },
+  // Прокси /api/** → backend живёт в server/routes/api/[...path].ts:
+  // там адрес читается из runtimeConfig (а не запекается при сборке).
 
   runtimeConfig: {
     // server-only (НЕ утекает в клиентский бандл)
@@ -97,6 +99,13 @@ export default defineNuxtConfig({
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/icons/apple-touch-icon.png' },
       ],
     },
+  },
+
+  // Иконки: только локальные коллекции (@iconify-json/lucide), без походов в интернет.
+  // localApiEndpoint уводим из /api/**, иначе его перехватывает наш прокси на backend.
+  icon: {
+    localApiEndpoint: '/_icons',
+    fallbackToApi: false,
   },
 
   css: ['~/assets/css/main.css'],
