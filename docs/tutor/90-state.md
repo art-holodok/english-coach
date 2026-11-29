@@ -76,7 +76,7 @@ VPN-gateway 192.168.9.50: HTTP CONNECT :10809 (LLM-egress, D27)
 | Бэкап + восстановление | ✅ `integrity_check = ok` |
 | Автозапуск после reboot | ✅ стек поднялся сам (`restart: unless-stopped`), сертификат сохранился в `caddy_data` |
 | Mac / Android вручную | ✅ 2026-11-27: Mac (Wi-Fi) и Pixel 7 — Wi-Fi **и мобильный интернет**; зелёный замок, «English Coach» |
-| Установка PWA | ✅ 2026-11-29: manifest + service worker + офлайн-страница; проверено локально на собранном приложении (SW active, при выключенном сервере открывается «Нет соединения»). На Android — после деплоя на прод |
+| Установка PWA | 🟡 2026-11-29: сделано и выкачено — manifest + service worker + офлайн-страница; на проде SW `active`, манифест читается (4 иконки, `standalone`), ошибок в консоли нет. Осталось нажать «Установить приложение» на Android |
 
 ## Что исправлено по ходу развёртывания (грабли на будущее)
 
@@ -162,6 +162,7 @@ Git: `origin` → **`git@github.com:art-holodok/english-coach.git`** (private), 
    - `plugins/pwa.client.ts` — регистрация только в проде; нашлась грабля: плагин исполняется уже после `load`, из-за чего регистрация «на load» не срабатывала — теперь регистрируем сразу при `readyState === 'complete'`.
 3. Проверено на собранном приложении в реальном Chrome: manifest читается (4 иконки, `standalone`), SW `active` + контролирует страницу, precache на месте; при **выключенном сервере** открывается «Нет соединения» (скриншот `screenshots/pwa-offline-fallback.png`).
 4. Q4 по-прежнему открыт: с агента нет SSH-доступа к `pve` (`Permission denied (publickey,password)`), нужны две команды `free -m` / `swapon --show` с гипервизора.
+5. PWA выкачен на прод (`docker compose up -d --build`): манифест отдаёт `short_name: English` (обрезали по границе слова — было «English Coac»), `/sw.js` и `/manifest.webmanifest` теперь отдаются с `Cache-Control: no-cache` (правка в Caddyfile), чтобы обновления приложения доезжали сразу. На проде: SW `active`, страница под его контролем, консоль чистая, `ui:check:prod` — все страницы 200.
 
 ## Журнал сессии 2026-11-27
 

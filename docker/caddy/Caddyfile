@@ -36,6 +36,11 @@
 		propagation_delay 15s
 	}
 
+	# Service worker и манифест должны обновляться сразу: с эвристическим
+	# кэшированием браузер может держать старую версию (и старый офлайн-кэш).
+	@pwa-versioned path /sw.js /manifest.webmanifest
+	header @pwa-versioned Cache-Control "no-cache"
+
 	# Health-check для деплой-скрипта и мониторинга.
 	handle /healthz {
 		respond "ok" 200
