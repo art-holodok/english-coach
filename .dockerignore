@@ -1,0 +1,16 @@
+# Контекст сборки: не тащим артефакты и зависимости хоста в образ.
+**/node_modules
+**/.nuxt
+**/.output
+**/.cache
+**/dist
+.git
+.github
+logs
+screenshots
+playwright-report
+test-results
+docker/volumes
+docker/env
+e2e/.env
+apps/backend/data

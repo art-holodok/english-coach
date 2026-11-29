@@ -1,8 +1,8 @@
 # =============================================================================
-# Dockerfile.frontend — Nuxt 3 (SSR, Nitro-сервер) на порту 3000 (edge).
+# Dockerfile.frontend — Nuxt 4 (SSR, Nitro-сервер) на порту 3000 (edge).
 # Multi-stage: deps → nuxt build → production-образ.
-# Backend (Nest) — отдельный сервис на 3001; Nuxt проксирует /api/** туда
-# (nitro routeRules, цель берётся из NUXT_API_BASE).
+# Backend (Nest) — отдельный сервис на 3001. Прокси /api/** живёт в
+# server/routes/api/[...path].ts и берёт адрес из runtimeConfig (NUXT_API_BASE).
 # =============================================================================
 
 # ---------- Stage 1: deps (установка всех зависимостей workspaces) ----------
@@ -21,8 +21,11 @@ RUN npm install --no-audit --no-fund
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json package-lock.json ./
+# Копируем весь /app из deps: npm в workspace раскладывает часть пакетов
+# не в корневой node_modules, а в apps/frontend/node_modules (например @nuxt/ui
+# из-за конфликта версий @nuxt/kit). Если копировать только корень — сборка
+# падает с NUXT_B8017 «module @nuxt/ui could not be loaded».
+COPY --from=deps /app ./
 COPY apps/frontend/ ./apps/frontend/
 
 # Nuxt prepare генерирует .nuxt/ (типы, манифесты) — нужно до build.

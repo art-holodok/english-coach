@@ -38,6 +38,7 @@ function parseArgs(argv) {
   const out = {
     urls: [],
     label: '',
+    resolve: [],
     widths: [390, 768, 1440],
     themes: ['light', 'dark'],
     strict: false,
@@ -70,12 +71,32 @@ function slug(url) {
 
 fs.mkdirSync(opfs.out, { recursive: true });
 
+// Полноценный Chromium (не headless-shell): с headless-shell TLS-хендшейк
+// к нашему Caddy падает, а проверять прод надо тем же браузером, что и ui-check.
+function findChromium() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const root = path.join(process.env.HOME || '/root', '.cache', 'ms-playwright');
+  if (!fs.existsSync(root)) return null;
+  const builds = fs
+    .readdirSync(root)
+    .filter((d) => /^chromium-\d+$/.test(d))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const b of builds) {
+    const bin = path.join(root, b, 'chrome-linux64', 'chrome');
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
 // --resolve host:ip — когда домен резолвится не туда (у нас прод виден только по LAN/ZT-IP).
 const resolverRule = opfs.resolve.length
   ? [`--host-resolver-rules=${opfs.resolve.map((r) => `MAP ${r.split(':')[0]} ${r.split(':').slice(1).join(':')}`).join(',')}`]
   : [];
 
+const executablePath = findChromium();
 const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
   args: ['--no-proxy-server', '--no-sandbox', '--disable-dev-shm-usage', ...resolverRule],
 });
 
