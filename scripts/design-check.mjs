@@ -16,6 +16,8 @@
  *   node scripts/design-check.mjs --url http://localhost:3000/ --url http://localhost:3000/login
  *   node scripts/design-check.mjs --label prod --url https://en-coach.duckdns.org/ --dark
  *   node scripts/design-check.mjs --url ... --strict   # падать на любом замечании
+ *   node scripts/design-check.mjs --url ... --quick    # быстрая: 1440 + светлая, без снимков
+ *   node scripts/design-check.mjs --url ... --no-shots # проверка без записи файлов
  *
  * Флаги:
  *   --url <u>        адрес (можно несколько раз)
@@ -24,6 +26,8 @@
  *   --themes <list>  light,dark (по умолчанию оба)
  *   --strict         падать и на moderate-нарушениях
  *   --out <dir>      каталог для скриншотов (по умолчанию screenshots/design)
+ *   --no-shots       не сохранять скриншоты (только проверки) — для частых прогонов
+ *   --quick          = --widths 1440 --themes light --no-shots
  *   --json           вывести отчёт в JSON
  *   --resolve h:i    принудительный резолв домена (LAN/ZT-IP, как в ui-check)
  */
@@ -42,6 +46,7 @@ function parseArgs(argv) {
     widths: [390, 768, 1440],
     themes: ['light', 'dark'],
     strict: false,
+    shots: true,
     out: 'screenshots/design',
     json: false,
   };
@@ -53,7 +58,13 @@ function parseArgs(argv) {
     else if (a === '--themes') out.themes = argv[++i].split(',');
     else if (a === '--out') out.out = argv[++i];
     else if (a === '--strict') out.strict = true;
+    else if (a === '--no-shots') out.shots = false;
     else if (a === '--json') out.json = true;
+    else if (a === '--quick') {
+      out.widths = [1440];
+      out.themes = ['light'];
+      out.shots = false;
+    }
     else if (a === '--resolve') out.resolve.push(argv[++i]);
   }
   if (!out.urls.length) {
@@ -69,7 +80,7 @@ function slug(url) {
   return `${p}`;
 }
 
-fs.mkdirSync(opfs.out, { recursive: true });
+if (opfs.shots) fs.mkdirSync(opfs.out, { recursive: true });
 
 // Полноценный Chromium (не headless-shell): с headless-shell TLS-хендшейк
 // к нашему Caddy падает, а проверять прод надо тем же браузером, что и ui-check.
@@ -138,10 +149,12 @@ for (const url of opfs.urls) {
           nodes: v.nodes.slice(0, 3).map((n) => n.target.join(' ')),
         }));
 
-        await page.screenshot({
-          path: path.join(opfs.out, `${name}.png`),
-          fullPage: true,
-        });
+        if (opfs.shots) {
+          await page.screenshot({
+            path: path.join(opfs.out, `${name}.png`),
+            fullPage: true,
+          });
+        }
       } catch (err) {
         consoleErrors.push(`navigation: ${err.message}`);
       }
@@ -175,6 +188,11 @@ if (opfs.json) {
   }
   console.log(
     `\nИтого: ${results.length} проверок, проблем: ${problems.length}, замечаний (не критичных): ${warnings.length}`,
+  );
+  console.log(
+    opfs.shots
+      ? `Скриншоты: ${opfs.out}/ (${results.length} файлов)`
+      : 'Скриншоты не сохранялись (--no-shots / --quick)',
   );
 }
 

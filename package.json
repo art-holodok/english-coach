@@ -37,7 +37,8 @@
     "ui:check:prod": "node scripts/ui-check.mjs --label prod --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login",
     "ui:check:prod:full": "node scripts/ui-check.mjs --label prod --full --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login",
     "design:check:local": "node scripts/design-check.mjs --label local --url http://localhost:3000/ --url http://localhost:3000/login --url http://localhost:3000/design",
-    "design:check:prod": "node scripts/design-check.mjs --label prod --resolve en-coach.duckdns.org:192.168.9.165 --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login --url https://en-coach.duckdns.org/design"
+    "design:check:prod": "node scripts/design-check.mjs --label prod --resolve en-coach.duckdns.org:192.168.9.165 --url https://en-coach.duckdns.org/ --url https://en-coach.duckdns.org/login --url https://en-coach.duckdns.org/design",
+    "design:check:quick": "node scripts/design-check.mjs --quick --label quick --url http://localhost:3000/ --url http://localhost:3000/design"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
