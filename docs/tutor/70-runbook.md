@@ -19,7 +19,7 @@
 |---|---|
 | Хост | Proxmox `pve`, **CT 108 `en-coach-app`**, unprivileged |
 | ОС / ядро | Debian 13.6 (trixie), kernel `7.0.14-19-pve` |
-| Ресурсы | 2 vCPU, 4096 МБ RAM, swap 4 ГБ (**виртуальный**, учёт cgroup → Q4), диск 30 ГБ **ext4** |
+| Ресурсы | 2 vCPU, 4096 МБ RAM, swap 4 ГБ (учёт cgroup; на хосте `pve` есть swap 4 ГБ — Q4 закрыт 2026-11-30), диск 30 ГБ **ext4** |
 | Сеть | **`192.168.9.165/24`**, gw `192.168.9.1` — сегмент агента, **не** домашняя лаба |
 | Доступ агента | `ssh tutor` → `192.168.9.165` напрямую, ключ `~/.ssh/id_ed25519` |
 | Код | `/srv/tutor` (rsync рабочей копии, `.git` на сервер не переносится) |
@@ -63,6 +63,7 @@ pct exec <CTID> -- zerotier-cli listnetworks
 |---|---|
 | `docker: not found` или ошибка overlay | в `/etc/pve/lxc/<CTID>.conf` нужно `features: nesting=1,keyctl=1` |
 | `swapon` пусто, swap 0 | добавить `swap: 4096` в конфиг LXC и перезапустить контейнер |
+| Контейнеру не хватило памяти, хотя swap «есть» | swap контейнера — обещание хоста: проверить `free -m` / `swapon --show` **на хосте** `pve` (Q4) |
 | нет `/dev/net/tun` | добавить в конфиг: `lxc.cgroup2.devices.allow: c 10:200 rwm` и `lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file` |
 | Docker медленный/падает | `/var/lib/docker` должен лежать на ext4-томе, не на ZFS-overlay |
 
