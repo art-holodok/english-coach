@@ -9,13 +9,17 @@
  */
 @import "tailwindcss";
 @import "@nuxt/ui";
+/* Оформление страницы примерки /preview (в продуктовых страницах не используется) —
+   импорт строго до остальных правил: CSS требует @import в начале файла. */
+@import "./mock.css";
 
 /* static — важно: без него Tailwind 4 вырезает «неиспользуемые» оттенки, а на них
    ссылается тёмная тема Nuxt UI (--ui-primary: var(--color-brand-400)) → кнопки
    становятся прозрачными. static держит всю палитру в сборке. */
 @theme static {
-  /* Типографика: Inter подхватывается @nuxt/fonts (самохостинг, без внешних запросов). */
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Типографика: Manrope подхватывается @nuxt/fonts (самохостинг, без внешних запросов).
+     Кириллица включена явно в nuxt.config (fonts.families.subsets). */
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Брендовая палитра (совпадает по оттенку с indigo: 600 = #4f46e5). */
@@ -30,33 +34,43 @@
   --color-brand-800: #3730a3;
   --color-brand-900: #312e81;
   --color-brand-950: #1e1b4b;
+
 }
 
 :root {
-  /* Единый радиус скругления для всех компонентов Nuxt UI. */
-  --ui-radius: 0.75rem;
+  /* Базовый радиус. В Nuxt UI 4 шкала считается от него умножением:
+     md = 1.5×, lg = 2×, xl = 3×, 2xl = 4×. При 0.75rem «крупная карточка»
+     (rounded-2xl) превращалась в 48px — отсюда «таблетки» и вид тетриса.
+     При 0.25rem: lg = 8px, xl = 12px, 2xl = 16px — геометрия shadcn. */
+  --ui-radius: 0.25rem;
 
   /* Контраст (WCAG AA, 4.5:1 для текста). Дефолт Nuxt UI берёт *-500 и белый
      текст: для primary (#6366f1) это 4.4:1 — ниже нормы, axe это ловит.
      Поэтому в светлой теме роли смещены на более тёмные ступени;
      проверяется автоматически: `npm run design:check:local`. */
-  /* Только светлая тема: в тёмной Nuxt UI берёт светлые оттенки (-400)
-     и тёмный текст, там дефолты уже проходят AA — их не трогаем. */
-  &:not(.dark) {
-    --ui-primary: var(--color-brand-600);
-    --ui-secondary: var(--color-blue-600);
-    --ui-success: var(--color-green-800);
-    --ui-warning: var(--color-amber-800);
-    --ui-error: var(--color-red-700);
-    --ui-info: var(--color-blue-600);
-    --ui-text-muted: var(--color-slate-600);
-  }
+}
+
+/* Роли светлой темы. Нулевая специфичность (:where) — намеренно: тогда палитру
+   можно переопределить на отдельном участке (примерка на /preview), не воюя
+   с этим блоком. Состав ролей не меняется. */
+:where(:root:not(.dark)) {
+  --ui-primary: var(--color-brand-600);
+  --ui-secondary: var(--color-blue-600);
+  --ui-success: var(--color-green-800);
+  --ui-warning: var(--color-amber-800);
+  --ui-error: var(--color-red-700);
+  --ui-info: var(--color-blue-600);
+  --ui-text-muted: var(--color-slate-600);
 }
 
 /* Тёмная тема: вторичный текст должен быть светлее фона, а не темнее. */
 .dark {
   --ui-text-muted: var(--color-slate-400);
 }
+
+/* Ноутбук: окно браузера заметно ниже 900px. На низких экранах компоновка
+   уплотняется автоматически (классы short:*), иначе контент не помещается. */
+@custom-variant short (@media (max-height: 820px));
 
 @layer base {
   html {

@@ -87,7 +87,7 @@ const demoChecked = ref(true);
       <div class="space-y-3 rounded-xl border border-default p-5">
         <p v-for="t in typeScale" :key="t.label" :class="t.cls">{{ t.label }}</p>
         <p class="text-sm text-muted">
-          Шрифт интерфейса — Inter (самохостинг). Межстрочный интервал и вес
+          Шрифт интерфейса — Manrope (самохостинг). Межстрочный интервал и вес
           подобраны под чтение на телефоне: 16px базовый, 1.5 интерлиньяж.
         </p>
       </div>

@@ -108,6 +108,20 @@ export default defineNuxtConfig({
     fallbackToApi: false,
   },
 
+  // Шрифты скачиваются один раз при сборке и раздаются с нашего домена
+  // (@nuxt/fonts): никаких запросов в Google из браузера. Кириллица указана
+  // явно — иначе русский текст уедет на системный запасной шрифт.
+  fonts: {
+    families: [
+      { name: 'Manrope', provider: 'google', weights: [400, 500, 600, 700], subsets: ['latin', 'cyrillic'] },
+      // Кандидаты для макета /preview: более мягкие, «приложенческие» начертания.
+      { name: 'Rubik', provider: 'google', weights: [400, 500, 600], subsets: ['latin', 'cyrillic'] },
+      { name: 'Nunito Sans', provider: 'google', weights: [400, 500, 600], subsets: ['latin', 'cyrillic'] },
+      { name: 'Plus Jakarta Sans', provider: 'google', weights: [400, 500, 600], subsets: ['latin', 'cyrillic'] },
+      { name: 'JetBrains Mono', provider: 'google', weights: [400], subsets: ['latin', 'cyrillic'] },
+    ],
+  },
+
   css: ['~/assets/css/main.css'],
 
   typescript: {
