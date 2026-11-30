@@ -1,98 +1,75 @@
-# VibeSetup UI — Agent Guide
+# English Coach — Agent Guide
 
 ## Architecture
 
-**Monorepo** (npm workspaces) с Nest.js backend, **Nuxt 3 frontend (SSR)**, Playwright e2e. В проде — **два отдельных сервиса**: frontend (Nuxt/Nitro, порт **3000**, edge за nginx-proxy) и backend (Nest API, порт **3001**, внутренний). Nuxt проксирует `/api/**` → backend (nitro `routeRules`). Frontend можно вынести на отдельный сервер без правок кода (смена `NUXT_API_BASE`).
+**Monorepo** (npm workspaces): **Nuxt 4 frontend (SSR)** + **Nuxt UI v4 (Tailwind 4)**,
+**NestJS backend**, SQLite, Playwright e2e. В проде — три контейнера в одной
+compose-сети: `caddy` (единственная точка входа, TLS + reverse proxy), `frontend`
+(Nuxt/Nitro, порт **3000**) и `backend` (Nest API, порт **3001**, наружу не смотрит).
+Nuxt проксирует `/api/**` → backend через серверный роут (адрес берётся из
+`runtimeConfig`, а не из сборки).
+
+Особенности проекта (отличают его от исходного шаблона):
+
+- **Один пользователь**, доступ только через ZeroTier, сервер наружу не публикуется
+  (решения D16/D19 в `docs/tutor/10-decisions.md`).
+- TLS — **Caddy + DNS-01 (DuckDNS)**, без nginx-proxy и без проброса :80 из интернета.
+- Прод-стек — `docker/compose.tutor.yml`; деплой — `rsync` + `docker compose up --build`.
+- Всё устаревшее (GitLab CI, ansible, SOPS, blue-green) — в `archive/`, не использовать.
 
 ```
-vibe-setup-ui/
+english-coach/
 ├── apps/
-│   ├── backend/          # Nest.js API (/api/auth, /api/users)
+│   ├── backend/               # NestJS API (/api/auth, /api/users, /api/files, /api/health)
 │   │   ├── src/
-│   │   │   ├── main.ts                 # Entry, global prefix 'api', cookie-parser, порт 3001
-│   │   │   ├── app.module.ts           # Root module, seeds DB on startup
-│   │   │   ├── database/               # SQLite/PostgreSQL TypeORM config
-│   │   │   ├── auth/                   # JWT auth (login + set cookie, me, password, logout)
-│   │   │   │   ├── auth.controller.ts   # set/clear httpOnly cookie `auth_token`
-│   │   │   │   ├── auth.service.ts
-│   │   │   │   ├── jwt.strategy.ts       # Bearer + cookie extractors
-│   │   │   │   └── jwt-auth.guard.ts     # Bearer + cookie extractors
-│   │   │   ├── health/                 # GET /api/health (public healthcheck)
-│   │   │   ├── files/                  # Files in S3 (presigned-URL, upload)
-│   │   │   │   ├── entities/file.entity.ts
-│   │   │   │   ├── file.service.ts
-│   │   │   │   ├── files.controller.ts
-│   │   │   │   └── files.module.ts
-│   │   │   ├── users/                  # User CRUD (admin only)
-│   │   │   │   ├── entities/user.entity.ts
-│   │   │   │   ├── users.controller.ts
-│   │   │   │   ├── users.service.ts
-│   │   │   │   └── users.module.ts
-│   │   │   └── env.ts                  # Env loader (.env → .env.local override)
-│   │   └── .env                        # DB_TYPE, DB_* settings, PORT=3001, S3_*, COOKIE_SECURE
-│   └── frontend/         # Nuxt 3 (SSR) + Tailwind
-│       ├── nuxt.config.ts             # routeRules прокси /api → backend:3001, runtimeConfig
-│       ├── app.vue                    # Корень: брендинг (useHead) + NuxtLayout/NuxtPage
-│       ├── pages/                     # file-based routing (history): index, login, admin/{index,files}
-│       ├── layouts/                   # default.vue (хедер), admin.vue (сайдбар)
-│       ├── components/ThemeToggle.vue
-│       ├── composables/               # useApi (SSR $fetch), useAuth (cookie), useBranding, useTheme
-│       ├── middleware/                # auth.ts, guest.ts
-│       ├── plugins/                   # theme.server.ts (без FOUC), theme.client.ts
-│       ├── assets/css/style.css       # Tailwind directives
-│       └── .env, .env.local.example    # PORT, NUXT_PUBLIC_API_BASE, NUXT_API_BASE
-├── e2e/                    # Playwright e2e tests (remote Chrome CDP)
-│   ├── fixtures.ts          # test.extend: connectedBrowser, connectedPage
-│   ├── global-setup.ts      # Checks Chrome CDP, seeds DB via API
-│   ├── tests/basic.spec.ts  # Login → create user → check count (history-роутинг, cookie)
-│   ├── playwright.config.mts
-│   └── .env                 # BROWSER_PORT, REMOTE_CHROME_HOST, E2E_BASE_URL=:3000, E2E_API_URL=:3001
+│   │   │   ├── main.ts        # Entry: global prefix 'api', cookie-parser, порт 3001
+│   │   │   ├── app.module.ts  # Root module, seed первого админа
+│   │   │   ├── database/      # TypeORM: SQLite (dev synchronize / prod миграции)
+│   │   │   ├── auth/          # JWT: login (cookie auth_token), me, logout
+│   │   │   ├── health/        # GET /api/health (публичный healthcheck)
+│   │   │   ├── files/         # S3: presigned upload/download (на этапе 1 не используется)
+│   │   │   ├── users/         # CRUD пользователей (только admin)
+│   │   │   ├── branding/      # GET /api/branding (title/subtitle/favicon из env)
+│   │   │   ├── migrations/    # Baseline-миграция + npm-скрипты migration:*
+│   │   │   └── env.ts         # Env loader (.env → .env.local override)
+│   │   └── data/              # SQLite-файл в dev
+│   └── frontend/              # Nuxt 4 + Nuxt UI v4 (код приложения в app/)
+│       ├── nuxt.config.ts     # modules: @nuxt/ui; colorMode (cookie); icon; порт dev-сервера
+│       ├── app/
+│       │   ├── app.vue        # Брендинг (useHead) + NuxtLayout/NuxtPage
+│       │   ├── app.config.ts  # Роли цветов (primary=brand) и дефолты компонентов
+│       │   ├── assets/css/main.css  # Токены: @theme static, шрифты, палитра, --ui-radius
+│       │   ├── pages/         # index, login, design (витрина), admin/{index,files}
+│       │   ├── layouts/       # default.vue (шапка), admin.vue (сайдбар)
+│       │   ├── composables/   # useApi, useAuth, useBranding, useThemeMode
+│       │   ├── utils/         # datetime.ts (даты с фиксированной таймзоной)
+│       │   ├── middleware/    # auth.ts, guest.ts
+│       │   └── plugins/       # color-mode-ssr.ts (тема в SSR), pwa.client.ts
+│       ├── server/routes/
+│       │   ├── api/[...path].ts        # Прокси /api/** → backend (runtimeConfig)
+│       │   └── manifest.webmanifest.ts # PWA-манифест из брендинга
+│       └── public/            # favicon, sw.js, offline.html, icons/*.png
 ├── docker/
-│   ├── Dockerfile.frontend # Nuxt build → Nitro server (порт 3000)
-│   ├── Dockerfile.backend  # Nest build (порт 3001)
-│   ├── docker-compose.yml   # Dev: frontend + backend + postgres (порты проброшены)
-│   ├── nginx/                   # edge-nginx: conf.d/edge.conf + runtime/upstream-frontend.conf
-│   ├── deploy_0downtime.sh      # Blue-green деплой без простоя (активный слот в .active-slot, gitignored)
-│   ├── docker-compose.prod.yml  # Prod blue-green: edge-nginx + слоты frontend/backend blue/green + postgres
-│   ├── docker-compose.e2e.yml  # E2E tests with Playwright UI (:8080)
-│   ├── docker-compose.nginx-proxy.yml  # Legacy variant
-│   └── env                  # Production env template (backend + compose-интерполяция)
-├── ansible/                # Ansible-деплой (запуск НА сервере)
-│   ├── ansible.cfg          # inventory, host_key_checking=False
-│   ├── inventory.ini        # localhost, ansible_connection=local
-│   ├── group_vars/all.yml   # Переменные (плейсхолдеры/выводимые из project_name; prod_compose_file, cors_origin)
-│   ├── vars.example.yml     # Пример заполнения переменных
-│   ├── playbook.yml         # Плейбук (tags: deps, proxy, deploy, healthcheck через edge-nginx)
-│   ├── roles/               # docker, nginx_proxy, app
-│   ├── templates/           # env.j2 (PORT=3001, CORS, COOKIE_SECURE), compose-proxy.yml.j2
-│   └── README.md            # Инструкция: sftp архива + запуск на сервере
-├── docs/                   # Documentation
-│   ├── GETTING_STARTED.md   # Full setup guide (Docker, nginx-proxy, local)
-│   ├── deployment.md        # Deploy, env vars, ports (3000/3001), checklists
-│   ├── testing-guide.md     # Testing guide
-│   ├── agents.md            # Agent quick reference
-│   ├── project-overview.md  # Architecture overview
-│   ├── context-index.md     # Doc index
-│   └── areas/               # Area-specific docs
-│       ├── backend-api-structure.md
-│       ├── blue-green-deploy.md    # Blue-green деплой без простоя (edge-nginx, deploy_0downtime.sh)
-│       ├── auth-structure.md
-│       ├── database-structure.md
-│       ├── frontend-structure.md   # Nuxt 3 SSR
-│       ├── nuxt-migration.md       # Гайд миграции Vite SPA → Nuxt 3 SSR
-│       ├── admin-panel.md
-│       └── e2e-testing-structure.md
+│   ├── compose.tutor.yml      # ПРОД: caddy + frontend + backend
+│   ├── Dockerfile.frontend    # Nuxt build → Nitro server (3000)
+│   ├── Dockerfile.backend     # Nest build (3001)
+│   ├── caddy/                 # Caddyfile (DNS-01 DuckDNS, /healthz)
+│   ├── env.tutor.example      # Шаблон прод-секретов (docker/env — gitignored)
+│   └── volumes/               # данные и бэкапы на сервере (gitignored)
+├── e2e/                       # Playwright e2e (CDP или headless по env)
 ├── scripts/
-│   ├── log-runner.mjs       # Runs service with logging to logs/<name>.log
-│   ├── kill-service.mjs     # Kills service by PID file
-│   ├── encrypt.sh <env>     # Шифрует .envs/<env>/secret.yaml → secret.enc.yaml (SOPS+age)
-│   └── decrypt.sh <env>     # Расшифровывает .envs/<env>/secret.enc.yaml → secret.yaml
-├── .envs/
-│   ├── test/                # public.yaml + secret.enc.yaml (SOPS+age), secret.yaml gitignored
-│   └── production/          # то же для прода
-├── deploy.sh               # Локальный деплой (env-driven, PROJECT_NAME обязателен)
-├── package.json             # Root workspace, all scripts
-└── agents.md                # ← This file
+│   ├── design-check.mjs       # вид + доступность (axe): 3 ширины × 2 темы
+│   ├── ui-check.mjs           # ошибки консоли/запросов, скриншоты
+│   ├── gen-pwa-icons.mjs      # PNG-иконки PWA без внешних зависимостей
+│   ├── backup-sqlite.sh       # бэкап SQLite (.backup + integrity_check + gzip)
+│   ├── log-runner.mjs         # запуск сервиса с логом в logs/<name>.log
+│   └── kill-service.mjs       # остановка сервиса по PID-файлу
+├── docs/                      # документация; актуальное — docs/tutor/, docs/areas/
+├── tasks/                     # очередь задач (tasks/index.md)
+├── archive/                   # устаревшее (см. archive/README.md)
+├── DESIGN.md                  # правила интерфейса — обязательны при UI-правках
+├── package.json               # Root workspace, все скрипты
+└── agents.md                  # ← This file
 ```
 
 ## Commands
@@ -117,9 +94,7 @@ The user runs `dev:*:log` and `kill:*` commands manually. **Do NOT start backend
 When debugging a problem, read the logs instead:
 - `logs/backend.log` — current backend log
 - `logs/frontend.log` — current frontend log
-- `logs/deploy.log` — deployment log (`./deploy.sh`, manual deploy)
-- `logs/deploy-ci.log` — deployment log (`docker/deploy_ci.sh`, CI deploy)
-- Both deploy scripts end with a marker line in stdout AND in the log file: `### DEPLOY-FINISHED: ... (exit 0) ###` (success) or `### DEPLOY-FAILED: ... (exit N) ###` (failure). To check whether a deploy has finished: `grep -E 'DEPLOY-(FINISHED|FAILED)' logs/deploy.log | tail -1`
+- Логи деплоя — вывод `docker compose` на сервере (`ssh tutor`), отдельных файлов нет
 - `logs/backend.pid` / `logs/frontend.pid` — process IDs (if present, the service is running)
 
 ### Build & Prod
@@ -138,59 +113,38 @@ When debugging a problem, read the logs instead:
 | `npm run migration:run` | Накатить pending-миграции (TypeORM CLI) |
 | `npm run migration:revert` | Откатить последнюю миграцию |
 | `npm run migration:generate -- src/migrations/Name` | Сгенерировать миграцию из diff |
+| `npm run ui:check:local` | Рендер страниц: ошибки консоли, упавшие запросы, скриншоты |
+| `npm run design:check:local` | Вид + доступность: 3 ширины × 2 темы, axe-core (WCAG A/AA) |
+| `npm run design:check:prod` | То же на проде (резолв домена на LAN-IP) |
 
-### Ручной деплой с локальной машины (без CI) — `deploy_local.sh`
+### Деплой на сервер (прод)
 
-Полный цикл деплоя на прод **с этой машины**, минуя GitLab CI. Для отладки деплоймента — не жди раннеров:
-
-```bash
-# Стандартный запуск (production, образы :<sha HEAD> из Registry):
-CI_JOB_TOKEN=glpat-... bash deploy_local.sh
-
-# Образы конкретной ревизии (когда CI выключен и HEAD не собран):
-CI_JOB_TOKEN=glpat-... IMAGE_SHA=83d513bb bash deploy_local.sh
-
-# Явные теги образов / тест-стенд / без docker login:
-FRONTEND_IMAGE=... BACKEND_IMAGE=... bash deploy_local.sh
-DEPLOY_ENV=test bash deploy_local.sh
-DEPLOY_SKIP_LOGIN=1 bash deploy_local.sh
-```
-
-Требуется: `.envs/<env>/.agekey` (age-ключ стенда, per-env, gitignored) + PAT с `read_registry` в `CI_JOB_TOKEN`.
-Поток: расшифровка `.envs/<env>/secret.enc.yaml` → архив исходников → SSH → ansible →
-`docker/deploy_0downtime.sh --pull` (blue-green переключение). Лог: `logs/deploy-local-run.log` (или задай свой через tee).
-
-**Что происходит на сервере** (см. `docs/areas/blue-green-deploy.md`): поднимается standby-слот
-(frontend+backend парой) → healthcheck `/api/health` → edge-nginx переключает upstream (`nginx -s reload`)
-→ верификация → останов старого слота. Состояние — `<project>/docker/.active-slot`. При ошибке — откат
-upstream на живой слот (`✗ ... / Rollback` в выводе).
-
-**Отладка деплоя на сервере** (SSH: `root@<адрес-сервера>`, профиль `default` в ssh-connect MCP):
+Сервер — LXC `en-coach-app` (192.168.9.165, `ssh tutor`), код в `/srv/tutor`,
+стек — `docker/compose.tutor.yml`. Цикла CI нет: деплой = копирование кода + пересборка.
 
 ```bash
-cd /opt/english-coach/docker
-cat .active-slot                                  # активный слот (blue/green)
-docker ps --format 'table {{.Names}}\t{{.Status}}' # слоты + health
-grep server nginx/runtime/upstream-frontend.conf  # куда смотрит edge-nginx
-docker compose -p english-coach -f docker-compose.prod.yml logs edge-nginx
-docker compose -p english-coach -f docker-compose.prod.yml logs backend-blue
-curl -k https://<домен>/api/health     # сквозная проверка
+# 1) из корня репозитория
+rsync -az --exclude .git --exclude node_modules --exclude .nuxt --exclude .output \
+  --exclude docker/env --exclude docker/volumes \
+  -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
+
+# 2) на сервере
+ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
 
-**Грабли, уже собранные (не повторять):**
-1. **Bind-mount каталогов, НЕ файлов** (nginx conf/runtime): tar-распаковка архива пересоздаёт
-   файлы (новый inode) — file-mount остаётся на старом inode, nginx видит устаревший upstream.
-2. **Healthcheck 127.0.0.1, НЕ localhost**: в alpine `localhost` резолвится в `::1`, Nitro/node
-   слушают только IPv4 → контейнер вечно unhealthy.
-3. **Nginx map `'' → ''`** (НЕ close) при keepalive-пуле: `Connection: close` + keepalive = мёртвые
-   сокеты в пуле → чередование 200/400 Bad Request.
-4. **Bootstrap**: upstream-файл из репо указывает на frontend-blue — при bootstrap поднимается
-   standby; писать upstream в реально поднимаемый слот ДО старта edge-nginx (+ `--force-recreate`).
-5. **CI выключен** (`workflow: when: never` в `.gitlab-ci.yml`) — образы не собираются на пуш.
-   Для ручного деплоя указывай готовый `IMAGE_SHA` (последняя собранная ревизия) или собери образы
-   вручную и запушь в Registry.
+Важно: `--env-file env` обязателен (секреты лежат в `docker/env`, а не в `.env`).
+Простой при пересборке принят осознанно (D16), blue-green нет.
+Проверка после деплоя: `curl --noproxy '*' https://en-coach.duckdns.org/healthz`
+и `npm run design:check:prod` (из корня репозитория).
+
+Подробности, приёмка и разбор проблем — `docs/tutor/70-runbook.md`.
 
 ## Environment Variables
+
+Прод-секреты живут в **`docker/env`** на сервере (gitignored, права 600);
+шаблон — `docker/env.tutor.example`. Compose читает его через `--env-file env`.
+Значения в контейнер backend попадают из этого же файла, поэтому `BRAND_TITLE`,
+`ADMIN_*`, `JWT_SECRET`, `DUCKDNS_TOKEN` правятся там, а не в `apps/backend/.env`.
 
 ### Backend (`apps/backend/.env`)
 
@@ -247,11 +201,11 @@ curl -k https://<домен>/api/health     # сквозная проверка
 
 ## Key Design Decisions
 
-1. **Два отдельных сервиса**: frontend (Nuxt SSR/Nitro, порт 3000, edge) + backend (Nest API, порт 3001, внутренний). Nuxt проксирует `/api/**` → `http://backend:3001` (nitro `routeRules`). Nest больше не раздаёт статику — чистый API. Frontend можно вынести на отдельный сервер сменой `NUXT_API_BASE` (без правок кода). См. `docs/areas/nuxt-migration.md`.
+1. **Два сервиса + edge**: frontend (Nuxt 4 SSR/Nitro, 3000) + backend (Nest API, 3001, внутренний), вход — Caddy (443). Прокси `/api/**` реализован серверным роутом `server/routes/api/[...path].ts`: адрес backend читается из `runtimeConfig` в момент запроса (routeRules «запекали» его при сборке). Nest не раздаёт статику — чистый API. См. `docs/areas/frontend-structure.md`.
 
 2. **API prefix**: `setGlobalPrefix('api')` + `@Controller('auth')` / `@Controller('users')` — все API routes на `/api/*`.
 
-3. **Database abstraction**: Two connectors (SQLite/PostgreSQL) via `DB_TYPE` env. Two modes: dev uses `synchronize: true` (fast iteration), prod uses migrations (`DB_SYNCHRONIZE=false` → `migrationsRun: true`, auto-run pending at startup). SQLite for local/dev, PostgreSQL for production. Baseline migration (`InitSchema`) creates the full schema in one migration. TypeORM CLI scripts: `migration:generate/run/revert`, `db:recreate`.
+3. **Database**: TypeORM, по умолчанию SQLite (dev и прод, файл в volume). Два режима: dev — `synchronize: true`, прод — миграции (`DB_SYNCHRONIZE=false`, `migrationsRun: true`). Postgres-коннектор остался в коде как опция, но в проде не используется. CLI: `migration:generate/run/revert`, `db:recreate`.
 
 4. **E2E via CDP**: Tests connect to an already-running Chrome via `connectOverCDP`. No headless browser — tests run in your actual browser. Launch Chrome with `--remote-debugging-port=9222`.
 
@@ -261,9 +215,11 @@ curl -k https://<домен>/api/health     # сквозная проверка
 
 7. **Role-based access**: Roles `admin` and `user`. Only `admin` can CRUD users.
 
-8. **History-роутинг (Nuxt)**: file-based routing, `createWebHashHistory` убран. Переходы — real history (`/admin`, `/login`). Публичная часть — полноценный SSR (`useAsyncData`/`useHead`).
+8. **Роутинг и тема (Nuxt 4)**: file-based routing, real history (`/admin`, `/login`), публичная часть — SSR (`useAsyncData`/`useHead`). Тема — cookie `nuxt-color-mode` + класс `light/dark` на `<html>` уже в SSR (`plugins/color-mode-ssr.ts`); в компонентах используется `useThemeMode()`, а не `useColorMode()` (на сервере значение ещё не разрешено).
 
-9. **Seeding**: First admin created automatically on empty DB (from `ADMIN_LOGIN` / `ADMIN_PASSWORD` env vars).
+9. **Дизайн-система**: Nuxt UI v4 (MIT) + токены. Экраны не задают цвета/отступы вручную: слой 1 — `app/assets/css/main.css` (`@theme static`, иначе Tailwind 4 вырезает оттенки и тёмная тема ломается), слой 2 — `app/app.config.ts` (роли `primary=brand`, `neutral=slate`, дефолты), слой 3 — страницы. Правила и грабли — `DESIGN.md`; витрина — `/design`; проверка — `npm run design:check:local`.
+
+10. **Seeding**: First admin created automatically on empty DB (from `ADMIN_LOGIN` / `ADMIN_PASSWORD` env vars).
 
 ## API Endpoints
 
@@ -306,47 +262,31 @@ curl -k https://<домен>/api/health     # сквозная проверка
 
 ## Docker
 
+Прод-стек — один compose-файл: `docker/compose.tutor.yml` (проект `english-tutor`).
+
 ```bash
-# Dev (frontend + backend + postgres, порты проброшены)
-cd docker && docker compose up -d
-
-# Production via ansible (запуск НА сервере — см. ansible/README.md)
-# Ansible ставит Docker, поднимает nginx-proxy, собирает и поднимает приложение
-ansible-playbook playbook.yml -e @vars.yml
-
-# E2E tests (Playwright UI on :8080)
-cd docker && docker compose -f docker-compose.e2e.yml up e2e
+# на сервере (обязателен --env-file: секреты в docker/env, а не в .env)
+cd /srv/tutor/docker
+docker compose --env-file env -f compose.tutor.yml up -d --build
+docker compose --env-file env -f compose.tutor.yml ps        # health статусы
+docker compose --env-file env -f compose.tutor.yml logs -f caddy
 ```
 
-- **`docker-compose.yml`** (dev): frontend (3000) + backend (3001) + PostgreSQL (5432 проброшен).
-- **`docker-compose.prod.yml`** (prod, blue-green без простоя): **edge-nginx**
-  (`nginx:1.27-alpine`, единственный `VIRTUAL_HOST` в reverse-proxy сети; конфиг
-  `docker/nginx/conf.d/edge.conf`, upstream — `docker/nginx/runtime/upstream-frontend.conf`)
-  + слоты `frontend-blue/backend-blue` и `frontend-green/backend-green`
-  (YAML-якоря `x-frontend-common`/`x-backend-common`). Изолированные сети
-  `slot_blue`/`slot_green` с одинаковыми aliases `frontend`/`backend` внутри каждой;
-  общий postgres. Healthcheck'и: backend `/api/health`, frontend `/`.
-  Обновление — `docker/deploy_0downtime.sh <project_name> --build|--pull`
-  (вызывается ansible-ролью `app`): активный слот читается из `docker/.active-slot`
-  (gitignored) → standby-слот build/pull + up + healthcheck → переключение upstream
-  (`nginx -t` + reload) → верификация `/api/health` через edge-nginx → запись состояния
-  → остановка старого слота (задержка `OLD_SLOT_STOP_DELAY`, по умолчанию 10с).
-  Ошибка → rollback upstream на активный слот. Bootstrap (нет `.active-slot`):
-  поднимается только новый слот. Telegram-нотификации при заданных `BOT_TOKEN` +
-  `TELEGRAM_NOTIFY_CHAT` (опц. `TELEGRAM_NOTIFY_TOPIC`) в `docker/env`:
-  start-сообщение → edit в итог (домен, коммит (SHA + сообщение до 20 симв.), слот, время, результат) + реакция 👍; не заданы —
-  пропускаются молча. Сборка — на сервере внутри Docker (split Dockerfile'ы).
-- **`app`** (`ansible/roles/app`): НЕ делает `docker compose up` напрямую — готовит
-  окружение (env, `FRONTEND_IMAGE`/`BACKEND_IMAGE` в CI-режиме, postgres up +
-  `pg_isready` + синхронизация пароля роли ДО старта слотов — рестарт backend не нужен)
-  и вызывает `deploy_0downtime.sh` (`--pull` CI / `--build` ручной).
-- **nginx-proxy** (`nginxproxy/nginx-proxy` + `nginxproxy/acme-companion`):
-  общий reverse-proxy один раз на сервере (тег `proxy`). Мульти-проект —
-  каждый edge-nginx подключается к `reverse-proxy` и объявляет свой `VIRTUAL_HOST`.
+Состав: `caddy` (порты 80/443, лимит 128 МБ, healthcheck на admin-API :2019),
+`frontend` (3000, лимит 512 МБ, healthcheck `/`), `backend` (3001, лимит 512 МБ,
+healthcheck `/api/health`, volumes: `./volumes/data` — SQLite, `./volumes/backups`).
+Сети: `app-net` (внутренняя) и `agent-net` (задел под pi-worker, этап 6).
+`docker.sock` ни в один контейнер не монтируется (D19).
 
-Dockerfile's (split, multi-stage):
-- **`Dockerfile.frontend`**: deps → `nuxt build` → production (Nitro server, 3000).
-- **`Dockerfile.backend`**: deps → `nest build` → production (Nest API, 3001).
+Dockerfile'ы (split, multi-stage):
+- **`Dockerfile.frontend`**: deps → `nuxt build` → production (Nitro, 3000).
+  Копируем из стадии deps **весь `/app`**: npm в workspace раскладывает часть
+  пакетов (`@nuxt/ui`) в `apps/frontend/node_modules` — иначе сборка падает
+  с `NUXT_B8017`.
+- **`Dockerfile.backend`**: deps → `nest build` → production (3001, SQLite-драйвер).
+
+Устаревшие схемы (dev-compose с Postgres, e2e в Docker, MinIO, blue-green,
+nginx-proxy) перенесены в `archive/deploy/docker/` — см. `archive/README.md`.
 
 ## Writing E2E Tests
 
@@ -446,7 +386,11 @@ The fixer runs tests, analyzes failures, fixes the root cause (in test files or 
 - **`EADDRINUSE` on port 3001 (backend)**: Run `npm run kill:backend` (uses PID file) or find PID with `netstat -ano | grep :3001`
 - **`EADDRINUSE` on port 3000 (frontend/Nuxt)**: Run `npm run kill:frontend` or find PID with `netstat -ano | grep :3000`
 - **Frontend not built**: `npm run build:frontend` → `apps/frontend/.output/` (Nitro). Backend больше не раздаёт статику.
-- **`/api` 404 в браузере**: Nuxt не проксирует — проверь `routeRules` в `nuxt.config.ts` и `NUXT_API_BASE`.
+- **`/api` 404 или 502 в браузере**: прокси живёт в `apps/frontend/server/routes/api/[...path].ts` — проверь `NUXT_API_BASE` (адрес backend) и что backend healthy. Локально `localhost` может резолвиться в `::1` — используй `127.0.0.1`.
+- **Прозрачные кнопки в тёмной теме**: палитра объявлена не через `@theme static` (Tailwind 4 вырезал оттенки) — см. `DESIGN.md`.
+- **«Hydration completed but contains mismatches»**: разные данные на сервере и клиенте — даты (`utils/datetime.ts`), тема (`useThemeMode`), таблицы с async-данными (`<ClientOnly>`).
+- **Иконки не рисуются / уходят в сеть**: нужна коллекция `@iconify-json/lucide` и `icon.localApiEndpoint = '/_icons'` (путь `/api/_nuxt_icon` перехватывается прокси).
+- **Перед сдачей UI**: `npm run design:check:local` (0 ошибок консоли, 0 critical a11y).
 - **401 на /admin под SSR**: cookie не проксируется — проверь `useApi` (`useRequestHeaders(['cookie'])`).
 - **CDP connection fails**: Chrome must be launched with `--remote-debugging-port=9222`
 - **Tests can't navigate**: Use full URLs (not relative) — `baseURL` from config doesn't apply to CDP-connected pages

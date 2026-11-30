@@ -125,7 +125,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 Базовый `.env` под версионным контролем. `.env.local` (не под git) переопределяет `.env` (`override: true`) — сюда кладут локальные креды S3/MinIO. Шаблон: `apps/backend/.env.local.example`. Внешнее окружение (прод-контейнер, systemd) имеет наивысший приоритет — dotenv его не перезаписывает. Загрузчик: `apps/backend/src/env.ts` (заменил `import 'dotenv/config'` во всех точках входа).
 
-S3-переменные: `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_KEY_PREFIX`, `S3_UPLOAD_EXPIRES` (600), `S3_DOWNLOAD_EXPIRES` (86400), `S3_FORCE_PATH_STYLE` (true). Полный список — в корневом `AGENTS.md`.
+S3-переменные: `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_KEY_PREFIX`, `S3_UPLOAD_EXPIRES` (600), `S3_DOWNLOAD_EXPIRES` (86400), `S3_FORCE_PATH_STYLE` (true). Полный список — в корневом `agents.md`.
 
 ## Common issues
 

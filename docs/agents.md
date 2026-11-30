@@ -7,16 +7,17 @@
 | Файл | Область | Когда использовать |
 |------|---------|-------------------|
 | `project-overview.md` | Общая архитектура | Новому агенту для понимания стека |
-| `GETTING_STARTED.md` | Запуск с нуля | Dev, Docker, nginx-proxy |
+| `tutor/README.md`, `tutor/90-state.md` | Проект и текущее состояние | **Читать первым** |
+| `../agents.md` (корень) | Краткая карта и жёсткие правила | Быстрый вход для агента |
 | `areas/backend-api-structure.md` | Backend API (auth, users, files) | CRUD пользователей, JWT auth, S3-файлы |
 | `areas/auth-structure.md` | Аутентификация | JWT, login/logout, guard |
 | `areas/database-structure.md` | База данных | TypeORM сущности (User, File), миграции |
-| `areas/frontend-structure.md` | Frontend (Nuxt 3 SSR) | Страницы, history-роутинг, useApi (SSR), cookie-auth |
+| `areas/frontend-structure.md` | Frontend (Nuxt 4 + Nuxt UI v4) | Страницы, дизайн-система, тема, PWA, useApi (SSR), cookie-auth |
 | `areas/nuxt-migration.md` | Гайд миграции на Nuxt | Перенос Vite SPA → Nuxt 3 SSR (референс) |
 | `areas/e2e-testing-structure.md` | E2E-тесты | Playwright, CDP, новые тесты |
 | `areas/admin-panel.md` | Админ-панель | AdminLayout, роуты, навигация |
 | `testing-guide.md` | Руководство по тестированию | Запуск тестов, написание |
-| `deployment.md` | Docker, порты, env | Деплой: deploy.sh, GitLab CI (build → deploy:test/production), секреты SOPS+age (.envs/, encrypt/decrypt) |
+| `tutor/70-runbook.md` | Эксплуатация | Деплой на LXC (rsync + compose), TLS, бэкапы, типовые проблемы |
 
 ## Субагенты
 

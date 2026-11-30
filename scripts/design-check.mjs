@@ -122,9 +122,11 @@ for (const url of opfs.urls) {
       let status = 0;
       let violations = [];
       try {
-        const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
+        // 'load' вместо 'networkidle': в dev-режиме HMR держит соединение открытым,
+        // и ожидание «тишины в сети» не наступает никогда.
+        const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
         status = response?.status() ?? 0;
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(1200);
 
         const axe = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
