@@ -1,0 +1,75 @@
+# Переменные окружения
+
+Справочник по всем env-переменным проекта. Сюда смотрим, когда нужно понять
+«откуда берётся значение» или добавить новую переменную.
+
+Общее правило: **`apps/<service>/.env.local` переопределяет `.env`**, внешнее
+окружение (прод-контейнер) переопределяет всё. Прод-значения живут на сервере в
+`docker/env` (gitignored, права 600), шаблон — `docker/env.tutor.example`;
+compose читает его через `--env-file env`.
+
+> Новую переменную добавляем в три места: `apps/backend/.env` (дефолт для dev),
+> `docker/env.tutor.example` (шаблон прода) и таблицу ниже.
+
+## Backend (`apps/backend/.env`)
+
+| Переменная | Дефолт | Описание |
+|---|---|---|
+| `PORT` | `3001` | Порт API (внутренний, наружу не смотрит) |
+| `DB_TYPE` | `sqlite` | `sqlite` или `postgres` (прод — sqlite) |
+| `DB_SYNCHRONIZE` | `true` | `true` — схема из сущностей (dev), `false` — миграции (прод) |
+| `DB_SQLITE_PATH` | `./data/database.sqlite` | Путь к файлу SQLite (в докере — `/data/tutor.sqlite`) |
+| `DB_HOST` / `DB_PORT` / `DB_USERNAME` / `DB_PASSWORD` / `DB_DATABASE` | — | Только для `DB_TYPE=postgres` (опция, в проде не используется) |
+| `JWT_SECRET` | `dev-secret-change-me` | **Обязательно менять в проде** |
+| `COOKIE_SECURE` | пусто | `true` в проде (HTTPS); в dev включается автоматически как `false` |
+| `CORS_ORIGIN` | `http://localhost:3000` | Origin Nuxt, которому разрешены запросы |
+| `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin` | Первый админ, создаётся только на пустой БД |
+| `BRAND_TITLE` / `BRAND_SUBTITLE` / `BRAND_FAVICON_URL` | — | Брендинг: заголовок, подзаголовок, favicon (`GET /api/branding`, PWA-манифест) |
+| `S3_ENDPOINT` | пусто | S3-совместимое хранилище (модуль `files`; на этапе 1 не используется) |
+| `S3_PUBLIC_URL` | = `S3_ENDPOINT` | Публичный адрес для presigned-ссылок |
+| `S3_REGION` | `us-east-1` | Регион |
+| `S3_BUCKET` | пусто | Бакет |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | пусто | Ключи доступа |
+| `S3_KEY_PREFIX` | пусто | Префикс для генерируемых имён |
+| `S3_UPLOAD_EXPIRES` / `S3_DOWNLOAD_EXPIRES` | `600` / `86400` | Срок жизни presigned PUT/GET, сек |
+| `S3_FORCE_PATH_STYLE` | `true` | `true` для MinIO/самохоста |
+
+## Frontend (`apps/frontend/.env`)
+
+| Переменная | Дефолт | Описание |
+|---|---|---|
+| `PORT` | `3000` | Порт dev-сервера (`nuxt dev`); в проде используется `NITRO_PORT` |
+| `NUXT_PUBLIC_API_BASE` | `/api` | Клиентский base (запросы идут через прокси Nuxt) |
+| `NUXT_API_BASE` | `http://localhost:3001/api` (prod: `http://backend:3001/api`) | Адрес backend для SSR и серверного прокси |
+
+При смене порта backend обновите `NUXT_API_BASE` у frontend, при смене порта
+frontend — `CORS_ORIGIN` у backend.
+
+## E2E (`e2e/.env`)
+
+| Переменная | Дефолт | Описание |
+|---|---|---|
+| `E2E_USE_BROWSER` | `true` | `false` — только API-тесты без браузера |
+| `E2E_HEADLESS` | `true` | `true` — Playwright сам запускает Chromium; `false` — подключение по CDP к запущенному Chrome |
+| `BROWSER_PORT` | `9222` | Порт remote debugging для CDP |
+| `REMOTE_CHROME_HOST` | `localhost` | Хост Chrome для CDP |
+| `E2E_BASE_URL` | `http://localhost:3000` | URL приложения |
+| `E2E_API_URL` | `http://localhost:3001/api` | URL API |
+| `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin123` | Креды для входа в тестах |
+
+Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
+Подробности запуска тестов — `docs/testing-guide.md`.
+
+## Прод (`docker/env` на сервере)
+
+| Переменная | Зачем |
+|---|---|
+| `DOMAIN` | Домен для Caddy и CORS (`en-coach.duckdns.org`) |
+| `DUCKDNS_TOKEN`, `ACME_EMAIL` | Выпуск сертификата Let's Encrypt по DNS-01 |
+| `JWT_SECRET`, `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Доступ и первый админ |
+| `APP_ENCRYPTION_KEY` | Шифрование чувствительных полей (задел) |
+| `BRAND_TITLE`, `BRAND_SUBTITLE` | Название в интерфейсе, PWA и заголовке вкладки |
+| `LLM_PROXY_URL`, `OPENROUTER_API_KEY` | Доступ к LLM через прокси (D27), на этапе 1 не используется |
+
+Список и значения на сервере: `ssh tutor 'sudo cat /srv/tutor/docker/env'`
+(файл намеренно не в git).

@@ -9,6 +9,7 @@
 | `project-overview.md` | Общая архитектура | Новому агенту для понимания стека |
 | `tutor/README.md`, `tutor/90-state.md` | Проект и текущее состояние | **Читать первым** |
 | `../agents.md` (корень) | Краткая карта и жёсткие правила | Быстрый вход для агента |
+| `areas/env-vars.md` | Переменные окружения | Значения и добавление env |
 | `areas/backend-api-structure.md` | Backend API (auth, users, files) | CRUD пользователей, JWT auth, S3-файлы |
 | `areas/auth-structure.md` | Аутентификация | JWT, login/logout, guard |
 | `areas/database-structure.md` | База данных | TypeORM сущности (User, File), миграции |

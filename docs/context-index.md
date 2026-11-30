@@ -21,6 +21,7 @@
 | `tutor/90-state.md` | **Текущее состояние и следующий шаг** | В начале каждой сессии |
 | `agents.md` | Сводка для субагентов, правила запуска | Работа через субагентов |
 | `testing-guide.md` | Тесты, ui-check, design-check, CDP | Перед сдачей кода |
+| `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
 | `areas/frontend-structure.md` | Frontend: Nuxt 4, Nuxt UI, тема, PWA, прокси API | Работа с UI |
 | `areas/backend-api-structure.md` | NestJS: auth, users, files, health | Работа с API |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
