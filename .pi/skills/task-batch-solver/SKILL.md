@@ -34,7 +34,7 @@ description: "Решает ВСЕ задачи из tasks/index.md (раздел
 ```text
 subagent({
   agent: "code-solver",
-  task: "Реализуй задачу из tasks/todo/<name>. Прочитай файл задачи, изучи код по AGENTS.md, реализуй изменение, проверь типы (apps/backend: tsc --noEmit; apps/frontend: vue-tsc --noEmit). Верни сводку по своему формату (SUCCESS/NEEDINFO/FAILED)."
+  task: "Реализуй задачу из tasks/todo/<name>. Прочитай файл задачи, изучи код по agents.md, реализуй изменение, проверь типы (apps/backend: tsc --noEmit; apps/frontend: vue-tsc --noEmit). Верни сводку по своему формату (SUCCESS/NEEDINFO/FAILED)."
 })
 ```
 Разбор `## Результат:`:
@@ -46,7 +46,7 @@ subagent({
 ```text
 subagent({
   agent: "e2e-writer",
-  task: "Напиши e2e-тест (Playwright, e2e/tests/) для РЕШЁННОЙ задачи tasks/todo/<name>. Сводка реализации от code-solver: <вставь сводку>. Изучи существующие спеки в e2e/tests/, выбери подходящий стиль (браузерно-CDP через connectedPage из e2e/fixtures.ts ИЛИ API-стиль через axios против E2E_API_URL). Если e2e неуместен (чистый визуал без детерминированной проверки, требует реального внешнего провайдера) — верни NOT_APPLICABLE с объяснением. Сами тесты не запускай. Верни ответ по своему формату."
+  task: "Напиши e2e-тест (Playwright, e2e/tests/) для РЕШЁННОЙ задачи tasks/todo/<name>. Сводка реализации от code-solver: <вставь сводку>. Изучи существующие спеки в e2e/tests/, выбери подходящий стиль (браузерный — `{ page }` или фикстуры `connectedPage` из e2e/fixtures.ts ИЛИ API-стиль через axios против E2E_API_URL). Если e2e неуместен (чистый визуал без детерминированной проверки, требует реального внешнего провайдера) — верни NOT_APPLICABLE с объяснением. Сами тесты не запускай. Верни ответ по своему формату."
 })
 ```
 Разбор `## Результат:`:
@@ -56,7 +56,7 @@ subagent({
 
 ### Шаг 4. Прогон e2e → субагент `test-runner`
 ```text
-subagent({ agent: "test-runner", task: "Запусти npx playwright test <spec> (из директории e2e) и верни отчёт." })
+subagent({ agent: "test-runner", task: "Запусти `npm run test:e2e -- <spec>` (из корня репозитория) и верни отчёт." })
 ```
 Разбор:
 - **ЗЕЛЁНО** (все тесты спеки прошли) → Шаг 5.
@@ -66,7 +66,7 @@ subagent({ agent: "test-runner", task: "Запусти npx playwright test <spec
   ```
   затем снова `test-runner` по той же спеке. Если **снова КРАСНО** → ветка **ERROR** → к Шагу 1.
 
-> Примечание: для e2e-прогона нужен запущенный backend (`npm run dev:backend:log`). Пользователь поднимает backend вручную. `test-runner` запускает только `npx playwright test` — НЕ dev-серверы. Режим браузера управляется env (`E2E_USE_BROWSER`, `E2E_HEADLESS` в `e2e/.env`).
+> Примечание: для e2e-прогона нужны поднятые сервисы — frontend :3000 и backend :3001 (`npm run dev`). Пользователь поднимает их вручную. `test-runner` запускает только тесты (`npm run test:e2e`) — НЕ dev-серверы. Режим браузера управляется env (`E2E_USE_BROWSER`, `E2E_HEADLESS` в `e2e/.env`), см. `docs/testing.md`.
 
 ### Шаг 5. Документация → субагент `docs-maintainer`
 ```text
@@ -87,7 +87,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 Задача: tasks/done/<name>"
 ```
 - `type`: `feat` / `fix` / `refactor` / `test` / `docs` / `chore`.
-- `scope`: область (`auth`, `users`, `reminders`, `frontend`, `e2e`, `database`, и т.д.).
+- `scope`: область (`auth`, `users`, `files`, `branding`, `frontend`, `design`, `e2e`, `database`, и т.д.).
 - Запиши **хеш коммита** (`git rev-parse HEAD`) для отчёта по задаче.
 
 > **ВАЖНО:** НЕ используй `git add -A` / `git add .` — в рабочем дереве могут быть чужие незакоммиченные правки. Перед коммитом проверь `git status`: коммить ТОЛЬКО файлы, относящиеся к текущей задаче, через `git add <конкретные пути>`.
@@ -183,12 +183,12 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 - Если в `todo/` лежит файл, которого нет в `## Todo` — **не бери его автоматически**: сообщи пользователю и спроси, добавить ли в очередь.
 - Если `## Todo` ссылается на несуществующий файл — сообщи, пропусти пункт.
 
-## Ограничения (из AGENTS.md)
+## Ограничения (из `agents.md`)
 - **Ты (оркестратор) не пишешь код и не запускаешь dev-серверы/e2e/браузер.** Весь код — через `code-solver`/`e2e-writer`/`test-fixer`; прогоны — через `test-runner`; доки — через `docs-maintainer`; браузер — через `browser-checker` (если понадобится).
 - Один коммит на задачу (код + e2e + docs); оформление задачи можно влить через `--amend`.
 - **`browser-checker` — только в фоне** (`async: true`): в foreground-детях MCP-тулы (`chrome-devtools_*`) не подгружаются. В slim-наборе три инструмента — `navigate`/`screenshot`/`evaluate`; клики, формы, DOM и сеть — через `evaluate`.
 - Пиши на русском.
-- Соблюдай архитектуру из корневого `AGENTS.md`.
+- Соблюдай архитектуру из корневого `agents.md` (Nuxt 4 + Nuxt UI v4, TypeORM + SQLite, API с префиксом `/api`; правила UI — `DESIGN.md`).
 
 ## Чек-лист цикла (на каждую задачу)
 - [ ] Взял верхний пункт `## Todo`, прочитал файл.

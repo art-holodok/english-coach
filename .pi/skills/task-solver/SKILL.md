@@ -110,13 +110,13 @@ description: Решает задачи из очереди tasks/ (tasks/index.m
 2. Перенеси строку задачи обратно в `## Todo` (наверх) в `tasks/index.md`.
 3. Если ответа достаточно — сразу переходи к ветке SOLVE (можно тем же сообщением).
 
-## Ограничения проекта (из корневого AGENTS.md)
+## Ограничения проекта (из корневого `agents.md`)
 
 - **Не запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **не запускай e2e** сам — это делает пользователь. Для проверки используй `tsc --noEmit` / `vue-tsc --noEmit` / сборку. Читать логи (`logs/backend.log` и т.д.) можно.
 - **Не вызывай `chrome_devtools_*` напрямую.** Весь браузерный труд — через сабагента `browser-checker` (subagent).
 - После изменений в коде — поддерживай `docs/` через `docs-maintainer`.
 - Пиши на русском (включая описания в `tasks/done/` и отчёт пользователю).
-- Соблюдай архитектуру из корневого `AGENTS.md` (API prefix `/api`, TypeORM entities, Vue 3 + Tailwind SPA, hash-router, и т.д.).
+- Соблюдай архитектуру из корневого `agents.md` (API prefix `/api`, TypeORM entities, Nuxt 4 + Nuxt UI v4, history-роутинг, конвенции `tasks/`; правила UI — `DESIGN.md`).
 
 ## Чек-лист одного прохода
 
