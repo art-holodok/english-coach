@@ -28,9 +28,9 @@ apps/frontend/         Nuxt 4: код приложения — в app/ (pages, l
                        utils, plugins), server/routes/ — прокси /api и PWA-манифест
 docker/                compose.tutor.yml (прод), Dockerfile.*, caddy/
 scripts/               design-check, ui-check, бэкап SQLite, запуск/остановка сервисов
-docs/                  документация (tutor/ — проект, areas/ — код, testing-guide)
+docs/                  документация (tutor/ — проект, areas/ — код, testing.md)
 tasks/                 очередь задач (tasks/index.md, правила — tasks/agents.md)
-archive/               устаревшее (GitLab CI, ansible, SOPS, blue-green) — не использовать
+archive/               устаревшее (vibesetup/, deploy/, tz/, lifespace/) — не использовать
 DESIGN.md              правила интерфейса
 ```
 
@@ -41,12 +41,12 @@ DESIGN.md              правила интерфейса
 | Переменные окружения (backend / frontend / e2e / прод) | `docs/areas/env-vars.md` |
 | API-эндпоинты, модули, guard'ы | `docs/areas/backend-api-structure.md` |
 | Схема БД, режимы (synchronize / миграции) | `docs/areas/database-structure.md` |
-| Frontend: страницы, дизайн-система, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
+| Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |
-| E2E-тесты (Playwright, CDP) | `docs/areas/e2e-testing-structure.md`, `docs/testing-guide.md` |
+| Тесты: e2e, ui-check, design-check, грабли окружения | `docs/testing.md` |
 | Деплой, эксплуатация, бэкапы, типовые проблемы | `docs/tutor/70-runbook.md` |
-| Субагенты и их вызовы | `docs/agents.md` |
+| Субагенты и их вызовы | `.pi/agents/*.md` (описания), `tasks/agents.md` (роли в очереди) |
 
 ## Команды
 

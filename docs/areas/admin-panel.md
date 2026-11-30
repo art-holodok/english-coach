@@ -2,33 +2,32 @@
 
 ## Описание
 
-Защищённая часть приложения (Nuxt). Layout `layouts/admin.vue` с **левым вертикальным сайдбаром** (по образцу agent-hosted): бренд-блок сверху, вертикальная навигация, внизу — `ThemeToggle`, бейдж логина и кнопка «Выйти». На `< lg` сайдбар открывается бургером как overlay-drawer. Две страницы: `pages/admin/index.vue` (CRUD пользователей) и `pages/admin/files.vue` (управление файлами в S3). Защита — Nuxt route middleware `middleware/auth.ts`.
+Защищённая часть приложения (Nuxt). Layout `app/layouts/admin.vue` с **левым сайдбаром** на компонентах Nuxt UI: бренд-блок, навигация, внизу бейдж логина и кнопка «Выйти». На `< lg` сайдбар открывается бургером как drawer (закрывается по Esc, клику по фону и смене маршрута). Две страницы: `app/pages/admin/index.vue` (CRUD пользователей) и `app/pages/admin/files.vue` (файлы). Защита — route middleware `middleware/auth.ts`. Переключатель темы живёт на витрине `/design` (в админке его нет).
 
 ## Ключевые файлы
 
 | Файл | Роль |
 |------|------|
-| `apps/frontend/layouts/admin.vue` | Admin layout с вертикальным сайдбаром (nav + ThemeToggle + logout). Применяется через `definePageMeta({ layout: 'admin' })` |
-| `apps/frontend/pages/admin/index.vue` | Users CRUD table (страница `/admin`) |
-| `apps/frontend/pages/admin/files.vue` | Файлы: таблица + фильтр/пагинация + загрузчик + скачать/удалить |
-| `apps/frontend/components/ThemeToggle.vue` | Переключатель темы Light/System/Dark |
-| `apps/frontend/middleware/auth.ts` | Route guard `/admin/**` — редирект на `/login` если нет cookie (сервер + клиент) |
-| `apps/frontend/composables/useAuth.ts` | Auth state: cookie-based JWT (`auth_token` httpOnly + `auth_logged_in` visible-флаг), login/logout/fetchUser |
-| `apps/frontend/composables/useBranding.ts` | Брендинг (title/favicon) — `useAsyncData` + `useHead`, SSR-safe |
-| `apps/frontend/composables/useApi.ts` | SSR-aware `$fetch` к backend (клиент → `/api` через Nitro-прокси, сервер → `http://backend:3001/api`) |
+| `apps/frontend/app/layouts/admin.vue` | Admin layout: сайдбар (nav + logout), `definePageMeta({ layout: 'admin' })` |
+| `apps/frontend/app/pages/admin/index.vue` | Users CRUD (таблица Nuxt UI + форма), страница `/admin` |
+| `apps/frontend/app/pages/admin/files.vue` | Файлы: таблица + фильтр/пагинация + загрузчик + скачать/удалить |
+| `apps/frontend/app/middleware/auth.ts` | Route guard `/admin/**` — редирект на `/login`, если нет сессии (сервер + клиент) |
+| `apps/frontend/app/composables/useAuth.ts` | Auth state: cookie-based JWT (`auth_token` httpOnly + `auth_logged_in` visible-флаг), login/logout/fetchUser |
+| `apps/frontend/app/composables/useBranding.ts` | Брендинг (title/favicon) — `useAsyncData` + `useHead`, SSR-safe |
+| `apps/frontend/app/composables/useApi.ts` | SSR-aware `$fetch` к backend (клиент → `/api` через серверный роут, сервер → `http://backend:3001/api`) |
 
 ## Маршруты
 
 | Path | Page | Layout |
 |------|------|--------|
-| `/admin` | `pages/admin/index.vue` | `admin` |
-| `/admin/files` | `pages/admin/files.vue` | `admin` |
+| `/admin` | `app/pages/admin/index.vue` | `admin` |
+| `/admin/files` | `app/pages/admin/files.vue` | `admin` |
 
-Nuxt file-based routing (history, без хеша). `definePageMeta({ layout: 'admin', middleware: ['auth'] })` на каждой странице. `/admin` напрямую открывает список пользователей (раньше был редирект на `admin-users` в SPA — сейчас просто страница `index.vue`).
+Nuxt file-based routing (history, без хеша). `definePageMeta({ layout: 'admin', middleware: ['auth'] })` на каждой странице.
 
 ## Навигация
 
-Сайдбар `layouts/admin.vue` содержит пункты «Пользователи» (`/admin`) и «Файлы» (`/admin/files`, иконка `ICON_FILES`). Активный пункт определяется **точным совпадением** пути (`route.path === path`) — каждая страница лист-роут.
+Сайдбар `app/layouts/admin.vue` содержит пункты «Пользователи» (`/admin`) и «Файлы» (`/admin/files`, иконка `i-lucide-folder-open`). Активный пункт определяется **точным совпадением** пути (`route.path === path`) — каждая страница лист-роут.
 
 ## Guard (middleware/auth.ts)
 

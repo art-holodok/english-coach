@@ -13,6 +13,31 @@
 | Файлы этапа 1 | `docker/compose.tutor.yml`, `docker/caddy/`, `scripts/backup-sqlite.sh` |
 | Прокси для LLM (этапы 2+) | `http://192.168.9.50:10809` — HTTP CONNECT на VPN-gateway (D27); на этапе 1 не используется |
 
+## 0.1. Стенд: фактические параметры (проверено 2026-11-26…29)
+
+| Параметр | Значение |
+|---|---|
+| Хост | Proxmox `pve`, **CT 108 `en-coach-app`**, unprivileged |
+| ОС / ядро | Debian 13.6 (trixie), kernel `7.0.14-19-pve` |
+| Ресурсы | 2 vCPU, 4096 МБ RAM, swap 4 ГБ (**виртуальный**, учёт cgroup → Q4), диск 30 ГБ **ext4** |
+| Сеть | **`192.168.9.165/24`**, gw `192.168.9.1` — сегмент агента, **не** домашняя лаба |
+| Доступ агента | `ssh tutor` → `192.168.9.165` напрямую, ключ `~/.ssh/id_ed25519` |
+| Код | `/srv/tutor` (rsync рабочей копии, `.git` на сервер не переносится) |
+| Секреты | `/srv/tutor/docker/env` (600): `DUCKDNS_TOKEN`, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `ADMIN_PASSWORD`, `LLM_PROXY_URL` |
+| Docker | 29.10.1, compose v5.8.0, overlayfs, cgroup v2/systemd → Q5 закрыт |
+| Пакеты хоста | git, curl, rsync, sqlite3, jq, less, htop |
+| Стек | `english-tutor-caddy/frontend/backend` — все `healthy`, `restart: unless-stopped` |
+| Сертификат | Let's Encrypt **DNS-01** (DuckDNS), выпущен 2026-11-26 14:14 UTC, действует до 2027-02-24 |
+| Бэкап | `scripts/backup-sqlite.sh` (`integrity_check` = ok, восстановление проверено), cron `15 4 * * *`, ротация 14 дней |
+| ZeroTier | 1.16.2, узел **`2287d3a154`**, сеть `8d1c…994f` (Private), интерфейс `ztu7tixm5v`, ZT-IP **`10.36.28.40/24`** |
+| A-запись | `en-coach.duckdns.org` → **`10.36.28.40`** (ZT-IP) |
+| Устройства (ZT) | Mac `8233efe0b8` → `10.36.28.84`; Pixel 7 `6db69a6b2d` → `10.36.28.89` |
+| Домашний интернет | за **CGNAT** (`100.106.201.68`, `100.64/10`) → входящие извне невозможны (R19) |
+
+Отличие от исходного плана: контейнер стоит в сегменте агента `192.168.9.0/24`, а не в домашней лабе `192.168.100.0/24`. Принято осознанно: интернет есть (ACME/apt работают), агент подключается напрямую без `ProxyJump`, устройства владельца всё равно ходят через ZeroTier. Цена: с домашнего Wi-Fi доступ идёт через ZT, а не по LAN. Переезд на бридж — `pct set 108 -net0 ...` + reboot, репозиторий и compose от этого не зависят.
+
+LLM-egress (D27, этапы 2+): провайдеры геоблокируют РФ (`api.openai.com`/`openrouter.ai` → `403`), поэтому LLM-трафик — только через HTTP CONNECT-прокси VPN-gateway `http://192.168.9.50:10809` (`LLM_PROXY_URL`). Прокси — только для LLM-клиента, не глобальный `HTTPS_PROXY`; ZeroTier и ACME идут напрямую. На этапе 1 переменная не используется.
+
 ## 1. Проверка LXC (закрывает Q4/Q5)
 
 Выполнить **на хосте Proxmox**:
@@ -128,6 +153,9 @@ docker compose --env-file env -f compose.tutor.yml logs -f caddy | head -50
 
 ## 4. Приёмка этапа 1
 
+Статус на 2026-11-29: все пункты ниже — ✅ (включая HTTPS через ZT с Mac и Pixel 7 и автозапуск после `pct reboot`).
+Открыт один пункт: нажать «Установить приложение» на Android (сам PWA уже выкачен и работает: SW `active`, манифест читается, офлайн-страница открывается).
+
 | Проверка | Команда / действие | Ожидание |
 |---|---|---|
 | HTTPS из LAN | `curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz` (с Mac/телефона в ZT-сети) | `ok`, без предупреждений о сертификате |
@@ -174,6 +202,11 @@ docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
 | Caddy: `no solvers available for remaining challenges` | не собран образ с DuckDNS-плагином (`docker compose build caddy`), либо DNS-01 не сконфигурирован |
 | Caddy: `401`/`403`/`KO` от DuckDNS | неверный или просроченный токен; токен от другого аккаунта |
 | Caddy: `propagation timeout` | `propagation_delay 15s` + `resolver 8.8.8.8:53`; проверить, что LXC вообще имеет DNS-egress (ACME без него не работает) |
+| SSH: ключ агента не принимается | `~/.ssh/authorized_keys` на сервере содержит CRLF/лишний перевод строки (106 байт вместо 104): перезаписать `printf '%s\n' '<ключ>' > ~/.ssh/authorized_keys` и сверить отпечаток `ssh-keygen -lf` |
+| Контейнер не имеет сети / странный шлюз | перепутаны адрес сети и шлюз: правильно `192.168.9.165/24` + gw `192.168.9.1` (`.0` — адрес сети, шлюза `.165` не существует) |
+| `scripts/backup-sqlite.sh` падает на интерполяции | в обёртке `compose()` нужны `ENV_FILE` и `--env-file` (секреты в `docker/env`, а не в `.env`) |
+| `E: Unable to locate package zerotier-one` | в Debian 13 пакета нет в main: ставить официальным скриптом `https://install.zerotier.com/` (сам добавляет репозиторий) |
+| Обновление PWA/манифеста не доезжает до клиента | `/sw.js` и `/manifest.webmanifest` должны отдаваться с `Cache-Control: no-cache` (правило в `docker/caddy/Caddyfile`) |
 | Caddy: TXT-запись не создалась при втором домене | у DuckDNS одна TXT-запись; не запрашивать wildcard и apex одновременно |
 | Домен перестал открываться, хотя локально всё работает | A-запись в DuckDNS перезаписана на публичный IP (апдейтер, автозаполнение в кабинете) — вернуть ZT-IP |
 | Браузер: сертификат невалиден | открывается не тот домен; либо A-запись указывает не туда |

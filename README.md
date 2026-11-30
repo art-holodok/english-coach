@@ -51,20 +51,15 @@ npm run design:check:local # вид + доступность: 3 ширины × 
 ## Деплой
 
 Сервер: LXC-контейнер `en-coach-app` (192.168.9.165), код в `/srv/tutor`,
-прод-стек — `docker/compose.tutor.yml`. Выкладка:
+прод-стек — `docker/compose.tutor.yml`, без CI (D16): `rsync` + сборка на сервере, короткий простой принят.
 
-```bash
-rsync -az --exclude .git --exclude node_modules --exclude docker/env --exclude docker/volumes \
-  -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
-ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
-```
-
-Подробности, приёмка и типовые проблемы — `docs/tutor/70-runbook.md`.
+Выкладка, приёмка, бэкапы и типовые проблемы — **`docs/tutor/70-runbook.md`** (единственный источник по эксплуатации);
+факты стенда — §0.1 того же файла.
 
 ## Документация
 
 - **Начать здесь:** `docs/tutor/README.md` → `docs/tutor/90-state.md` (где мы сейчас).
-- Решения и архитектура: `docs/tutor/10-decisions.md`, `20-architecture.md`.
-- Области кода: `docs/areas/` (frontend, backend, БД, auth, e2e).
-- Правила интерфейса: `DESIGN.md`.
-- Карта документации: `docs/context-index.md`.
+- Решения и архитектура: `docs/tutor/10-decisions.md`, `docs/tutor/20-architecture.md`.
+- Области кода: `docs/areas/` (frontend, backend, БД, auth, admin, env).
+- Тесты и проверки: `docs/testing.md`. Правила интерфейса: `DESIGN.md`.
+- Карта документации: `docs/context-index.md`. Агентам — `agents.md`.

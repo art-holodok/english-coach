@@ -13,9 +13,9 @@ defaultContext: fresh
 ## Команды запуска
 
 ```bash
-npm run test:e2e                            # все тесты
-npx playwright test tests/basic.spec.ts      # конкретный файл
-npx playwright test --grep "pattern"          # по имени теста
+npm run test:e2e                                                             # все тесты (из корня)
+npx playwright test --config=playwright.config.mts e2e/tests/basic.spec.ts    # конкретный файл
+npx playwright test --config=playwright.config.mts --grep "pattern"           # по имени теста
 ```
 
 Все команды выполнять из директории проекта.
@@ -24,7 +24,7 @@ npx playwright test --grep "pattern"          # по имени теста
 
 1. Запусти тесты (все или указанные пользователем).
 2. Прочти вывод команды — определи пройденные, упавшие, пропущенные тесты.
-3. Если есть падения — найди скриншоты/трейсы в `e2e/test-results/` и `test-results/` и проанализируй причины ошибок.
+3. Если есть падения — найди скриншоты/трейсы в `test-results/` (корень репозитория) и проанализируй причины ошибок.
 4. Верни сжатый отчёт.
 
 ## Формат отчёта

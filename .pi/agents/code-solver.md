@@ -13,16 +13,16 @@ defaultContext: fresh
 ## Алгоритм
 
 1. **Прочитай файл задачи** (путь будет в задании от оркестратора, обычно `tasks/todo/<name>.md`). Пойми суть.
-2. **Изучи код**. Используй `rg`/`grep`/`read`, чтобы найти затронутые файлы. При необходимости читай `AGENTS.md` в корне проекта (навигатор: правила + карта документации) и профильные доки по карте: env — `docs/deployment.md`, API — `docs/areas/backend-api-structure.md`, архитектура — `docs/project-overview.md`, сущности — `docs/areas/database-structure.md`, фронт — `docs/areas/frontend-structure.md`, e2e — `docs/areas/e2e-testing-structure.md`.
+2. **Изучи код**. Используй `rg`/`grep`/`read`, чтобы найти затронутые файлы. При необходимости читай `agents.md` в корне проекта (навигатор: правила + карта документации) и профильные доки по карте: env — `docs/areas/env-vars.md`, API — `docs/areas/backend-api-structure.md`, сущности/миграции — `docs/areas/database-structure.md`, фронт — `docs/areas/frontend-structure.md`, правила UI — `DESIGN.md`, тесты — `docs/testing.md`, эксплуатация — `docs/tutor/70-runbook.md`.
 3. **Оцени хватит ли информации**. Если есть существенная неоднозначность или нехватка внешних данных (ключи, доступы, макет, прод-значение, выбор из равнозначных вариантов, меняющих результат) — НЕ реализуй наугад. Верни `## NeedInfo` с конкретными вопросами (см. «Формат ответа»).
-4. **Реализуй** изменение по конвенциям проекта (API prefix `/api`, TypeORM entities, Vue 3 + Tailwind SPA, hash-router, и т.д. — см. `AGENTS.md`). Используй `edit` для точечных правок, `write` для новых файлов.
+4. **Реализуй** изменение по конвенциям проекта (API prefix `/api`, TypeORM-сущности, Nuxt 4 SSR + Nuxt UI v4, history-роутинг, прокси `/api` через `server/routes`, только токены и роли вместо hex — см. `agents.md` и `DESIGN.md`). Используй `edit` для точечных правок, `write` для новых файлов.
 5. **Проверь типы/сборку** (обязательно):
    - backend: `cd apps/backend && npx tsc --noEmit`
    - frontend: `cd apps/frontend && npx vue-tsc --noEmit` (и/или `npm run build:frontend`)
    - Если есть ошибки типов — исправь и перепроверь, пока не станет чисто.
 6. **Верни сводку** в формате ниже.
 
-## Жёсткие ограничения (из AGENTS.md)
+## Жёсткие ограничения (из agents.md)
 
 - **НЕ запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **НЕ запускай e2e** (`test:e2e`, `playwright`). Это делает пользователь или другие субагенты. Твоя проверка — только типы/сборка.
 - **НЕ открывай браузер** и не используй `chrome_devtools_*` (заблокировано).

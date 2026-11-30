@@ -2,20 +2,20 @@
 
 ## Описание
 
-TypeORM с двумя подключениями: SQLite (dev) / PostgreSQL (prod). Два режима работы:
+TypeORM + **SQLite** (и dev, и прод — D7). Два режима работы:
 - **Dev**: `DB_SYNCHRONIZE=true` → `synchronize: true` (быстрая итерация, миграции не запускаются).
 - **Prod**: `DB_SYNCHRONIZE=false` → `synchronize: false`, `migrationsRun: true` (pending-миграции накатываются при старте Nest).
 
-Для PostgreSQL перед инициализацией TypeORM backend автоматически создаёт `DB_DATABASE`, если её нет (см. [Автосоздание БД](#автосоздание-бд-postgres)).
+`DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление) и File (мета файлов в S3).
+Сущности: User (авторизация/управление) и File (мета файлов в файловом сервисе).
 
 ## Ключевые файлы
 
 | Файл | Роль |
 |------|------|
-| `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL via DB_TYPE, режимы via DB_SYNCHRONIZE) |
-| `apps/backend/src/database/ensure-database.ts` | Автосоздание БД при старте (только postgres): проверяет `DB_DATABASE` через системную базу `postgres`, создаёт при отсутствии |
+| `apps/backend/src/database/database.module.ts` | TypeORM config (режимы via `DB_SYNCHRONIZE`; диалект via `DB_TYPE`, дефолт sqlite) |
+| `apps/backend/src/database/ensure-database.ts` | Унаследовано из шаблона: автосоздание БД при старте через maintenance-базу `postgres`. Для sqlite — no-op, в проекте не используется |
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
 | `apps/backend/src/migrations/` | Папка миграций (`1740613433000-InitSchema.ts`, `1787755508525-AddFileEntity.ts`) |
@@ -55,26 +55,40 @@ TypeORM с двумя подключениями: SQLite (dev) / PostgreSQL (pro
 | createdAt | datetime | — |
 | updatedAt | datetime | — |
 
-## Режимы БД
+## Режимы и миграции
 
-| Режим | `DB_SYNCHRONIZE` | Поведение |
-|-------|-------------------|----------|
-| Dev | `true` (default) | `synchronize: true`, миграции не запускаются |
-| Prod | `false` | `synchronize: false`, `migrationsRun: true` — pending миграции накатываются при старте |
+| Режим | `DB_SYNCHRONIZE` | Поведение | Где |
+|-------|-------------------|----------|-----|
+| Dev | `true` (default) | `synchronize: true`, миграции не запускаются | локально, e2e |
+| Prod | `false` | `synchronize: false`, `migrationsRun: true` — pending-миграции накатываются при старте Nest | `docker/env`, `compose.tutor.yml` |
 
-Подробнее — см. [docs/migrations.md](../migrations.md).
+npm-скрипты (зеркальные в корне и в `apps/backend`):
 
-## Автосоздание БД (postgres)
+| Скрипт | Что делает |
+|---|---|
+| `migration:generate -- src/migrations/Name` | сгенерировать миграцию из diff сущностей |
+| `migration:create` | пустая миграция |
+| `migration:run` / `migration:revert` | накатить / откатить (TypeORM CLI через `data-source.ts`) |
+| `db:reset` | dev: drop + `synchronize` |
+| `db:recreate` | prod-prep: drop + накат миграций с нуля (отказывается работать на дефолтном dev-SQLite) |
 
-`ensureDatabaseExists()` из `ensure-database.ts` вызывается в `main.ts` до инициализации Nest. Только для `DB_TYPE=postgres`:
+Сборка: `nest build` компилирует `src/migrations/` → `dist/migrations/`; `database.module.ts` резолвит их через
+`join(__dirname, '..', 'migrations', '*.{ts,js}')` — работает и в dev, и в prod-образе.
 
-- Подключается к системной maintenance-базе `postgres` (создаётся initdb всегда) — с ретраями: 5 попыток × 3с (postgres может стартовать позже backend'а).
-- Проверяет `SELECT 1 FROM pg_database WHERE datname = <DB_DATABASE>`; если БД нет — `CREATE DATABASE` (имя экранируется кавычками).
-- После этого TypeORM (`migrationsRun`) накатывает таблицы сам.
+### Как добавить изменение схемы
 
-**Зачем**: `POSTGRES_DB` в контейнере postgres применяется только при первой инициализации тома; если том уже создан с другим именем БД (переименование проекта, старый деплой, ручные эксперименты), backend раньше падал с `FATAL: database "X" does not exist`. Теперь это самовосстанавливается при старте.
+1. Изменить сущность (`apps/backend/src/users/entities/` и т.п., регистрация — `database/entities.ts`).
+2. `npm run migration:generate -- src/migrations/AddX`.
+3. Проверить сгенерированный код (Table API, диалект-агностик).
+4. Dev — применится сам через `synchronize`; prod — накатится при старте Nest.
 
-**Требование**: `DB_USERNAME` должен иметь право `CREATEDB` (в шаблоне `POSTGRES_USER` создаётся образом postgres как superuser — права есть). Для `DB_TYPE=sqlite` — no-op.
+Проверка дрейфа схемы: `npm run db:recreate` → `npm run migration:generate -- src/migrations/_check`
+должен дать «No changes» (файл `_check` потом удалить).
+
+### Baseline-миграции
+
+- `1740613433000-InitSchema.ts` — вся схема каркаса (таблица `user`).
+- `1787755508525-AddFileEntity.ts` — таблица `file` (мета файлов, S3-совместимое хранилище).
 
 ## Seeding
 
@@ -91,6 +105,6 @@ npm run migration:revert  # Откатить последнюю миграцию
 
 ## Common issues
 
-1. **SQLite vs PostgreSQL types**: date columns serialized differently
-2. **DB not ready at startup**: TypeORM `synchronize` may take a moment, check `logs/backend.log`. Для postgres backend сам ретраит подключение (5×3с) и создаёт БД, если её нет (см. «Автосоздание БД»); требуется `DB_USERNAME` с правом `CREATEDB`
+1. **SQLite vs PostgreSQL types**: если включить `DB_TYPE=postgres`, типы дат сериализуются иначе
+2. **DB not ready**: `synchronize` занимает мгновение — смотри `logs/backend.log`
 3. **Миграции не найдены в prod**: убедитесь, что `nest build` компилирует `src/migrations/` → `dist/migrations/` (tsconfig `include: ["src/**/*"]`)

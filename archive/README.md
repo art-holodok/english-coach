@@ -1,20 +1,39 @@
 # archive/ — что здесь и почему
 
 Здесь лежит то, что **сейчас не используется**, но сохранено как история:
-удалять жалко (знания, конфиги), держать в корне — мешает.
+удалять жалко (знания, конфиги), держать в корне и в `docs/` — мешает: агент читает
+`docs/` как источник истины и натыкается на устаревшие инструкции.
 
-Появилось по итогам ревизии 2026-11-30. Восстанавливать — только осознанно,
-через `git log`/`git mv` обратно.
+Ревизия: 2026-11-30. Восстанавливать — только осознанно, через `git log` / `git mv` обратно.
+
+**Актуальная документация:** `README.md`, `agents.md`, `DESIGN.md`, `docs/tutor/`, `docs/areas/`,
+`docs/testing.md`, `docs/context-index.md`.
+
+## `vibesetup/` — документация шаблона `vibecode-setup`
+
+Проект начинался как шаблон «Nest.js + Vue 3 SPA» с деплоем через GitLab CI, ansible,
+nginx-proxy, SOPS+age и blue-green. Стек сменился на Nuxt 4 + Nuxt UI v4 + SQLite + Caddy
+(решения D7, D13→D28, D16, D19), деплой — `rsync` + `docker compose up -d --build`
+(см. `docs/tutor/70-runbook.md`). Всё ниже описывает прежний стек и **неприменимо к текущему**.
+
+| Файл | Что это | Чем заменено сейчас |
+|---|---|---|
+| `README-vibesetup.md` | README исходного шаблона (порты 3000/5173, nginx-proxy, ansible) | `README.md`, `agents.md` |
+| `GETTING_STARTED-vibesetup.md` | старт шаблона с нуля, docker-compose профили | `README.md` (быстрый старт), `docs/tutor/70-runbook.md` |
+| `agent-setup-nodejs.md` | запуск шаблона на сервере без Docker (systemd/pm2/nohup) | Docker Compose, `docs/tutor/70-runbook.md` |
+| `deployment-vibesetup.md` | Docker/порты/env шаблона, nginx-proxy, ansible | `docs/areas/env-vars.md`, `docs/tutor/70-runbook.md` |
+| `ci-deployment-gitlab.md` | GitLab CI + SOPS+age | отменено D16 |
+| `blue-green-deploy.md` | blue-green слоты, edge-nginx | отменено D16 (простой допустим) |
+| `migration_env_crypt.md` | механика SOPS+age, миграция ключей | не используется, секреты — `docker/env` на сервере |
+| `project-overview.md` | «архитектура» шаблона: Vue 3 SPA, hash-router, Tailwind 3, PostgreSQL prod | `docs/tutor/20-architecture.md`, `docs/areas/` |
+| `subagents-summary.md` | прежняя сводка для субагентов (навигация + правила) | `agents.md` + `docs/context-index.md` |
+| `backend-agents.md`, `frontend-agents.md` | гайды шаблона по `apps/*` (static serve, SPA fallback, `routeRules`-прокси, `pages/` без `app/`) | `docs/areas/backend-api-structure.md`, `docs/areas/frontend-structure.md` |
+| `nuxt-migration.md` | гайд миграции Vite SPA → Nuxt 3 SSR (миграция выполнена) | текущий фронт описан в `docs/areas/frontend-structure.md` |
+
+Единственное, что оттуда может пригодиться: `/api/version` (version + commit SHA) — уже описано
+в `docs/areas/backend-api-structure.md`.
 
 ## `deploy/` — прежние схемы деплоя
-
-Проект начинался как шаблон `vibecode-setup` с деплоем через **GitLab CI**
-(сборка образов в Registry → pull на сервере), **ansible** (nginx-proxy + acme),
-**SOPS+age** для секретов стендов и **blue-green** без простоя.
-
-Сейчас (решение D16, `docs/tutor/10-decisions.md`) — один сервер, один домен,
-`docker/compose.tutor.yml`, деплой `rsync` + `docker compose up -d --build`,
-TLS — Caddy с DNS-01. Всё прежнее стало мёртвым кодом и вводило в заблуждение.
 
 | Что | Зачем было |
 |---|---|
@@ -30,26 +49,23 @@ TLS — Caddy с DNS-01. Всё прежнее стало мёртвым код�
 | `docker/docker-compose.e2e.yml` | e2e в Docker (сейчас Playwright локально) |
 | `docker/docker-compose.minio.yml` | локальный MinIO для S3 (модуль files на этапе 1 не используется) |
 
-Внимание: в `envs/` — несекретные параметры стендов (`public.yaml`) и примеры
-структуры секретов. Приватных ключей там нет (`.agekey` был gitignore).
-
-## `docs/` — документация шаблона
-
-| Файл | Что это |
-|---|---|
-| `README-vibesetup.md` | README исходного шаблона (Nuxt 3, nginx-proxy, ansible) |
-| `AGENTS-vibesetup.md` | прежний большой гайд для агентов |
-| `agent-setup-nodejs.md` | запуск шаблона без Docker на сервере |
-| `GETTING_STARTED-vibesetup.md` | старт шаблона с нуля |
-| `deployment-vibesetup.md` | Docker/порты/env шаблона |
-| `ci-deployment-gitlab.md` | описание GitLab-пайплайна |
-| `blue-green-deploy.md` | описание blue-green деплоя |
-| `migration_env_crypt.md` | гайд по SOPS+age и переносу шифрованных env |
-
-Актуальная документация проекта — `docs/tutor/` и `docs/areas/`
-(см. `docs/context-index.md`).
+Внимание: в `envs/` — несекретные параметры стендов (`public.yaml`) и примеры структуры секретов.
+Приватных ключей там нет (`.agekey` был в gitignore).
 
 ## `tz/` — ранние проектные документы
 
-Планы и отчёты преобразования «календаря встреч» в шаблон и тестовые прогоны
-(2026-11). Историческая ценность, к текущему коду отношения не имеет.
+| Файл | Что это |
+|---|---|
+| `structure.md` | **исходный промпт**, из которого выросла структура `docs/` (`context-index`, `areas/*`, `testing-guide`, `deployment`, `agents.md`) — отсюда и наследие в виде «доков шаблона» в `docs/` |
+| `cleanup.md`, `cleanup-plan.md` | план превращения «календаря встреч» в шаблон + разбивка по агентам |
+| `booking-service.md` | ТЗ на сервис бронирования (эпоха календаря) |
+| `test-errors.md`, `test-fails.md`, `update-design-tests.md` | отчёты по e2e-падениям и правке тестов после редизайна (эпоха календаря) |
+
+Историческая ценность, к текущему коду отношения не имеет.
+
+## `lifespace/` — проектная документация предыдущего проекта
+
+`lifespace_manager` (личный workspace: заметки, финансы, vault) — проект, из которого вырос
+репетитор. Здесь живут решения D1–D16 и архитектура, на которые ссылается
+`docs/tutor/10-decisions.md` («перенятые из lifespace»). Читать только для истории решений;
+актуальное — `docs/tutor/`.

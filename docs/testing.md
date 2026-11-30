@@ -1,0 +1,117 @@
+# Testing — e2e, ui-check, design-check
+
+Один файл про все проверки: как запускать, как писать тесты, чем смотреть страницы.
+
+## Что есть
+
+| Тип | Инструмент | Где | Статус |
+|---|---|---|---|
+| E2E | Playwright | `e2e/tests/` | ✅ работает |
+| UI-проверка страниц | `scripts/ui-check.mjs` | `npm run ui:check:*` | ✅ |
+| Вид + доступность | `scripts/design-check.mjs` (axe-core) | `npm run design:check:*` | ✅ |
+| Unit / integration | — | — | ❌ нет (осознанно: один пользователь, ценность в сквозных сценариях) |
+
+Правила написания UI-кода, которые проверяет design-check, — в `DESIGN.md`.
+
+## Запуск e2e
+
+Сервисы поднимает пользователь (`npm run dev`), агент их не запускает — только читает `logs/*.log`.
+
+```bash
+npm run dev            # пользователь: backend :3001 + frontend :3000
+
+npm run test:e2e                                                          # все тесты
+npm run test:e2e -- e2e/tests/basic.spec.ts                               # один файл
+npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
+npm run test:e2e:ui                                                       # UI-режим
+```
+
+Конфиг — **корневой** `playwright.config.mts` (`testDir: ./e2e/tests`, `workers: 1`,
+`globalSetup: ./e2e/global-setup.ts`, headless chromium, трейсы/скриншоты при падении → `test-results/`).
+Файл `e2e/playwright.config.ts` — легаси, `npm run test:e2e` его не использует.
+
+## Структура
+
+```
+e2e/
+├── .env               # режим браузера, адреса, креды админа (не в git)
+├── global-setup.ts    # проверка backend, нормализация пароля админа
+├── fixtures.ts        # connectedBrowser/connectedPage: CDP или headless по env
+└── tests/
+    └── basic.spec.ts  # вход в админку → создание пользователя → счётчик на публичной
+```
+
+## Два стиля
+
+| Суть задачи | Стиль |
+|---|---|
+| UI: форма, редирект, DOM-элемент | браузерный — `{ page }` из `@playwright/test` |
+| Чистый API: эндпоинт, бизнес-логика | axios против `E2E_API_URL` |
+| UI + проверка состояния | смешанный (эталон — `e2e/tests/basic.spec.ts`) |
+| Звук/медиа/чистый визуал, внешний провайдер | e2e неуместен — честно сказать, не писать тест ради теста |
+
+Адреса (history-роутинг, без `#`):
+
+- `E2E_BASE_URL` — фронт, `http://localhost:3000`;
+- `E2E_API_URL` — API, `http://localhost:3001/api`.
+
+Аутентификация — httpOnly cookie от `POST /api/auth/login`; Playwright-контекст хранит её сам,
+localStorage и Bearer-токены в UI-тестах не нужны.
+
+### Режим браузера (env в `e2e/.env`)
+
+| Переменные | Поведение |
+|---|---|
+| `E2E_USE_BROWSER=true` + `E2E_HEADLESS=false` | CDP: `connectOverCDP` к внешнему Chrome (`REMOTE_CHROME_HOST:BROWSER_PORT`, можно поднять через `CHROME_PATH`) |
+| `E2E_USE_BROWSER=true` + `E2E_HEADLESS=true` | Playwright запускает chromium headless |
+| `E2E_USE_BROWSER=false` | браузер не поднимается — только API-тесты |
+
+Фикстуры `connectedBrowser` / `connectedPage` из `e2e/fixtures.ts` нужны только для CDP-режима.
+
+## Правила написания
+
+1. `{ test, expect }` — из `@playwright/test` напрямую; для CDP — из `../fixtures`.
+2. Полные URL всегда: `page.goto(`${BASE_URL}/admin`)` (baseURL не применяется к CDP-страницам).
+3. Никаких `waitForTimeout()` — `expect().toBeVisible()`, `waitForURL()`.
+4. API-вызовы — через `axios` с `proxy: false` (см. ниже), не через `page.evaluate()`.
+5. Не дублируй сценарии: расширяй существующую спеку, если проверка того же потока.
+6. Новый файл — `e2e/tests/<feature>.spec.ts`.
+
+## Грабли окружения
+
+- **Прокси.** В шелле агента заданы `http_proxy`/`https_proxy` (`192.168.9.50:10809`) — axios и Chromium
+  уводят в него **даже localhost** → 503/таймауты. В `scripts/ui-check.mjs` и `e2e/global-setup.ts` прокси
+  отключён явно (`--no-proxy-server`, `proxy: false`); в новых скриптах делай так же.
+- **`localhost` vs `127.0.0.1`.** dev-frontend слушает `::1` → используй `http://localhost:3000`.
+- **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod`
+  (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
+- **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин пользователя
+  уникален (`test-user-<timestamp>`), чтобы прогоны не конфликтовали.
+- **CDP потерял соединение** — перезапустить Chrome или упавший тест.
+- **`baseURL` игнорируется в CDP-режиме** — только полные URL.
+
+## Проверка страниц без тестов
+
+```bash
+npm run ui:check:local      # / и /login: консоль, упавшие запросы, HTTP >= 400, скриншоты
+npm run ui:check:prod       # то же на проде
+npm run design:check:local  # 3 страницы × 390/768/1440 × light/dark + axe-core (WCAG A/AA)
+npm run design:check:prod
+node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --strict
+```
+
+Скриншоты — в `screenshots/` (не в git). Перед сдачей UI-правок: `design:check:local` — 0 ошибок
+консоли, 0 critical/serious у axe; см. скилл `.pi/skills/design-review/SKILL.md`.
+
+## Интерактивная проверка в браузере
+
+Только через субагента `browser-checker` (MCP `chrome-devtools`, slim-набор: навигация, скриншот,
+`evaluate`; нет эмуляции viewport и ретроспективной консоли). Подробности и ограничения —
+`.pi/agents/browser-checker.md`. Запускать с `async: true`.
+
+## Чек-лист перед сдачей
+
+- [ ] `npm run typecheck` — чисто
+- [ ] `npm run test:e2e` — зелёный (для API-правок достаточно соответствующих спек)
+- [ ] `npm run design:check:local` — 0 critical a11y, 0 ошибок консоли (для UI-правок)
+- [ ] новые проверки не дублируют существующие спеки

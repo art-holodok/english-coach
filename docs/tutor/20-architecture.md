@@ -27,6 +27,19 @@
 - pi-worker: нет БД, нет docker-сокета, `no-new-privileges`, таймауты, egress только к LLM.
 - **Никто** из контейнеров не монтирует `/var/run/docker.sock` (в т.ч. caddy — см. D19).
 - Бэкап-скрипт (`sqlite3 .backup`) пишется на этапе 1 — до появления первых реальных данных.
+- Фактическое развёртывание отличается от схемы только сегментом: контейнер стоит в `192.168.9.0/24` (сегмент агента), а не в домашней лабе — подробности и параметры в `70-runbook.md` §0.1.
+
+## Что лежит в репозитории (этап 1)
+
+| Файл | Назначение |
+|---|---|
+| `docker/compose.tutor.yml` | caddy + frontend + backend (SQLite); лимиты RAM; `pi-worker` закомментирован до этапа 6; без `docker.sock` |
+| `docker/caddy/{Dockerfile,Caddyfile}` | Caddy 2 + `caddy-dns/duckdns`, DNS-01, `/healthz`, стриминг, логи, `no-cache` для `sw.js`/манифеста |
+| `docker/env.tutor.example` | шаблон секретов (`DOMAIN`, `DUCKDNS_TOKEN`, `ACME_EMAIL`, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `OPENROUTER_API_KEY`, `LLM_PROXY_URL`) |
+| `docker/Dockerfile.backend`, `Dockerfile.frontend` | образы сервисов; backend собирается с SQLite-драйвером |
+| `scripts/backup-sqlite.sh` | `.backup` + `integrity_check` + gzip + ротация 14 дней |
+| `scripts/{ui-check,design-check}.mjs` | проверки страниц и a11y (см. `../testing.md`) |
+| `docs/tutor/70-runbook.md` | проверка LXC, DuckDNS, первый запуск, приёмка, траблшутинг |
 
 ## HTTPS и сертификаты (D19)
 
@@ -86,7 +99,7 @@ apps/backend/src/
 └── common/         # uuid, idempotency, ошибки, пагинация
 ```
 
-Фронтенд: `pages/` по разделам, `components/ui/` (shadcn-vue), оболочка с Cmd+K, рендереры примитивов упражнений в `components/exercises/`.
+Фронтенд: `pages/` по разделам, компоненты — Nuxt UI v4 (D28) + токены и роли из `DESIGN.md`, оболочка с Cmd+K, рендереры примитивов упражнений в `components/exercises/`.
 
 ## Модель данных (эскиз)
 

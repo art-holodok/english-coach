@@ -37,13 +37,17 @@
 
 Сабагенты-исполнители (`.pi/agents/`): `code-solver` (реализация), `e2e-writer` (тесты), `test-runner`/`test-fixer` (прогон/починка), `docs-maintainer` (документация), `browser-checker` (браузер), `html-designer` (вёрстка).
 
+## Режим работы по фазам (2026-11-30)
+
+Исторические задачи шаблона (`05_ansible_local_deploy`, `sops_encrypted_envs`, `ci_two_stage_deploy`, `zero_downtime_deploy`, `ssr_and_portable_deploy`) решены в эпоху `vibecode-setup`; соответствующие схемы деплоя после D16 отменены и лежат в `archive/`. Они остаются в `done/` только как отчёт о работе — не как источник истины.
+
 ## Slug-конвенция
 
 `snake_case`, английский, ~2–4 слова, отражает действие/суть. Уникален в рамках `tasks/`. Нумерация префиксом `01_…`, `02_…` сохраняет порядок выполнения крупных задач.
 
-## Ограничения проекта (из корневого `AGENTS.md`)
+## Ограничения проекта (из корневого `agents.md`)
 
-- **НЕ запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **НЕ запускай e2e** — это делает пользователь. Проверка — только `tsc --noEmit` / `vue-tsc --noEmit` / сборка.
+- **НЕ запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **НЕ запускай e2e** — это делает пользователь. Проверка — только `npm run typecheck` (`tsc` / `vue-tsc`) или сборка.
 - **НЕ вызывай `chrome_devtools_*` напрямую** — браузер через сабагента `browser-checker`.
 - Пиши на русском (формулировки, контекст, отчёты, описания в `done/`).
-- Соблюдай архитектуру из `AGENTS.md` (API prefix `/api`, TypeORM, Vue 3 + Tailwind SPA, hash-router).
+- Соблюдай архитектуру из `agents.md` (Nuxt 4 SSR + Nuxt UI v4, history-роутинг, прокси `/api` через `server/routes`, TypeORM, SQLite; правила UI — `DESIGN.md`).

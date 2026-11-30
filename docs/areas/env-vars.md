@@ -58,7 +58,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin123` | Креды для входа в тестах |
 
 Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
-Подробности запуска тестов — `docs/testing-guide.md`.
+Подробности запуска тестов — `docs/testing.md`.
 
 ## Прод (`docker/env` на сервере)
 

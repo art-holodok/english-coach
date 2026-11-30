@@ -1,4 +1,4 @@
-# Frontend Structure (Nuxt 3 SSR)
+# Frontend Structure (Nuxt 4 SSR)
 
 ## Описание
 
@@ -72,44 +72,29 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 клиентов навсегда останется старый офлайн-кэш. Caddy отдаёт `/sw.js` и
 `/manifest.webmanifest` с `Cache-Control: no-cache`.
 
-## Дизайн-система (Nuxt UI v4)
+## Дизайн-система — где что лежит
 
-Три слоя; экраны не содержат «магических» цветов и отступов:
+Правила (токены, роли, контраст, состояния, грабли) — **`DESIGN.md`**, здесь только карта файлов:
 
-| Слой | Файл | Что задаёт |
-|---|---|---|
-| Токены | `app/assets/css/main.css` (`@theme static`) | шрифты Inter/JetBrains Mono (самохостинг через `@nuxt/fonts`), палитра `brand-50…950`, `--ui-radius`, контрастные ступени ролей |
-| Роли и дефолты | `app/app.config.ts` | `primary = brand`, `neutral = slate`, дефолты кнопок, радиус карточек, `UAlert` без opacity |
-| Экраны | `app/pages/**`, `app/layouts/**` | только композиция компонентов Nuxt UI |
+| Слой | Файл |
+|---|---|
+| Токены (`@theme static`) | `app/assets/css/main.css` |
+| Роли и дефолты компонентов | `app/app.config.ts` |
+| Витрина-эталон вида | `app/pages/design.vue` (`/design`) |
+| Тема в SSR | `plugins/color-mode-ssr.ts` + `app/composables/useThemeMode.ts` |
 
-Решения, которые легко сломать (полный список граблей — в `DESIGN.md`):
-
-- **`@theme static` обязателен**: Tailwind 4 вырезает «неиспользуемые» переменные, а
-  тёмная тема Nuxt UI ссылается на `--color-*-400` → иначе кнопки прозрачные.
-- **Контраст ≥ 4.5:1**: в светлой теме роли смещены на тёмные ступени (`brand-600`,
-  `green-800`, `amber-800`, `red-700`), проверяется axe.
-- **Тема в cookie** + класс на `<html>` в SSR (`plugins/color-mode-ssr.ts`) — без мигания.
-- **`useThemeMode()`** вместо `useColorMode()` в компонентах (на сервере значение не разрешено).
-- **Даты — `utils/datetime.ts`** с фиксированной таймзоной (иначе mismatch сервер/клиент).
-- **Таблицы админки в `<ClientOnly>`** со скелетоном (SSR-выгоды нет, mismatch был).
-- **Иконки локально**: `icon: { localApiEndpoint: '/_icons', fallbackToApi: false }` +
-  `@iconify-json/lucide`; путь `/api/_nuxt_icon` иначе перехватывался прокси.
-
-```bash
-npm run design:check:local   # 3 страницы × 390/768/1440 × light/dark + axe + скриншоты
-npm run design:check:prod
-```
-
-Витрина `/design` — эталон вида: новый компонент сначала появляется там.
+Проверка перед сдачей — `npm run design:check:local` (3 страницы × 390/768/1440 × light/dark + axe).
+Как запускать и что означают ошибки — `docs/testing.md`.
 
 ## Роуты (file-based, history)
 
 | Path | Page | Layout | Auth |
 |------|------|--------|------|
-| `/` | `pages/index.vue` | `default` | No |
-| `/login` | `pages/login.vue` | `default` | guest |
-| `/admin` | `pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
-| `/admin/files` | `pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
+| `/` | `app/pages/index.vue` | `default` | No |
+| `/login` | `app/pages/login.vue` | `default` | guest |
+| `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
+| `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
+| `/design` | `app/pages/design.vue` | `default` | No (витрина дизайн-системы) |
 
 Хеш-роутинга нет: переходы — real history (`/admin`, `/login`).
 
@@ -167,7 +152,7 @@ Nuxt-композаблы (`useState`, `computed` на их основе, `useCo
 access to the Nuxt instance was called outside of a plugin, Nuxt hook, Nuxt
 middleware, or Vue setup function».
 
-Поэтому `useTheme.ts` и `useAuth.ts` используют **keyed-singleton-геттеры**,
+Поэтому `useThemeMode.ts` и `useAuth.ts` используют **keyed-singleton-геттеры**,
 вызываемые лениво внутри composable-функции (где контекст уже есть):
 
 ```ts

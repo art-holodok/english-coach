@@ -112,24 +112,23 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 ## Database
 
-- TypeORM `synchronize: true` (auto-migrate, dev) / миграции (prod)
-- SQLite for dev: `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`
-- PostgreSQL for prod: `DB_TYPE=postgres`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`
-- Автосоздание БД (postgres): перед инициализацией TypeORM `main.ts` вызывает `ensureDatabaseExists()` — подключается к системной базе `postgres` (ретраи 5×3с) и создаёт `DB_DATABASE`, если её нет; для sqlite — no-op. Требуется `DB_USERNAME` с правом `CREATEDB` (в шаблоне `POSTGRES_USER` — superuser). Подробнее — `docs/areas/database-structure.md`
+- SQLite везде (D7): `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`
+- Режимы: `DB_SYNCHRONIZE=true` (dev, `synchronize`) / `false` (prod, `migrationsRun`)
+- PostgreSQL — опциональность шаблона, в проекте не используется; детали режимов, скриптов и миграций — `docs/areas/database-structure.md`
 
 **Сущности** (общий список `ENTITIES` в `database/entities.ts`):
 - `user` — пользователи (login, passwordHash, role, createdAt, updatedAt)
-- `file` — метаданные файлов в S3 (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
+- `file` — метаданные файлов (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
 
 ## Env / .env.local
 
 Базовый `.env` под версионным контролем. `.env.local` (не под git) переопределяет `.env` (`override: true`) — сюда кладут локальные креды S3/MinIO. Шаблон: `apps/backend/.env.local.example`. Внешнее окружение (прод-контейнер, systemd) имеет наивысший приоритет — dotenv его не перезаписывает. Загрузчик: `apps/backend/src/env.ts` (заменил `import 'dotenv/config'` во всех точках входа).
 
-S3-переменные: `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_KEY_PREFIX`, `S3_UPLOAD_EXPIRES` (600), `S3_DOWNLOAD_EXPIRES` (86400), `S3_FORCE_PATH_STYLE` (true). Полный список — в корневом `agents.md`.
+S3-переменные: `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_KEY_PREFIX`, `S3_UPLOAD_EXPIRES` (600), `S3_DOWNLOAD_EXPIRES` (86400), `S3_FORCE_PATH_STYLE` (true). Полный список — `docs/areas/env-vars.md`.
 
 ## Common issues
 
 1. **`EADDRINUSE` on port 3000**: `npm run kill:backend`
 2. **JWT expired**: token expires in 24h, re-login
 3. **CORS blocked**: set `CORS_ORIGIN` in backend `.env`
-4. **DB not ready**: wait for TypeORM connection (check `logs/backend.log`). Для postgres БД создаётся автоматически при старте (ретраи 5×3с); если всё равно не подключается — проверьте `DB_HOST`/`DB_USERNAME`/`DB_PASSWORD` и право `CREATEDB`
+4. **DB not ready**: `synchronize` занимает мгновение — смотри `logs/backend.log`
