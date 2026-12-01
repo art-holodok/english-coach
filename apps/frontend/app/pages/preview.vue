@@ -12,8 +12,11 @@
  *
  * Вид: минимализм, спокойные цвета, полупрозрачные поверхности с размытием.
  * Переключатели в шапке (только на большом экране) меняют акцент, нейтральный
- * тон, заливку полей и её прозрачность, цвет фона и узор, шрифт — это примерка,
+ * тон, заливку полей и её плотность, цвет фона и узор, шрифт — это примерка,
  * а не функция приложения. Заливка, фон и узор у светлой и тёмной темы свои.
+ *
+ * Отдельного варианта заливки «Стекло» нет: плотность — общий ползунок для
+ * всех цветов (100% — чистый цвет, ниже — стекло).
  *
  * Правила — DESIGN.md: только компоненты Nuxt UI, токены и роли, без своих цветов.
  */
@@ -57,9 +60,9 @@ const neutrals: Option[] = [
 ];
 
 /* Заливка полей: у каждой темы свой набор — пастель для светлой, глубокие тона
-   для тёмной. Общие в обеих темах только «Стекло» и «Как в теме». */
+   для тёмной. Отдельного «Стекло» нет: прозрачность задаёт общий ползунок
+   плотности, поэтому стеклом можно сделать любой цвет. */
 const fillsLight: Option[] = [
-  { id: 'glass', label: 'Стекло' },
   { id: 'theme', label: 'Как в теме' },
   { id: 'mist', label: 'Дымка' },
   { id: 'sand', label: 'Песок' },
@@ -68,7 +71,6 @@ const fillsLight: Option[] = [
 ];
 
 const fillsDark: Option[] = [
-  { id: 'glass', label: 'Стекло' },
   { id: 'theme', label: 'Как в теме' },
   { id: 'graphite', label: 'Графит' },
   { id: 'night', label: 'Ночь' },
@@ -76,8 +78,9 @@ const fillsDark: Option[] = [
   { id: 'plum', label: 'Слива' },
 ];
 
-/* Цвет фона: пара «основной + второй» для разводов. Пары подобраны по оттенку
-   и насыщенности — пастель для светлой темы, глубокие тона для тёмной. */
+/* Цвет фона: пара «основной + второй». Пара красит базовый холст мягким
+   градиентом. Пары подобраны по оттенку и насыщенности — пастель для светлой
+   темы, глубокие тона для тёмной. */
 const bgColorsLight: Option[] = [
   { id: 'lavender', label: 'Лаванда' },
   { id: 'mint', label: 'Мята' },
@@ -94,8 +97,9 @@ const bgColorsDark: Option[] = [
   { id: 'graphite', label: 'Графит' },
 ];
 
+/* Режимы фона: узор (по умолчанию) или своё изображение. Разводов-пятен больше
+   нет — базовый холст красится цветом фона. */
 const bgModes: Option[] = [
-  { id: 'washes', label: 'Разводы' },
   { id: 'pattern', label: 'Узор' },
   { id: 'image', label: 'Изображение' },
 ];
@@ -120,15 +124,16 @@ const fonts: Option[] = [
  * Настройки вида сохраняются в cookie: при обновлении страницы выбор остаётся.
  * Это заготовка будущей фичи «кастомизация темы» — пока только на этой странице.
  *
- * Заливка, цвет фона, цвет узора и плотность стекла хранятся отдельно для
- * светлой и тёмной темы: на светлом фоне нужны пастельные тона, на тёмном —
- * глубокие, и сравнивать их удобнее по отдельности.
+ * Заливка, её плотность, цвет фона и цвет узора хранятся отдельно для светлой
+ * и тёмной темы: на светлом фоне нужны пастельные тона, на тёмном — глубокие,
+ * и сравнивать их удобнее по отдельности.
  */
 interface Tune {
   accent: string;
   neutral: string;
   fill: { light: string; dark: string };
-  glassAlpha: { light: number; dark: number };
+  /** Плотность заливки: 100% — чистый цвет, ниже — стекло. */
+  fillDensity: { light: number; dark: number };
   bg: string;
   bgColor: { light: string; dark: string };
   pattern: string;
@@ -137,13 +142,13 @@ interface Tune {
   font: string;
 }
 
-/** Дефолты примерки. Стекло в светлой теме заметно прозрачнее, чем в тёмной. */
+/** Дефолты примерки. Светлая тема плотнее, тёмная — прозрачнее (стекло). */
 const DEFAULT_TUNE: Tune = {
   accent: 'indigo',
   neutral: 'zinc',
-  fill: { light: 'glass', dark: 'glass' },
-  glassAlpha: { light: 55, dark: 18 },
-  bg: 'washes',
+  fill: { light: 'theme', dark: 'graphite' },
+  fillDensity: { light: 55, dark: 18 },
+  bg: 'pattern',
   bgColor: { light: 'lavender', dark: 'indigo' },
   pattern: 'dots',
   patternColor: { light: 'lavender', dark: 'indigo' },
@@ -162,6 +167,15 @@ function pickPercent(value: unknown, fallback: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+/* Первая итерация хранила отдельный пресет «Стекло» и режим «Разводы». Значения
+   из старого cookie переводим в новую модель, иначе выбор молча сбросится. */
+const LEGACY_FILLS: Record<string, string> = { glass: 'theme' };
+
+/** Режим фона: всё, что не «изображение» (включая старые «разводы»), — узор. */
+function pickBgMode(value: unknown): string {
+  return value === 'image' ? 'image' : 'pattern';
+}
+
 /**
  * Слияние cookie с дефолтами. `useCookie.default` не спасает от частично
  * заполненного cookie (старая версия настроек), поэтому нормализуем вручную:
@@ -175,22 +189,30 @@ function normalizeTune(raw: unknown): Tune {
   };
 
   const fill = nested('fill');
-  const glassAlpha = nested('glassAlpha');
+  const fillDensity = nested('fillDensity');
+  /* Старое имя плотности — glassAlpha: читаем как fallback, чтобы выбранная
+     раньше прозрачность не потерялась. */
+  const legacyAlpha = nested('glassAlpha');
+  const densityLight = fillDensity.light === undefined ? legacyAlpha.light : fillDensity.light;
+  const densityDark = fillDensity.dark === undefined ? legacyAlpha.dark : fillDensity.dark;
   const bgColor = nested('bgColor');
   const patternColor = nested('patternColor');
+
+  const pickFill = (value: unknown, options: Option[], fallback: string) =>
+    typeof value === 'string' && LEGACY_FILLS[value] ? LEGACY_FILLS[value] : pickId(value, options, fallback);
 
   return {
     accent: pickId(source.accent, accents, DEFAULT_TUNE.accent),
     neutral: pickId(source.neutral, neutrals, DEFAULT_TUNE.neutral),
     fill: {
-      light: pickId(fill.light, fillsLight, DEFAULT_TUNE.fill.light),
-      dark: pickId(fill.dark, fillsDark, DEFAULT_TUNE.fill.dark),
+      light: pickFill(fill.light, fillsLight, DEFAULT_TUNE.fill.light),
+      dark: pickFill(fill.dark, fillsDark, DEFAULT_TUNE.fill.dark),
     },
-    glassAlpha: {
-      light: pickPercent(glassAlpha.light, DEFAULT_TUNE.glassAlpha.light),
-      dark: pickPercent(glassAlpha.dark, DEFAULT_TUNE.glassAlpha.dark),
+    fillDensity: {
+      light: pickPercent(densityLight, DEFAULT_TUNE.fillDensity.light),
+      dark: pickPercent(densityDark, DEFAULT_TUNE.fillDensity.dark),
     },
-    bg: pickId(source.bg, bgModes, DEFAULT_TUNE.bg),
+    bg: pickBgMode(source.bg),
     bgColor: {
       light: pickId(bgColor.light, bgColorsLight, DEFAULT_TUNE.bgColor.light),
       dark: pickId(bgColor.dark, bgColorsDark, DEFAULT_TUNE.bgColor.dark),
@@ -219,7 +241,7 @@ watch(model, () => {
     accent: model.accent,
     neutral: model.neutral,
     fill: { light: model.fill.light, dark: model.fill.dark },
-    glassAlpha: { light: model.glassAlpha.light, dark: model.glassAlpha.dark },
+    fillDensity: { light: model.fillDensity.light, dark: model.fillDensity.dark },
     bg: model.bg,
     bgColor: { light: model.bgColor.light, dark: model.bgColor.dark },
     pattern: model.pattern,
@@ -258,12 +280,12 @@ const fillId = computed(() => (isDark.value ? model.fill.dark : model.fill.light
 const bgColorId = computed(() => (isDark.value ? model.bgColor.dark : model.bgColor.light));
 const patternColorId = computed(() => (isDark.value ? model.patternColor.dark : model.patternColor.light));
 
-/** Плотность стекла: своя для каждой темы, ползунок правит текущую. */
-const glassAlpha = computed<number>({
-  get: () => (isDark.value ? model.glassAlpha.dark : model.glassAlpha.light),
+/** Плотность заливки: своя для каждой темы, ползунок правит текущую. */
+const fillDensity = computed<number>({
+  get: () => (isDark.value ? model.fillDensity.dark : model.fillDensity.light),
   set: (value) => {
-    if (isDark.value) model.glassAlpha.dark = pickPercent(value, model.glassAlpha.dark);
-    else model.glassAlpha.light = pickPercent(value, model.glassAlpha.light);
+    if (isDark.value) model.fillDensity.dark = pickPercent(value, model.fillDensity.dark);
+    else model.fillDensity.light = pickPercent(value, model.fillDensity.light);
   },
 });
 
@@ -293,14 +315,16 @@ const tuningClass = computed(() => [
   `accent-${model.accent}`,
   `neutral-${model.neutral}`,
   `fill-${fillId.value}`,
-  `wash-${bgColorId.value}`,
   `font-${model.font}`,
 ]);
 
-/* Числа примерки уходят в CSS-переменные: цвета остаются в mock.css. */
+/* Числа примерки уходят в CSS-переменные: цвета остаются в mock.css.
+   Плотность заливки — одна на текущую тему и действует на любой цвет;
+   строка внутри панели всегда легче панели (0.72 от плотности). */
 const tuningStyle = computed(() => ({
   '--ui-radius': '0.5rem',
-  '--mock-glass-alpha': `${glassAlpha.value}%`,
+  '--mock-fill-alpha': `${fillDensity.value}%`,
+  '--mock-row-alpha': `${Math.round(fillDensity.value * 0.72)}%`,
   '--mock-pattern-opacity': String(patternAlpha.value / 100),
 }));
 
@@ -309,8 +333,8 @@ const patternClass = computed(() => `mock-pattern-${model.pattern}`);
 /** Одинаковый вид «кнопки-переключателя» в панели примерки. */
 const chipClass = (isActive: boolean) =>
   isActive
-    ? 'rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium text-primary'
-    : 'rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted';
+    ? 'rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+    : 'rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
 const stats = [
   { value: '12', label: 'дней подряд' },
@@ -356,9 +380,15 @@ const sessions = [
     :class="tuningClass"
     :style="tuningStyle"
   >
-    <!-- Живой фон: без него «стекло» не читается. Режимы: разводы (пара цветов
-         выбранного набора), узор (без картинок, свой цвет и прозрачность) или фото. -->
+    <!-- Живой фон: без него полупрозрачные панели не читаются. Слоёв два:
+         базовый холст красится «Цветом фона», поверх него ложится узор
+         или фотография. -->
     <div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <!-- Базовый холст: мягкий градиент из пары a/b, подмешанной в цвет холста
+           темы. Виден всегда — и в режиме узора, и под фотографией, поэтому
+           смена «Цвета фона» меняет вид страницы. -->
+      <div class="mock-bg-tint absolute inset-0" :class="`wash-${bgColorId}`" />
+
       <template v-if="model.bg === 'image'">
         <div class="absolute inset-0 bg-cover bg-center" :style="{ backgroundImage: `url(${bgSrc})` }" />
         <!-- Затемнение поверх картинки: текст в шапке лежит прямо на фоне,
@@ -367,23 +397,12 @@ const sessions = [
       </template>
 
       <!-- Узор: свой цвет из набора фона текущей темы и своя прозрачность.
-           Слой лежит только на фоне, под контентом. -->
+           Слой лежит поверх холста и под контентом. -->
       <div
-        v-else-if="model.bg === 'pattern'"
+        v-else-if="model.pattern !== 'none'"
         class="mock-pattern absolute inset-0"
         :class="[`wash-${patternColorId}`, patternClass]"
       />
-
-      <template v-else>
-        <div
-          class="absolute -top-60 left-1/2 size-[40rem] -translate-x-1/2 rounded-full opacity-25 blur-3xl transition-colors sm:opacity-30 lg:opacity-40 dark:opacity-20 dark:lg:opacity-25"
-          :style="{ backgroundColor: 'var(--wash-a)' }"
-        />
-        <div
-          class="absolute right-0 top-1/2 hidden size-[34rem] translate-x-1/3 rounded-full opacity-15 blur-3xl transition-colors sm:block lg:opacity-25 dark:opacity-10 dark:lg:opacity-15"
-          :style="{ backgroundColor: 'var(--wash-b)' }"
-        />
-      </template>
     </div>
 
     <!-- Поле загрузки своего фона: спрятано, открывается кнопкой в панели примерки -->
@@ -485,8 +504,17 @@ const sessions = [
               />
 
               <template #content>
-                <!-- Высокая панель прокручивается внутри, а не вылезает за экран. -->
-                <div class="max-h-[70vh] w-72 space-y-4 overflow-y-auto p-3.5">
+                <!-- Высокая панель прокручивается внутри, а не вылезает за экран.
+                     Поповер живёт в портале на `<body>` и не наследует переменные
+                     страницы — плотность передаём ему отдельно, иначе образцы
+                     заливки показывали бы цвет непрозрачным. -->
+                <div
+                  class="max-h-[70vh] w-72 space-y-4 overflow-y-auto p-3.5"
+                  :style="{
+                    '--mock-fill-alpha': `${fillDensity}%`,
+                    '--mock-row-alpha': `${Math.round(fillDensity * 0.72)}%`,
+                  }"
+                >
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Основной цвет</p>
                     <div class="mt-2 flex items-center gap-2">
@@ -524,7 +552,8 @@ const sessions = [
                     </div>
                   </div>
 
-                  <!-- Заливка полей: набор зависит от темы, выбор хранится отдельно. -->
+                  <!-- Заливка полей: набор зависит от темы, выбор хранится отдельно.
+                       Цвет без плотности — плотность ниже, общая для всех цветов. -->
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">
                       Заливка полей · {{ themeName }} тема
@@ -550,20 +579,22 @@ const sessions = [
                     </div>
                   </div>
 
-                  <!-- Прозрачность стекла: работает в любой теме и при любом фоне. -->
+                  <!-- Плотность заливки: 100% — чистый цвет, ниже — стекло.
+                       Одна настройка на любой цвет, своя для каждой темы. -->
                   <div>
                     <div class="flex items-baseline justify-between gap-2">
-                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность стекла</p>
-                      <span class="text-xs tabular-nums text-muted">{{ glassAlpha }}%</span>
+                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Плотность заливки</p>
+                      <span class="text-xs tabular-nums text-muted">{{ fillDensity }}%</span>
                     </div>
                     <USlider
-                      v-model="glassAlpha"
+                      v-model="fillDensity"
                       :min="0"
                       :max="100"
                       :step="1"
                       class="mt-2"
-                      aria-label="Прозрачность стекла"
+                      aria-label="Плотность заливки"
                     />
+                    <p class="mt-1 text-xs text-muted">100% — чистый цвет, ниже — стекло</p>
                   </div>
 
                   <div>
@@ -590,7 +621,7 @@ const sessions = [
                     </div>
                   </div>
 
-                  <!-- Цвет фона: пара цветов текущей темы, они же — цвет узора. -->
+                  <!-- Цвет фона: пара цветов текущей темы, ею красится холст. -->
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">
                       Цвет фона · {{ themeName }} тема
@@ -605,7 +636,7 @@ const sessions = [
                           `wash-${c.id}`,
                           bgColorId === c.id ? 'ring-2 ring-inverted/60' : 'ring-1 ring-black/10 dark:ring-white/20',
                         ]"
-                        :aria-label="c.label"
+                        :aria-label="`Цвет фона: ${c.label}`"
                         :aria-pressed="bgColorId === c.id"
                         :title="c.label"
                         @click="selectBgColor(c.id)"
@@ -818,7 +849,13 @@ const sessions = [
                       <span class="block truncate text-xs text-muted">{{ item.meta }}</span>
                     </span>
 
-                    <UBadge v-if="item.state === 'current'" color="primary" variant="subtle" size="sm">
+                    <UBadge
+                      v-if="item.state === 'current'"
+                      color="primary"
+                      variant="subtle"
+                      size="sm"
+                      class="bg-default/85"
+                    >
                       сейчас
                     </UBadge>
                   </li>

@@ -15,6 +15,8 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [preview_fill_and_patterns_refine.md](done/preview_fill_and_patterns_refine.md) — макет `/preview`: плотность заливки вместо «стекла», только узоры, рабочий цвет фона, файл идей `docs/design-ideas.md` (`preview.vue`, `mock.css`) (2026-12-01)
+
 - [theme_fills_and_patterns.md](done/theme_fills_and_patterns.md) — макет `/preview`: «стекло» как заливка в обеих темах + ползунок прозрачности, раздельные наборы заливки/фона по темам, режимы и узоры фона с цветом (`preview.vue`, `mock.css`) (2026-12-01)
 
 ### Каркас и инструменты (эпоха шаблона `vibecode-setup`)
