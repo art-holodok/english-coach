@@ -12,7 +12,8 @@
  *
  * Вид: минимализм, спокойные цвета, полупрозрачные поверхности с размытием.
  * Переключатели в шапке (только на большом экране) меняют акцент, нейтральный
- * тон, схему фоновых разводов и шрифт — это примерка, а не функция приложения.
+ * тон, заливку полей и её прозрачность, цвет фона и узор, шрифт — это примерка,
+ * а не функция приложения. Заливка, фон и узор у светлой и тёмной темы свои.
  *
  * Правила — DESIGN.md: только компоненты Nuxt UI, токены и роли, без своих цветов.
  */
@@ -35,10 +36,12 @@ const sections = [
 const activeSection = ref('Сегодня');
 const menuOpen = ref(false);
 
-/* --- примерка вида: акцент, нейтральный тон, схема разводов, шрифт --- */
+/* --- примерка вида: акцент, нейтральный тон, заливка, фон, узор, шрифт --- */
+type Option = { id: string; label: string };
+
 /* Кружок показывает не «задуманный» цвет, а тот, который реально применится
    в текущей теме: у чёрного в тёмной теме это светлый — так и видно. */
-const accents = [
+const accents: Option[] = [
   { id: 'indigo', label: 'Индиго' },
   { id: 'black', label: 'Чёрный / белый' },
   { id: 'green', label: 'Зелёный' },
@@ -46,20 +49,67 @@ const accents = [
   { id: 'orange', label: 'Оранжевый' },
 ];
 
-const neutrals = [
+const neutrals: Option[] = [
   { id: 'slate', label: 'Slate' },
   { id: 'zinc', label: 'Zinc' },
   { id: 'gray', label: 'Gray' },
   { id: 'stone', label: 'Stone' },
 ];
 
-const washes = [
-  { id: 'mono', label: 'Моно' },
-  { id: 'contrast', label: 'Контраст' },
-  { id: 'adjacent', label: 'Соседние' },
+/* Заливка полей: у каждой темы свой набор — пастель для светлой, глубокие тона
+   для тёмной. Общие в обеих темах только «Стекло» и «Как в теме». */
+const fillsLight: Option[] = [
+  { id: 'glass', label: 'Стекло' },
+  { id: 'theme', label: 'Как в теме' },
+  { id: 'mist', label: 'Дымка' },
+  { id: 'sand', label: 'Песок' },
+  { id: 'mint', label: 'Мята' },
+  { id: 'lilac', label: 'Сирень' },
 ];
 
-const fonts = [
+const fillsDark: Option[] = [
+  { id: 'glass', label: 'Стекло' },
+  { id: 'theme', label: 'Как в теме' },
+  { id: 'graphite', label: 'Графит' },
+  { id: 'night', label: 'Ночь' },
+  { id: 'pine', label: 'Хвоя' },
+  { id: 'plum', label: 'Слива' },
+];
+
+/* Цвет фона: пара «основной + второй» для разводов. Пары подобраны по оттенку
+   и насыщенности — пастель для светлой темы, глубокие тона для тёмной. */
+const bgColorsLight: Option[] = [
+  { id: 'lavender', label: 'Лаванда' },
+  { id: 'mint', label: 'Мята' },
+  { id: 'sand', label: 'Песок' },
+  { id: 'sky', label: 'Небо' },
+  { id: 'graphite', label: 'Графит' },
+];
+
+const bgColorsDark: Option[] = [
+  { id: 'indigo', label: 'Индиго' },
+  { id: 'pine', label: 'Хвоя' },
+  { id: 'amber', label: 'Янтарь' },
+  { id: 'berry', label: 'Ягода' },
+  { id: 'graphite', label: 'Графит' },
+];
+
+const bgModes: Option[] = [
+  { id: 'washes', label: 'Разводы' },
+  { id: 'pattern', label: 'Узор' },
+  { id: 'image', label: 'Изображение' },
+];
+
+const patterns: Option[] = [
+  { id: 'dots', label: 'Точки' },
+  { id: 'grid', label: 'Сетка' },
+  { id: 'diagonal', label: 'Диагональ' },
+  { id: 'rings', label: 'Кольца' },
+  { id: 'grain', label: 'Зерно' },
+  { id: 'none', label: 'Нет' },
+];
+
+const fonts: Option[] = [
   { id: 'rubik', label: 'Rubik' },
   { id: 'nunito', label: 'Nunito' },
   { id: 'jakarta', label: 'Jakarta' },
@@ -69,30 +119,115 @@ const fonts = [
 /**
  * Настройки вида сохраняются в cookie: при обновлении страницы выбор остаётся.
  * Это заготовка будущей фичи «кастомизация темы» — пока только на этой странице.
+ *
+ * Заливка, цвет фона, цвет узора и плотность стекла хранятся отдельно для
+ * светлой и тёмной темы: на светлом фоне нужны пастельные тона, на тёмном —
+ * глубокие, и сравнивать их удобнее по отдельности.
  */
-interface Tune { accent: string; neutral: string; wash: string; font: string; bg: string }
+interface Tune {
+  accent: string;
+  neutral: string;
+  fill: { light: string; dark: string };
+  glassAlpha: { light: number; dark: number };
+  bg: string;
+  bgColor: { light: string; dark: string };
+  pattern: string;
+  patternColor: { light: string; dark: string };
+  patternAlpha: number;
+  font: string;
+}
 
-const tune = useCookie<Tune>('preview-tune', {
+/** Дефолты примерки. Стекло в светлой теме заметно прозрачнее, чем в тёмной. */
+const DEFAULT_TUNE: Tune = {
+  accent: 'indigo',
+  neutral: 'zinc',
+  fill: { light: 'glass', dark: 'glass' },
+  glassAlpha: { light: 55, dark: 18 },
+  bg: 'washes',
+  bgColor: { light: 'lavender', dark: 'indigo' },
+  pattern: 'dots',
+  patternColor: { light: 'lavender', dark: 'indigo' },
+  patternAlpha: 35,
+  font: 'rubik',
+};
+
+/** Вариант из списка или дефолт: неизвестный id из старого cookie не ломает вид. */
+function pickId(value: unknown, options: Option[], fallback: string): string {
+  return typeof value === 'string' && options.some(option => option.id === value) ? value : fallback;
+}
+
+/** Проценты приводятся к 0–100: ползунок и cookie не должны давать мусор. */
+function pickPercent(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+/**
+ * Слияние cookie с дефолтами. `useCookie.default` не спасает от частично
+ * заполненного cookie (старая версия настроек), поэтому нормализуем вручную:
+ * отсутствующие и неизвестные поля заменяются дефолтными.
+ */
+function normalizeTune(raw: unknown): Tune {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const nested = (key: string): Record<string, unknown> => {
+    const value = source[key];
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  };
+
+  const fill = nested('fill');
+  const glassAlpha = nested('glassAlpha');
+  const bgColor = nested('bgColor');
+  const patternColor = nested('patternColor');
+
+  return {
+    accent: pickId(source.accent, accents, DEFAULT_TUNE.accent),
+    neutral: pickId(source.neutral, neutrals, DEFAULT_TUNE.neutral),
+    fill: {
+      light: pickId(fill.light, fillsLight, DEFAULT_TUNE.fill.light),
+      dark: pickId(fill.dark, fillsDark, DEFAULT_TUNE.fill.dark),
+    },
+    glassAlpha: {
+      light: pickPercent(glassAlpha.light, DEFAULT_TUNE.glassAlpha.light),
+      dark: pickPercent(glassAlpha.dark, DEFAULT_TUNE.glassAlpha.dark),
+    },
+    bg: pickId(source.bg, bgModes, DEFAULT_TUNE.bg),
+    bgColor: {
+      light: pickId(bgColor.light, bgColorsLight, DEFAULT_TUNE.bgColor.light),
+      dark: pickId(bgColor.dark, bgColorsDark, DEFAULT_TUNE.bgColor.dark),
+    },
+    pattern: pickId(source.pattern, patterns, DEFAULT_TUNE.pattern),
+    patternColor: {
+      light: pickId(patternColor.light, bgColorsLight, DEFAULT_TUNE.patternColor.light),
+      dark: pickId(patternColor.dark, bgColorsDark, DEFAULT_TUNE.patternColor.dark),
+    },
+    patternAlpha: pickPercent(source.patternAlpha, DEFAULT_TUNE.patternAlpha),
+    font: pickId(source.font, fonts, DEFAULT_TUNE.font),
+  };
+}
+
+const tuneCookie = useCookie<Tune>('preview-tune', {
   sameSite: 'lax',
   path: '/',
-  default: () => ({ accent: 'indigo', neutral: 'zinc', wash: 'contrast', font: 'rubik', bg: 'washes' }),
+  default: () => normalizeTune(null),
 });
 
-const accent = ref(tune.value.accent);
-const neutral = ref(tune.value.neutral);
-const wash = ref(tune.value.wash);
-const font = ref(tune.value.font);
-const bgMode = ref(tune.value.bg);
+/* Рабочая копия: в cookie уходит только проверенное и полное состояние. */
+const model = reactive<Tune>(normalizeTune(tuneCookie.value));
 
-watch([accent, neutral, wash, font, bgMode], () => {
-  tune.value = {
-    accent: accent.value,
-    neutral: neutral.value,
-    wash: wash.value,
-    font: font.value,
-    bg: bgMode.value,
+watch(model, () => {
+  tuneCookie.value = {
+    accent: model.accent,
+    neutral: model.neutral,
+    fill: { light: model.fill.light, dark: model.fill.dark },
+    glassAlpha: { light: model.glassAlpha.light, dark: model.glassAlpha.dark },
+    bg: model.bg,
+    bgColor: { light: model.bgColor.light, dark: model.bgColor.dark },
+    pattern: model.pattern,
+    patternColor: { light: model.patternColor.light, dark: model.patternColor.dark },
+    patternAlpha: model.patternAlpha,
+    font: model.font,
   };
-});
+}, { deep: true });
 
 /* Своё фоновое изображение (для примера — только в памяти этой вкладки). */
 /** Демо-изображение (фото с Unsplash через picsum, свободная лицензия). */
@@ -109,16 +244,67 @@ function pickBackground(event: Event) {
   const file = input.files?.[0];
   if (!file) return;
   uploadedBg.value = URL.createObjectURL(file);
-  bgMode.value = 'image';
+  model.bg = 'image';
   input.value = '';
 }
 
+/* Панель примерки показывает набор текущей темы и её выбор: светлая и тёмная
+   темы хранят заливку, фон и цвет узора независимо друг от друга. */
+const themeName = computed(() => (isDark.value ? 'тёмная' : 'светлая'));
+const fills = computed(() => (isDark.value ? fillsDark : fillsLight));
+const bgColors = computed(() => (isDark.value ? bgColorsDark : bgColorsLight));
+
+const fillId = computed(() => (isDark.value ? model.fill.dark : model.fill.light));
+const bgColorId = computed(() => (isDark.value ? model.bgColor.dark : model.bgColor.light));
+const patternColorId = computed(() => (isDark.value ? model.patternColor.dark : model.patternColor.light));
+
+/** Плотность стекла: своя для каждой темы, ползунок правит текущую. */
+const glassAlpha = computed<number>({
+  get: () => (isDark.value ? model.glassAlpha.dark : model.glassAlpha.light),
+  set: (value) => {
+    if (isDark.value) model.glassAlpha.dark = pickPercent(value, model.glassAlpha.dark);
+    else model.glassAlpha.light = pickPercent(value, model.glassAlpha.light);
+  },
+});
+
+const patternAlpha = computed<number>({
+  get: () => model.patternAlpha,
+  set: (value) => {
+    model.patternAlpha = pickPercent(value, model.patternAlpha);
+  },
+});
+
+function selectFill(id: string) {
+  if (isDark.value) model.fill.dark = id;
+  else model.fill.light = id;
+}
+
+function selectBgColor(id: string) {
+  if (isDark.value) model.bgColor.dark = id;
+  else model.bgColor.light = id;
+}
+
+function selectPatternColor(id: string) {
+  if (isDark.value) model.patternColor.dark = id;
+  else model.patternColor.light = id;
+}
+
 const tuningClass = computed(() => [
-  `accent-${accent.value}`,
-  `neutral-${neutral.value}`,
-  `wash-${wash.value}`,
-  `font-${font.value}`,
+  `accent-${model.accent}`,
+  `neutral-${model.neutral}`,
+  `fill-${fillId.value}`,
+  `wash-${bgColorId.value}`,
+  `font-${model.font}`,
 ]);
+
+/* Числа примерки уходят в CSS-переменные: цвета остаются в mock.css. */
+const tuningStyle = computed(() => ({
+  '--ui-radius': '0.5rem',
+  '--mock-glass-alpha': `${glassAlpha.value}%`,
+  '--mock-pattern-opacity': String(patternAlpha.value / 100),
+}));
+
+const patternClass = computed(() => `mock-pattern-${model.pattern}`);
 
 /** Одинаковый вид «кнопки-переключателя» в панели примерки. */
 const chipClass = (isActive: boolean) =>
@@ -168,17 +354,25 @@ const sessions = [
   <div
     class="relative isolate h-[100svh] overflow-hidden bg-[var(--mock-page-bg)] font-sans transition-colors"
     :class="tuningClass"
-    :style="{ '--ui-radius': '0.5rem' }"
+    :style="tuningStyle"
   >
-    <!-- Живой фон: без него «стекло» не читается. Цвета разводов задаёт схема:
-         моно — цвет акцента, контраст — комплементарный, соседние — ближний оттенок. -->
+    <!-- Живой фон: без него «стекло» не читается. Режимы: разводы (пара цветов
+         выбранного набора), узор (без картинок, свой цвет и прозрачность) или фото. -->
     <div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      <template v-if="bgMode === 'image'">
+      <template v-if="model.bg === 'image'">
         <div class="absolute inset-0 bg-cover bg-center" :style="{ backgroundImage: `url(${bgSrc})` }" />
         <!-- Затемнение поверх картинки: текст в шапке лежит прямо на фоне,
              без него он теряет читаемость на пёстром изображении. -->
         <div class="absolute inset-0 bg-default/35" />
       </template>
+
+      <!-- Узор: свой цвет из набора фона текущей темы и своя прозрачность.
+           Слой лежит только на фоне, под контентом. -->
+      <div
+        v-else-if="model.bg === 'pattern'"
+        class="mock-pattern absolute inset-0"
+        :class="[`wash-${patternColorId}`, patternClass]"
+      />
 
       <template v-else>
         <div
@@ -280,7 +474,7 @@ const sessions = [
           </div>
 
           <div class="ml-auto flex items-center gap-2">
-            <!-- Панель примерки: акцент, серый тон, разводы, шрифт -->
+            <!-- Панель примерки: акцент, серый тон, заливка, фон, узор, шрифт -->
             <UPopover :content="{ side: 'bottom', align: 'end' }">
               <UButton
                 class="hidden lg:inline-flex"
@@ -291,7 +485,8 @@ const sessions = [
               />
 
               <template #content>
-                <div class="w-72 space-y-4 p-3.5">
+                <!-- Высокая панель прокручивается внутри, а не вылезает за экран. -->
+                <div class="max-h-[70vh] w-72 space-y-4 overflow-y-auto p-3.5">
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Основной цвет</p>
                     <div class="mt-2 flex items-center gap-2">
@@ -302,13 +497,13 @@ const sessions = [
                         class="size-5 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                         :class="[
                           `accent-${a.id}`,
-                          accent === a.id ? 'ring-2 ring-inverted/60' : 'ring-1 ring-black/10 dark:ring-white/20',
+                          model.accent === a.id ? 'ring-2 ring-inverted/60' : 'ring-1 ring-black/10 dark:ring-white/20',
                         ]"
                         :style="{ backgroundColor: 'var(--ui-primary)' }"
                         :aria-label="a.label"
-                        :aria-pressed="accent === a.id"
+                        :aria-pressed="model.accent === a.id"
                         :title="a.label"
-                        @click="accent = a.id"
+                        @click="model.accent = a.id"
                       />
                     </div>
                   </div>
@@ -320,39 +515,69 @@ const sessions = [
                         v-for="n in neutrals"
                         :key="n.id"
                         type="button"
-                        :class="chipClass(neutral === n.id)"
-                        :aria-pressed="neutral === n.id"
-                        @click="neutral = n.id"
+                        :class="chipClass(model.neutral === n.id)"
+                        :aria-pressed="model.neutral === n.id"
+                        @click="model.neutral = n.id"
                       >
                         {{ n.label }}
                       </button>
                     </div>
                   </div>
 
+                  <!-- Заливка полей: набор зависит от темы, выбор хранится отдельно. -->
                   <div>
-                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Фоновые разводы</p>
+                    <p class="text-xs font-medium uppercase tracking-wider text-muted">
+                      Заливка полей · {{ themeName }} тема
+                    </p>
                     <div class="mt-2 flex flex-wrap gap-1">
                       <button
-                        v-for="w in washes"
-                        :key="w.id"
+                        v-for="f in fills"
+                        :key="f.id"
                         type="button"
-                        :class="chipClass(wash === w.id)"
-                        :aria-pressed="wash === w.id"
-                        @click="wash = w.id"
+                        class="flex items-center gap-1.5"
+                        :class="chipClass(fillId === f.id)"
+                        :aria-label="f.label"
+                        :aria-pressed="fillId === f.id"
+                        :title="f.label"
+                        @click="selectFill(f.id)"
                       >
-                        {{ w.label }}
+                        <span
+                          class="fill-swatch size-3 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/25"
+                          :class="`fill-${f.id}`"
+                        />
+                        {{ f.label }}
                       </button>
                     </div>
+                  </div>
+
+                  <!-- Прозрачность стекла: работает в любой теме и при любом фоне. -->
+                  <div>
+                    <div class="flex items-baseline justify-between gap-2">
+                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность стекла</p>
+                      <span class="text-xs tabular-nums text-muted">{{ glassAlpha }}%</span>
+                    </div>
+                    <USlider
+                      v-model="glassAlpha"
+                      :min="0"
+                      :max="100"
+                      :step="1"
+                      class="mt-2"
+                      aria-label="Прозрачность стекла"
+                    />
                   </div>
 
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Фон</p>
                     <div class="mt-2 flex flex-wrap items-center gap-1">
-                      <button type="button" :class="chipClass(bgMode === 'washes')" :aria-pressed="bgMode === 'washes'" @click="bgMode = 'washes'">
-                        Разводы
-                      </button>
-                      <button type="button" :class="chipClass(bgMode === 'image')" :aria-pressed="bgMode === 'image'" @click="bgMode = 'image'">
-                        Изображение
+                      <button
+                        v-for="m in bgModes"
+                        :key="m.id"
+                        type="button"
+                        :class="chipClass(model.bg === m.id)"
+                        :aria-pressed="model.bg === m.id"
+                        @click="model.bg = m.id"
+                      >
+                        {{ m.label }}
                       </button>
 
                       <button
@@ -365,6 +590,87 @@ const sessions = [
                     </div>
                   </div>
 
+                  <!-- Цвет фона: пара цветов текущей темы, они же — цвет узора. -->
+                  <div>
+                    <p class="text-xs font-medium uppercase tracking-wider text-muted">
+                      Цвет фона · {{ themeName }} тема
+                    </p>
+                    <div class="mt-2 flex items-center gap-1">
+                      <button
+                        v-for="c in bgColors"
+                        :key="c.id"
+                        type="button"
+                        class="rounded-full p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        :class="[
+                          `wash-${c.id}`,
+                          bgColorId === c.id ? 'ring-2 ring-inverted/60' : 'ring-1 ring-black/10 dark:ring-white/20',
+                        ]"
+                        :aria-label="c.label"
+                        :aria-pressed="bgColorId === c.id"
+                        :title="c.label"
+                        @click="selectBgColor(c.id)"
+                      >
+                        <span class="wash-swatch block size-4 rounded-full" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Узор: только в режиме «Узор» — тип, цвет и прозрачность. -->
+                  <div v-if="model.bg === 'pattern'" class="space-y-3 border-t border-default pt-3">
+                    <div>
+                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Узор</p>
+                      <div class="mt-2 flex flex-wrap gap-1">
+                        <button
+                          v-for="p in patterns"
+                          :key="p.id"
+                          type="button"
+                          :class="chipClass(model.pattern === p.id)"
+                          :aria-pressed="model.pattern === p.id"
+                          @click="model.pattern = p.id"
+                        >
+                          {{ p.label }}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Цвет узора</p>
+                      <div class="mt-2 flex items-center gap-1">
+                        <button
+                          v-for="c in bgColors"
+                          :key="c.id"
+                          type="button"
+                          class="rounded-full p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          :class="[
+                            `wash-${c.id}`,
+                            patternColorId === c.id ? 'ring-2 ring-inverted/60' : 'ring-1 ring-black/10 dark:ring-white/20',
+                          ]"
+                          :aria-label="`Цвет узора: ${c.label}`"
+                          :aria-pressed="patternColorId === c.id"
+                          :title="c.label"
+                          @click="selectPatternColor(c.id)"
+                        >
+                          <span class="pattern-swatch block size-4 rounded-full" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div class="flex items-baseline justify-between gap-2">
+                        <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
+                        <span class="text-xs tabular-nums text-muted">{{ patternAlpha }}%</span>
+                      </div>
+                      <USlider
+                        v-model="patternAlpha"
+                        :min="0"
+                        :max="100"
+                        :step="1"
+                        class="mt-2"
+                        aria-label="Прозрачность узора"
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Шрифт</p>
                     <div class="mt-2 flex flex-wrap gap-1">
@@ -372,9 +678,9 @@ const sessions = [
                         v-for="f in fonts"
                         :key="f.id"
                         type="button"
-                        :class="chipClass(font === f.id)"
-                        :aria-pressed="font === f.id"
-                        @click="font = f.id"
+                        :class="chipClass(model.font === f.id)"
+                        :aria-pressed="model.font === f.id"
+                        @click="model.font = f.id"
                       >
                         {{ f.label }}
                       </button>

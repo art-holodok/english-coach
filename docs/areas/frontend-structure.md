@@ -23,10 +23,12 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── app.vue                 # Корень: брендинг (useHead) + NuxtLayout/NuxtPage
 │   ├── app.config.ts           # Смысловой слой дизайн-системы: роли цветов + дефолты компонентов
 │   ├── assets/css/main.css     # Токены (@theme static): шрифты, палитра, радиус, контрастные ступени
+│   ├── assets/css/mock.css     # Макетный слой: заливки/фоны/узоры/шрифты ТОЛЬКО для /preview
 │   ├── pages/
 │   │   ├── index.vue           # Публичная страница (SSR user count)
 │   │   ├── login.vue           # Форма входа (middleware: guest)
 │   │   ├── design.vue          # Витрина компонентов и состояний (эталон вида)
+│   │   ├── preview.vue         # Макет оболочки + панель примерки вида (см. «Макет /preview»)
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -52,6 +54,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
     ├── favicon.svg             # Favicon (дефолт useBranding)
     ├── sw.js                   # Service worker: офлайн-обёртка, /api не кэшируется
     ├── offline.html            # Офлайн-заглушка (инлайн-CSS)
+    ├── mock/bg-photo.jpg       # Демо-фон для режима «Изображение» на /preview
     └── icons/*.png             # Иконки PWA 192/512/maskable/apple-touch (scripts/gen-pwa-icons.mjs)
 ```
 
@@ -95,8 +98,52 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
 | `/design` | `app/pages/design.vue` | `default` | No (витрина дизайн-системы) |
+| `/preview` | `app/pages/preview.vue` | нет (`layout: false`) | No (макет-примерка) |
 
 Хеш-роутинга нет: переходы — real history (`/admin`, `/login`).
+
+## Макет `/preview` (примерка вида)
+
+Пустой макет оболочки: приложение целиком (меню, шапка, карточки, состояния) до
+появления настоящих разделов. Данных не запрашивает, бэкенд не нужен, `layout: false`.
+
+| Файл | Роль |
+|---|---|
+| `app/pages/preview.vue` | композиция макета + панель примерки (`UPopover`, `chipClass()`, `aria-pressed`) |
+| `app/assets/css/mock.css` | макетная палитра: `fill-*`, `wash-*`, `mock-pattern-*`, `accent-*`, `neutral-*`, `font-*` |
+| `public/mock/bg-photo.jpg` | демо-фон режима «Изображение» |
+
+Контракт «страница ↔ стили»: **цвета — только в `mock.css`**, в `.vue` hex нет
+(`DESIGN.md` §2); страница выбирает вариант классом и передаёт числа CSS-переменными
+(`--mock-glass-alpha`, `--mock-pattern-opacity`).
+
+- Переменные заливки: `--mock-fill` (цвет панели), `--mock-fill-alpha` (плотность панели),
+  `--mock-row-alpha` (плотность строки `.glass-row`), `--wash-a` / `--wash-b` (пара фона, она же краска узора).
+- **«Стекло» — вариант заливки в обеих темах** (`fill-glass`): одна формула
+  `color-mix(…, transparent)` + `backdrop-filter`, плотность с ползунка
+  (дефолты: светлая 55%, тёмная 18%).
+- Фон: `washes` (два пятна из `--wash-a` / `--wash-b`) / `pattern` (слой узора, своя
+  прозрачность) / `image` (фото + затемнение). Слой фона — `pointer-events-none`, под контентом.
+- Узоры — только градиенты и SVG-маска, без картинок: `dots`, `grid`, `diagonal`,
+  `rings`, `grain`, `none`; цвет — основная краска выбранной пары фона.
+
+Настройки — cookie `preview-tune` (`useCookie` + `watch` с `deep`). У светлой и тёмной
+темы **свои значения**; панель показывает набор и выбор текущей темы.
+
+| Поле | Смысл |
+|---|---|
+| `accent`, `neutral` | акцент и нейтральный тон |
+| `fill: { light, dark }` | заливка полей: `glass`, `theme` + пастель (светлая) / глубокие тона (тёмная) |
+| `glassAlpha: { light, dark }` | прозрачность стекла, 0–100% на тему |
+| `bg` | `washes` / `pattern` / `image` |
+| `bgColor: { light, dark }` | пара цветов фона (заменила удалённую схему разводов `mono\|contrast\|adjacent`) |
+| `pattern`, `patternColor: { light, dark }`, `patternAlpha` | тип узора, цвет (из набора фона своей темы), прозрачность 0–100% |
+| `font` | шрифт-кандидат |
+
+`normalizeTune(raw)` при чтении cookie: слияние с дефолтами, неизвестные id → дефолт,
+проценты клампятся в 0–100 — старый/частично заполненный cookie страницу не ломает,
+SSR и гидрация стабильны. Загруженное изображение живёт только в памяти вкладки
+(`URL.createObjectURL`), в cookie не пишется.
 
 ## API-клиент (useApi)
 

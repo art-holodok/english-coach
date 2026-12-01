@@ -1,10 +1,14 @@
 /**
  * mock.css — оформление ТОЛЬКО для страницы примерки /preview.
  *
- * Здесь живёт всё «макетное»: стеклянные поверхности, варианты нейтрального
- * цвета, акцента, фоновых разводов и шрифта. Продуктовые страницы этот файл
- * не используют; когда вид утвердим — в main.css и app.config.ts переедет
- * только выбранный вариант.
+ * Здесь живёт всё «макетное»: заливка поверхностей (стекло и спокойные тона),
+ * варианты нейтрального цвета и акцента, цвет фона, узоры фона и шрифт.
+ * Продуктовые страницы этот файл не используют; когда вид утвердим — в main.css
+ * и app.config.ts переедет только выбранный вариант.
+ *
+ * Правило: цвета живут здесь, страница только выбирает вариант классом
+ * (`fill-*`, `wash-*`, `accent-*`, `neutral-*`, `font-*`) и передаёт числа
+ * (прозрачность) значениями CSS-переменных.
  */
 
 @theme {
@@ -15,33 +19,31 @@
 }
 
 @layer components {
-  /* «Стекло»: полупрозрачная панель с размытием и тонкой светлой гранью.
-     Работает только на «живом» фоне (цветные пятна), иначе размывать нечего.
-     Грань — нейтральная линия, чтобы панель читалась в светлой теме. */
-  /* Цвета — через переменные ролей: тогда панель меняется вместе с палитрой.
-     Обычные свойства, а не @apply: Tailwind не умеет брать прозрачность
-     от ролевых утилит (border-default/70), поэтому смешиваем цвет сами. */
+  /* ------------------------------------------------------------------
+     Поверхности. Панель и строка берут цвет из заливки (--mock-fill),
+     а плотность — из переменной: пресет заливки задаёт --mock-fill-alpha,
+     ползунок «Прозрачность стекла» подставляет --mock-glass-alpha.
+     Формула одна для обеих тем, отличия уходят в значения переменных.
+     ------------------------------------------------------------------ */
   .glass-panel {
     border: 1px solid color-mix(in oklab, var(--ui-border) 70%, transparent);
-    /* 25% оттенка палитры в белом: панель перестаёт быть «просто белой»
-       и меняется вместе с выбранным серым тоном. */
-    background-color: color-mix(in oklab, #fff 85%, var(--mock-panel-tint, #fff));
+    background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent);
     border-radius: 1.75rem;
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
   }
 
+  /* Тёмная тема: грань светлее фона, иначе панель растворяется в нём. */
   .dark .glass-panel {
     border-color: rgb(255 255 255 / 0.1);
-    background-color: rgb(255 255 255 / 0.05);
     box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
   }
 
-  /* Тонкая стеклянная строка внутри панели (поле поиска). */
+  /* Тонкая строка внутри панели (поле поиска, пример фразы). */
   .glass-row {
     border: 1px solid color-mix(in oklab, var(--ui-border) 60%, transparent);
-    background-color: color-mix(in oklab, var(--ui-bg) 60%, transparent);
+    background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-row-alpha, 72%), transparent);
     border-radius: 1rem;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -49,7 +51,70 @@
 
   .dark .glass-row {
     border-color: rgb(255 255 255 / 0.1);
-    background-color: rgb(255 255 255 / 0.05);
+  }
+
+  /* ------------------------------------------------------------------
+     Наборы заливки полей. «Стекло» — подложка панели, подкрашенная акцентом,
+     остальные — спокойные тона: пастель для светлой темы, глубокие для тёмной.
+     Наборы не пересекаются (кроме стекла и «как в теме»), поэтому один класс
+     описывает только свою тему.
+     ------------------------------------------------------------------ */
+
+  /* Плотные заливки: цвет непрозрачный, строка внутри панели — заметно легче. */
+  .fill-theme,
+  .fill-mist,
+  .fill-sand,
+  .fill-mint,
+  .fill-lilac,
+  .fill-graphite,
+  .fill-night,
+  .fill-pine,
+  .fill-plum {
+    --mock-fill-alpha: 100%;
+    --mock-row-alpha: 72%;
+  }
+
+  .fill-theme { --mock-fill: var(--ui-bg); }
+  .fill-mist { --mock-fill: var(--color-sky-50); }
+  .fill-sand { --mock-fill: var(--color-stone-100); }
+  .fill-mint { --mock-fill: var(--color-emerald-50); }
+  .fill-lilac { --mock-fill: var(--color-brand-50); }
+  .fill-graphite { --mock-fill: var(--color-zinc-900); }
+  .fill-night { --mock-fill: var(--color-slate-900); }
+  .fill-pine { --mock-fill: var(--color-emerald-950); }
+  .fill-plum { --mock-fill: var(--color-brand-950); }
+
+  /* Стекло: подложка панели — почти белая, с лёгким оттенком акцента.
+     Плотность приходит с ползунка (в светлой теме по умолчанию 55%, в тёмной —
+     18%), поэтому стекло читается стеклом в обеих темах, а не только в тёмной.
+     Оттенка в подложке ровно столько, чтобы он был заметен: полупрозрачная
+     панель на холсте 300-й ступени — это уже приглушённый фон, и лишняя
+     «краска» в ней роняет контраст мелкого текста внутри (axe, 4.5:1). */
+  .fill-glass {
+    --mock-fill: color-mix(in oklab, var(--ui-bg) 94%, var(--ui-primary));
+    --mock-fill-alpha: var(--mock-glass-alpha, 55%);
+    --mock-row-alpha: var(--mock-glass-alpha, 55%);
+  }
+
+  /* Тёмная тема: подложка светлее фона, иначе панель сливается с ним, но не
+     настолько, чтобы текст на панели терял контраст (18% от глубокого тона). */
+  .dark .fill-glass {
+    --mock-fill: color-mix(in oklab, var(--color-zinc-800) 82%, var(--ui-primary));
+  }
+
+  /* Кружок-образец заливки в панели примерки: цвет лежит на шахматке, поэтому
+     видно и оттенок, и плотность (у стекла сквозь него просвечивает клетка). */
+  .fill-swatch {
+    background-image:
+      linear-gradient(
+        color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent),
+        color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent)
+      ),
+      repeating-conic-gradient(
+        color-mix(in oklab, var(--ui-text) 14%, transparent) 0% 25%,
+        transparent 0% 50%
+      );
+    background-size: auto, 8px 8px;
   }
 
   /* ------------------------------------------------------------------
@@ -191,62 +256,98 @@
   }
 
   /* ------------------------------------------------------------------
-     Основной цвет. --wash-comp / --wash-adj — цвета для фоновых разводов:
-     комплементарный (противоположный на круге) и соседний по кругу.
+     Основной цвет. Только сам акцент: цвета разводов теперь выбираются
+     отдельно (набор «Цвет фона»), а не выводятся из акцента.
      ------------------------------------------------------------------ */
-  .accent-indigo {
-    --ui-primary: var(--color-brand-600);
-    --wash-comp: var(--color-amber-400);
-    --wash-adj: var(--color-violet-400);
-  }
+  /* Светлая тема: 600-я ступень на полупрозрачной панели даёт 3.5–3.9:1
+     мелкому тексту с подложкой bg-primary/10 (плашка «сейчас», активный
+     раздел) — ниже AA. Поэтому в примерке светлый индиго на ступень темнее,
+     как и остальные светлые акценты (green-800, brown-700, orange-800). */
+  .accent-indigo { --ui-primary: var(--color-brand-700); }
   .dark .accent-indigo { --ui-primary: var(--color-brand-400); }
 
-  .accent-black {
-    --ui-primary: var(--color-zinc-900);
-    /* У нейтрального акцента «развод» в его же цвет читался как белая подсветка,
-       поэтому у чёрного свои цвета: холодный синий и тёплый песочный. */
-    --wash-self: var(--color-zinc-400);
-    --wash-comp: var(--color-indigo-400);
-    --wash-adj: var(--color-stone-400);
-  }
-  .dark .accent-black {
-    --ui-primary: var(--color-zinc-100);
-    --wash-self: var(--color-zinc-600);
-  }
+  .accent-black { --ui-primary: var(--color-zinc-900); }
+  .dark .accent-black { --ui-primary: var(--color-zinc-100); }
 
-  .accent-green {
-    --ui-primary: var(--color-green-800);
-    --wash-comp: var(--color-rose-400);
-    --wash-adj: var(--color-teal-400);
-  }
+  .accent-green { --ui-primary: var(--color-green-800); }
   .dark .accent-green { --ui-primary: var(--color-green-400); }
 
-  .accent-brown {
-    --ui-primary: var(--color-brown-700);
-    --wash-comp: var(--color-sky-400);
-    --wash-adj: var(--color-amber-400);
-  }
+  .accent-brown { --ui-primary: var(--color-brown-700); }
   .dark .accent-brown { --ui-primary: var(--color-brown-400); }
 
-  .accent-orange {
-    --ui-primary: var(--color-orange-800);
-    --wash-comp: var(--color-cyan-400);
-    --wash-adj: var(--color-rose-400);
-  }
+  .accent-orange { --ui-primary: var(--color-orange-800); }
   .dark .accent-orange { --ui-primary: var(--color-orange-400); }
 
-  /* Схема фона: разводы либо в цвет акцента, либо комплементарным/соседним. */
-  .wash-mono {
-    --wash-a: var(--wash-self, var(--ui-primary));
-    --wash-b: var(--wash-self, var(--ui-primary));
+  /* ------------------------------------------------------------------
+     Цвет фона: пара «основной + второй» для разводов (--wash-a / --wash-b).
+     Пары подобраны по оттенку и насыщенности, а не случайно: пастель для
+     светлой темы, глубокие тона для тёмной. Панель показывает набор
+     текущей темы, выбор хранится для каждой темы отдельно.
+     ------------------------------------------------------------------ */
+  .wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
+  .wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
+  .wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
+  .wash-sky { --wash-a: var(--color-sky-300); --wash-b: var(--color-brand-200); }
+  .wash-graphite { --wash-a: var(--color-slate-300); --wash-b: var(--color-zinc-200); }
+  .dark .wash-graphite { --wash-a: var(--color-slate-700); --wash-b: var(--color-zinc-700); }
+
+  .wash-indigo { --wash-a: var(--color-brand-700); --wash-b: var(--color-violet-700); }
+  .wash-pine { --wash-a: var(--color-emerald-700); --wash-b: var(--color-teal-700); }
+  .wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
+  .wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
+
+  /* Образец пары фоновых цветов в панели примерки. */
+  .wash-swatch {
+    background-image: linear-gradient(135deg, var(--wash-a, var(--ui-primary)), var(--wash-b, var(--ui-primary)));
   }
-  .wash-contrast {
-    --wash-a: var(--wash-comp);
-    --wash-b: var(--wash-self, var(--ui-primary));
+
+  /* Образец цвета узора: узор берёт основную краску выбранной пары. */
+  .pattern-swatch {
+    background-color: var(--wash-a, var(--ui-primary));
   }
-  .wash-adjacent {
-    --wash-a: var(--wash-adj);
-    --wash-b: var(--wash-self, var(--ui-primary));
+
+  /* ------------------------------------------------------------------
+     Узоры фона: только градиенты и маска, без картинок. Цвет приходит
+     переменной, прозрачность — с ползунка. Слой лежит на фоне и не
+     перекрывает контент (pointer-events-none на контейнере в странице).
+     ------------------------------------------------------------------ */
+  .mock-pattern {
+    opacity: var(--mock-pattern-opacity, 0.35);
+  }
+
+  .mock-pattern-dots {
+    background-image: radial-gradient(circle, var(--wash-a, var(--ui-primary)) 1px, transparent 1.5px);
+    background-size: 18px 18px;
+  }
+
+  .mock-pattern-grid {
+    background-image:
+      linear-gradient(to right, var(--wash-a, var(--ui-primary)) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--wash-a, var(--ui-primary)) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .mock-pattern-diagonal {
+    background-image: repeating-linear-gradient(
+      45deg,
+      var(--wash-a, var(--ui-primary)) 0 1px,
+      transparent 1px 12px
+    );
+  }
+
+  .mock-pattern-rings {
+    background-image: repeating-radial-gradient(
+      circle at 30% 30%,
+      var(--wash-a, var(--ui-primary)) 0 1px,
+      transparent 1px 28px
+    );
+  }
+
+  /* Зерно: цветной слой, вырезанный шумом feTurbulence (маска по яркости). */
+  .mock-pattern-grain {
+    background-color: var(--wash-a, var(--ui-primary));
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   /* Шрифты-кандидаты (файлы раздаются с нашего домена через @nuxt/fonts). */
