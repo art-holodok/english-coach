@@ -34,8 +34,11 @@
 - `task-list-converter` — пакетная конвертация готового списка в файлы задач.
 - `task-solver` — разобрать ОДНУ верхнюю задачу из Todo.
 - `task-batch-solver` — пройти всю очередь Todo через субагентов (code-solver → e2e-writer → test-runner/test-fixer → docs-maintainer → git commit).
+- `design-review` — проверка вида UI-правок: быстрый / средний / полный уровень (`DESIGN.md` §6), вердикт по нарушениям.
 
-Сабагенты-исполнители (`.pi/agents/`): `code-solver` (реализация), `e2e-writer` (тесты), `test-runner`/`test-fixer` (прогон/починка), `docs-maintainer` (документация), `browser-checker` (браузер), `html-designer` (вёрстка).
+Сабагенты-исполнители (`.pi/agents/`): `code-solver` (реализация, в том числе UI по `DESIGN.md`), `e2e-writer` (тесты), `test-runner`/`test-fixer` (прогон/починка), `docs-maintainer` (документация), `browser-checker` (браузер: навигация, снимок, `evaluate`).
+
+UI-правки: реализует `code-solver` (только токены и роли; новый элемент — сначала на витрине `/design`), вид проверяет **основной агент** по скиллу `design-review` (после правки — `design:check:quick` без снимков, перед сдачей — полный прогон). Отдельного «дизайнера-сабагента» нет.
 
 ## Режим работы по фазам (2026-11-30)
 
@@ -48,6 +51,6 @@
 ## Ограничения проекта (из корневого `agents.md`)
 
 - **НЕ запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **НЕ запускай e2e** — это делает пользователь. Проверка — только `npm run typecheck` (`tsc` / `vue-tsc`) или сборка.
-- **НЕ вызывай `chrome_devtools_*` напрямую** — браузер через сабагента `browser-checker`.
+- **НЕ вызывай `chrome-devtools_*` напрямую** — браузер через сабагента `browser-checker`.
 - Пиши на русском (формулировки, контекст, отчёты, описания в `done/`).
 - Соблюдай архитектуру из `agents.md` (Nuxt 4 SSR + Nuxt UI v4, history-роутинг, прокси `/api` через `server/routes`, TypeORM, SQLite; правила UI — `DESIGN.md`).

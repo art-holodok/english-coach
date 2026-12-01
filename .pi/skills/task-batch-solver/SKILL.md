@@ -185,6 +185,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 
 ## Ограничения (из `agents.md`)
 - **Ты (оркестратор) не пишешь код и не запускаешь dev-серверы/e2e/браузер.** Весь код — через `code-solver`/`e2e-writer`/`test-fixer`; прогоны — через `test-runner`; доки — через `docs-maintainer`; браузер — через `browser-checker` (если понадобится).
+- **UI-задача:** если правка затронула `app/pages`, `app/layouts`, `app/components`, `main.css` или `app.config.ts` — после `code-solver` и перед коммитом прогони `design:check:quick` (без снимков), при сдаче — полный `design:check:local`. Порядок и критерии — скилл `design-review`. Без этого UI-задачу не коммить.
 - Один коммит на задачу (код + e2e + docs); оформление задачи можно влить через `--amend`.
 - **`browser-checker` — только в фоне** (`async: true`): в foreground-детях MCP-тулы (`chrome-devtools_*`) не подгружаются. В slim-наборе три инструмента — `navigate`/`screenshot`/`evaluate`; клики, формы, DOM и сеть — через `evaluate`.
 - Пиши на русском.
@@ -193,6 +194,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 ## Чек-лист цикла (на каждую задачу)
 - [ ] Взял верхний пункт `## Todo`, прочитал файл.
 - [ ] `code-solver` → SUCCESS / NEEDINFO / FAILED.
+- [ ] Если задача UI — `design:check:quick` до коммита (см. `design-review`).
 - [ ] (SUCCESS) `e2e-writer` → SUCCESS / NOT_APPLICABLE / FAILED.
 - [ ] (SUCCESS) `test-runner` → зелёно / красно → `test-fixer` → зелёно / ERROR.
 - [ ] `docs-maintainer` обновил доки.

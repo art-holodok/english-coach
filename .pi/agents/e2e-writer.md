@@ -4,7 +4,7 @@ description: Пишет e2e-тесты (Playwright, e2e/tests/) под одну 
 systemPromptMode: replace
 inheritProjectContext: true
 inheritSkills: false
-disallowed_tools: [subagent, chrome_devtools_navigate_page, chrome_devtools_take_screenshot, chrome_devtools_take_snapshot, chrome_devtools_click, chrome_devtools_fill, chrome_devtools_fill_form, chrome_devtools_hover, chrome_devtools_press_key, chrome_devtools_evaluate_script, chrome_devtools_drag, chrome_devtools_upload_file, chrome_devtools_handle_dialog, chrome_devtools_wait_for, chrome_devtools_get_console_message, chrome_devtools_list_console_messages, chrome_devtools_get_network_request, chrome_devtools_list_network_requests, chrome_devtools_list_pages, chrome_devtools_select_page, chrome_devtools_new_page, chrome_devtools_close_page, chrome_devtools_resize_page, chrome_devtools_type_text, chrome_devtools_emulate, chrome_devtools_lighthouse_audit, chrome_devtools_performance_start_trace, chrome_devtools_performance_stop_trace, chrome_devtools_performance_analyze_insight, chrome_devtools_take_memory_snapshot]
+disallowed_tools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
 defaultContext: fresh
 ---
 
@@ -107,7 +107,7 @@ test('пример API-теста', async () => {
 ## Жёсткие ограничения
 
 - **НЕ запускай сами тесты** (`npm run test:e2e`, `playwright test ... --reporter`). Только `--list` (парсинг). Прогон — задача `test-runner`.
-- **НЕ открывай браузер** / `chrome_devtools_*` (заблокировано).
+- **НЕ открывай браузер** / `chrome-devtools_*` (заблокировано).
 - **НЕ запускай dev-серверы** и **НЕ запускай субагентов** (заблокировано).
 - Не ломай существующие тесты и фикстуры.
 - Пиши на русском (в комментариях/сообщениях тестов можно английский, как в соседних спеках).

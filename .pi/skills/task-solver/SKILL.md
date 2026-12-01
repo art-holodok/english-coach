@@ -113,8 +113,9 @@ description: Решает задачи из очереди tasks/ (tasks/index.m
 ## Ограничения проекта (из корневого `agents.md`)
 
 - **Не запускай dev-серверы** (`dev:backend:log`, `dev:frontend:log`) и **не запускай e2e** сам — это делает пользователь. Для проверки используй `tsc --noEmit` / `vue-tsc --noEmit` / сборку. Читать логи (`logs/backend.log` и т.д.) можно.
-- **Не вызывай `chrome_devtools_*` напрямую.** Весь браузерный труд — через сабагента `browser-checker` (subagent).
+- **Не вызывай `chrome-devtools_*` напрямую.** Весь браузерный труд — через сабагента `browser-checker` (subagent).
 - После изменений в коде — поддерживай `docs/` через `docs-maintainer`.
+- **UI-правка** — после неё проверь вид по скиллу `design-review`: `design:check:quick` без снимков, перед сдачей — полный прогон.
 - Пиши на русском (включая описания в `tasks/done/` и отчёт пользователю).
 - Соблюдай архитектуру из корневого `agents.md` (API prefix `/api`, TypeORM entities, Nuxt 4 + Nuxt UI v4, history-роутинг, конвенции `tasks/`; правила UI — `DESIGN.md`).
 
@@ -123,5 +124,5 @@ description: Решает задачи из очереди tasks/ (tasks/index.m
 - [ ] Прочитал `tasks/index.md` + `tasks/agents.md`, определил первую задачу Todo.
 - [ ] Прочитал файл задачи, провёл анализ кода.
 - [ ] Выбрал ветку: SOLVE или NEEDINFO.
-- [ ] SOLVE: реализовал → проверил типами/сборкой → `git mv` в `done/` → дописал «## Реализация» → обновил index (Todo→Done) → (опц.) docs-maintainer → отчёт.
+- [ ] SOLVE: реализовал → проверил типами/сборкой → (UI) `design:check:quick` → `git mv` в `done/` → дописал «## Реализация» → обновил index (Todo→Done) → (опц.) docs-maintainer → отчёт.
 - [ ] NEEDINFO: дописал «## Вопросы» в файл → обновил index (Todo→NeedInfo) → краткий отчёт с вопросами.

@@ -109,7 +109,8 @@ DESIGN.md              правила интерфейса
 1. **UI.** Только компоненты Nuxt UI и токены: никаких hex-цветов и произвольных
    отступов в `.vue`. Новый элемент сначала на витрине `/design`.
    После правки — `npm run design:check:quick` (без снимков), перед сдачей —
-   `npm run design:check:local` (полный, 0 ошибок консоли, 0 critical a11y). Уровни — `DESIGN.md` §6.
+   `npm run design:check:local` (полный, 0 ошибок консоли, 0 critical a11y). Уровни — `DESIGN.md` §6,
+   порядок проверки — скилл `design-review`.
    Грабли (тёмная тема, контраст, иконки, hydration) — в `DESIGN.md`.
 2. **Данные.** Состояние экрана вычисляется из `useAsyncData` (`data`/`status`),
    не дублируется в `ref` + `watch`. Даты — через `app/utils/datetime.ts`
