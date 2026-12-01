@@ -95,7 +95,7 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 ```bash
 npm run ui:check:local      # / и /login: консоль, упавшие запросы, HTTP >= 400, скриншоты
 npm run ui:check:prod       # то же на проде
-npm run design:check:local  # ПОЛНЫЙ: 3 страницы × 390/768/1440 × light/dark + axe-core (WCAG A/AA), со снимками
+npm run design:check:local  # ПОЛНЫЙ: 3 страницы × 390/768/1440 × light/dark + axe-core (WCAG A/AA) + замер раскладки, со снимками
 npm run design:check:quick  # БЫСТРЫЙ: 1440 + светлая, без снимков (после каждой правки вида)
 npm run design:check:prod
 node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --strict
@@ -103,7 +103,13 @@ node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --
 
 Скриншоты — в `screenshots/` (не в git). Уровни проверки (быстрый / средний / полный) —
 `DESIGN.md` §6. Перед сдачей UI-правок: `design:check:local` — 0 ошибок
-консоли, 0 critical/serious у axe; см. скилл `.pi/skills/design-review/SKILL.md`.
+консоли, 0 critical/serious у axe, 0 проблем раскладки (горизонтальный скролл, элементы
+за границей окна, клики < 36×36 на ширине ≤ 768); см. скилл `.pi/skills/design-review/SKILL.md`.
+
+В очереди задач вид проверяет и доводит субагент `design-guard`: сначала числа
+(axe / консоль / раскладка), снимки читает только по триггеру (0 — обычная правка,
+2 — сдача, потолок 4). Полный прогон при этом остаётся 18 конфигураций: ослаблена
+не проверка, а количество картинок в контексте модели — `DESIGN.md` §6.1.
 
 ## Интерактивная проверка в браузере
 

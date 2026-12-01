@@ -13,6 +13,7 @@ description: "Решает ВСЕ задачи из tasks/index.md (раздел
 |------|-----|----------|------------|
 | Оркестр | **основной агент (ты)** | эта сессия | цикл по задачам, координация, git, `tasks/index.md` |
 | Код | `code-solver` | fresh | реализует задачу + проверяет `tsc`/`vue-tsc`/build |
+| Вид | `design-guard` | fresh | доводит UI до `DESIGN.md`: сначала числа, снимки — по бюджету |
 | E2E-тесты | `e2e-writer` | fresh | пишет Playwright-спеку под решённую задачу (браузерно-CDP или API-стиль) |
 | E2E-прогон | `test-runner` | fresh | гоняет спеку, отчёт |
 | E2E-починка | `test-fixer` | fresh | чинит, если красно |
@@ -41,6 +42,25 @@ subagent({
 - **SUCCESS** → запомни сводку (файлы, как проверено) → Шаг 3.
 - **NEEDINFO** → ветка **NEEDINFO** (ниже) → к Шагу 1 (следующая задача).
 - **FAILED** → ветка **ERROR** (ниже) → к Шагу 1.
+
+### Шаг 2а. Проверка вида → субагент `design-guard` (только если задача UI)
+
+Признак UI-задачи: изменены файлы в `app/pages`, `app/layouts`, `app/components`,
+`app/assets/css/main.css`, `app/app.config.ts`. Если таких нет — **пропусти шаг** → Шаг 3.
+```text
+subagent({
+  agent: "design-guard",
+  task: "Проверь вид после реализации задачи tasks/todo/<name>. Сводка code-solver: <файлы + что сделано>. Затронутые страницы: <url-пути>. Соблюдай свой бюджет снимков: сначала design:check --quick, снимки читай только по триггеру."
+})
+```
+Разбор `## Результат:`:
+- **SUCCESS** → запиши в сводку задачи «проверено: <строки отчёта>, снимков прочитано: N» → Шаг 3.
+- **NEEDINFO** (правка требует структурных изменений или сервер не поднят) → верни задачу
+  в `code-solver` с текстом вопроса; второй заход — один, потом ветка **ERROR**.
+- **FAILED** → ветка **ERROR** → к Шагу 1.
+
+> Оркестратор **не читает снимки сам**: отчёт `design-guard` — текст плюс пути к файлам.
+> Показывать картинки владельцу — его право, открыть `screenshots/design/`.
 
 ### Шаг 3. E2E-тесты → субагент `e2e-writer`
 ```text
@@ -185,7 +205,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 
 ## Ограничения (из `agents.md`)
 - **Ты (оркестратор) не пишешь код и не запускаешь dev-серверы/e2e/браузер.** Весь код — через `code-solver`/`e2e-writer`/`test-fixer`; прогоны — через `test-runner`; доки — через `docs-maintainer`; браузер — через `browser-checker` (если понадобится).
-- **UI-задача:** если правка затронула `app/pages`, `app/layouts`, `app/components`, `main.css` или `app.config.ts` — после `code-solver` и перед коммитом прогони `design:check:quick` (без снимков), при сдаче — полный `design:check:local`. Порядок и критерии — скилл `design-review`. Без этого UI-задачу не коммить.
+- **UI-задача:** если правка затронула `app/pages`, `app/layouts`, `app/components`, `main.css` или `app.config.ts` — после `code-solver` запусти `design-guard` (Шаг 2а). Он гоняет числа (`--quick`, затем полный на сдачу) и сам решает, нужен ли снимок. Без его SUCCESS UI-задачу не коммить; снимки сам не читай.
 - Один коммит на задачу (код + e2e + docs); оформление задачи можно влить через `--amend`.
 - **`browser-checker` — только в фоне** (`async: true`): в foreground-детях MCP-тулы (`chrome-devtools_*`) не подгружаются. В slim-наборе три инструмента — `navigate`/`screenshot`/`evaluate`; клики, формы, DOM и сеть — через `evaluate`.
 - Пиши на русском.
@@ -194,7 +214,7 @@ git commit -m "<type>(<scope>): <краткое описание задачи>
 ## Чек-лист цикла (на каждую задачу)
 - [ ] Взял верхний пункт `## Todo`, прочитал файл.
 - [ ] `code-solver` → SUCCESS / NEEDINFO / FAILED.
-- [ ] Если задача UI — `design:check:quick` до коммита (см. `design-review`).
+- [ ] Если задача UI — `design-guard` (числа сначала, снимки по бюджету); без его SUCCESS не коммитить.
 - [ ] (SUCCESS) `e2e-writer` → SUCCESS / NOT_APPLICABLE / FAILED.
 - [ ] (SUCCESS) `test-runner` → зелёно / красно → `test-fixer` → зелёно / ERROR.
 - [ ] `docs-maintainer` обновил доки.
