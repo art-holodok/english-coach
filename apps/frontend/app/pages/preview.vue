@@ -10,10 +10,11 @@
  * с панелями браузера), прокручивается только содержимое. Блоков мало и они
  * крупные: шапка, приветствие, показатели, одна общая панель с разделами.
  *
- * Вид: минимализм, спокойные цвета, полупрозрачные поверхности с размытием.
- * Переключатели в шапке (только на большом экране) меняют акцент, нейтральный
- * тон, заливку полей и её плотность, цвет фона и узор, шрифт — это примерка,
- * а не функция приложения. Заливка, фон и узор у светлой и тёмной темы свои.
+ * Вид: минимализм, яркие акценты, полупрозрачные поверхности с размытием.
+ * Переключатели в шапке (только на большом экране) меняют акцент, заливку
+ * полей и её плотность, цвет фона и узор, шрифт — это примерка, а не функция
+ * приложения. Заливка, фон и узор у светлой и тёмной темы свои.
+ * Нейтральный тон не настраивается: нейтраль берётся из темы без тонирования.
  *
  * Отдельного варианта заливки «Стекло» нет: плотность — общий ползунок для
  * всех цветов (100% — чистый цвет, ниже — стекло).
@@ -42,21 +43,15 @@ const menuOpen = ref(false);
 /* --- примерка вида: акцент, нейтральный тон, заливка, фон, узор, шрифт --- */
 type Option = { id: string; label: string };
 
-/* Кружок показывает не «задуманный» цвет, а тот, который реально применится
-   в текущей теме: у чёрного в тёмной теме это светлый — так и видно. */
+/* Акценты одинаковы в обеих темах по насыщенности: в светлой берутся яркие
+   ступени (500), в тёмной — их же светлые варианты (400). Бирюзовый заменил
+   пару «чёрный / белый»: это цвет в обеих темах, а не инверсия нейтрали. */
 const accents: Option[] = [
   { id: 'indigo', label: 'Индиго' },
-  { id: 'black', label: 'Чёрный / белый' },
+  { id: 'teal', label: 'Бирюзовый' },
   { id: 'green', label: 'Зелёный' },
   { id: 'brown', label: 'Коричневый' },
   { id: 'orange', label: 'Оранжевый' },
-];
-
-const neutrals: Option[] = [
-  { id: 'slate', label: 'Slate' },
-  { id: 'zinc', label: 'Zinc' },
-  { id: 'gray', label: 'Gray' },
-  { id: 'stone', label: 'Stone' },
 ];
 
 /* Заливка полей: у каждой темы свой набор — пастель для светлой, глубокие тона
@@ -130,7 +125,6 @@ const fonts: Option[] = [
  */
 interface Tune {
   accent: string;
-  neutral: string;
   fill: { light: string; dark: string };
   /** Плотность заливки: 100% — чистый цвет, ниже — стекло. */
   fillDensity: { light: number; dark: number };
@@ -145,7 +139,6 @@ interface Tune {
 /** Дефолты примерки. Светлая тема плотнее, тёмная — прозрачнее (стекло). */
 const DEFAULT_TUNE: Tune = {
   accent: 'indigo',
-  neutral: 'zinc',
   fill: { light: 'theme', dark: 'graphite' },
   fillDensity: { light: 55, dark: 18 },
   bg: 'pattern',
@@ -170,6 +163,9 @@ function pickPercent(value: unknown, fallback: number): number {
 /* Первая итерация хранила отдельный пресет «Стекло» и режим «Разводы». Значения
    из старого cookie переводим в новую модель, иначе выбор молча сбросится. */
 const LEGACY_FILLS: Record<string, string> = { glass: 'theme' };
+
+/* Прежний акцент «чёрный / белый» стал бирюзовым. */
+const LEGACY_ACCENTS: Record<string, string> = { black: 'teal' };
 
 /** Режим фона: всё, что не «изображение» (включая старые «разводы»), — узор. */
 function pickBgMode(value: unknown): string {
@@ -201,9 +197,13 @@ function normalizeTune(raw: unknown): Tune {
   const pickFill = (value: unknown, options: Option[], fallback: string) =>
     typeof value === 'string' && LEGACY_FILLS[value] ? LEGACY_FILLS[value] : pickId(value, options, fallback);
 
+  const pickAccent = (value: unknown, fallback: string) => {
+    if (typeof value === 'string' && LEGACY_ACCENTS[value]) return LEGACY_ACCENTS[value];
+    return pickId(value, accents, fallback);
+  };
+
   return {
-    accent: pickId(source.accent, accents, DEFAULT_TUNE.accent),
-    neutral: pickId(source.neutral, neutrals, DEFAULT_TUNE.neutral),
+    accent: pickAccent(source.accent, DEFAULT_TUNE.accent),
     fill: {
       light: pickFill(fill.light, fillsLight, DEFAULT_TUNE.fill.light),
       dark: pickFill(fill.dark, fillsDark, DEFAULT_TUNE.fill.dark),
@@ -239,7 +239,6 @@ const model = reactive<Tune>(normalizeTune(tuneCookie.value));
 watch(model, () => {
   tuneCookie.value = {
     accent: model.accent,
-    neutral: model.neutral,
     fill: { light: model.fill.light, dark: model.fill.dark },
     fillDensity: { light: model.fillDensity.light, dark: model.fillDensity.dark },
     bg: model.bg,
@@ -313,7 +312,6 @@ function selectPatternColor(id: string) {
 
 const tuningClass = computed(() => [
   `accent-${model.accent}`,
-  `neutral-${model.neutral}`,
   `fill-${fillId.value}`,
   `font-${model.font}`,
 ]);
@@ -333,7 +331,7 @@ const patternClass = computed(() => `mock-pattern-${model.pattern}`);
 /** Одинаковый вид «кнопки-переключателя» в панели примерки. */
 const chipClass = (isActive: boolean) =>
   isActive
-    ? 'rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+    ? 'accent-ink rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
     : 'rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
 const stats = [
@@ -448,7 +446,7 @@ const sessions = [
             :aria-current="section.label === activeSection ? 'page' : undefined"
             :class="
               section.label === activeSection
-                ? 'bg-primary/10 font-medium text-primary'
+                ? 'accent-ink bg-primary/10 font-medium'
                 : 'text-muted hover:bg-elevated/60 hover:text-highlighted dark:hover:bg-white/5'
             "
             @click="activeSection = section.label; menuOpen = false"
@@ -533,22 +531,6 @@ const sessions = [
                         :title="a.label"
                         @click="model.accent = a.id"
                       />
-                    </div>
-                  </div>
-
-                  <div>
-                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Серый тон</p>
-                    <div class="mt-2 flex flex-wrap gap-1">
-                      <button
-                        v-for="n in neutrals"
-                        :key="n.id"
-                        type="button"
-                        :class="chipClass(model.neutral === n.id)"
-                        :aria-pressed="model.neutral === n.id"
-                        @click="model.neutral = n.id"
-                      >
-                        {{ n.label }}
-                      </button>
                     </div>
                   </div>
 
@@ -646,7 +628,9 @@ const sessions = [
                     </div>
                   </div>
 
-                  <!-- Узор: только в режиме «Узор» — тип, цвет и прозрачность. -->
+                  <!-- Узор: тип выбирается в режиме «Узор», а цвет и прозрачность
+                       показываются только когда узор реально выбран (не «Нет»):
+                       иначе панель забита настройками, которые ни на что не влияют. -->
                   <div v-if="model.bg === 'pattern'" class="space-y-3 border-t border-default pt-3">
                     <div>
                       <p class="text-xs font-medium uppercase tracking-wider text-muted">Узор</p>
@@ -664,7 +648,7 @@ const sessions = [
                       </div>
                     </div>
 
-                    <div>
+                    <div v-if="model.pattern !== 'none'">
                       <p class="text-xs font-medium uppercase tracking-wider text-muted">Цвет узора</p>
                       <div class="mt-2 flex items-center gap-1">
                         <button
@@ -686,7 +670,7 @@ const sessions = [
                       </div>
                     </div>
 
-                    <div>
+                    <div v-if="model.pattern !== 'none'">
                       <div class="flex items-baseline justify-between gap-2">
                         <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
                         <span class="text-xs tabular-nums text-muted">{{ patternAlpha }}%</span>
@@ -779,7 +763,7 @@ const sessions = [
               </div>
 
               <div class="flex items-center gap-2">
-                <UButton icon="i-lucide-play">Продолжить</UButton>
+                <UButton icon="i-lucide-play" class="accent-solid">Продолжить</UButton>
                 <UButton icon="i-lucide-layers" color="neutral" variant="outline" class="max-sm:hidden">
                   Карточки
                 </UButton>
@@ -854,7 +838,7 @@ const sessions = [
                       color="primary"
                       variant="subtle"
                       size="sm"
-                      class="bg-default/85"
+                      class="accent-ink bg-default/85"
                     >
                       сейчас
                     </UBadge>

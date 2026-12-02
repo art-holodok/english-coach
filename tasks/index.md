@@ -17,6 +17,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [preview_tune_cleanup.md](done/preview_tune_cleanup.md) — макет `/preview`: яркие акценты в светлой теме, бирюзовый вместо «чёрный/белый», без «Серого тона», ровный фон без разводов, настройки узора только при выбранном узоре (`preview.vue`, `mock.css`) (2026-12-02)
 - [app_opens_counter.md](done/app_opens_counter.md) — счётчик открытий `app_opens`: таблица + миграция, публичные `POST /api/app-opens` и `GET /api/app-opens/stats` (7 дней в SQL), плагин записи раз в сессию, API-спека (2026-12-02)
 
 - [preview_fill_and_patterns_refine.md](done/preview_fill_and_patterns_refine.md) — макет `/preview`: плотность заливки вместо «стекла», только узоры, рабочий цвет фона, файл идей `docs/design-ideas.md` (`preview.vue`, `mock.css`) (2026-12-01)

@@ -2,12 +2,12 @@
  * mock.css — оформление ТОЛЬКО для страницы примерки /preview.
  *
  * Здесь живёт всё «макетное»: заливка поверхностей (цвет + общая плотность),
- * варианты нейтрального цвета и акцента, цвет фона, узоры фона и шрифт.
+ * акценты, цвет фона, узоры фона и шрифт.
  * Продуктовые страницы этот файл не используют; когда вид утвердим — в main.css
  * и app.config.ts переедет только выбранный вариант.
  *
  * Правило: цвета живут здесь, страница только выбирает вариант классом
- * (`fill-*`, `wash-*`, `accent-*`, `neutral-*`, `font-*`) и передаёт числа
+ * (`fill-*`, `wash-*`, `accent-*`, `font-*`) и передаёт числа
  * (плотность заливки, прозрачность узора) значениями CSS-переменных.
  *
  * «Стекло» не отдельный вариант заливки: плотность задаётся одним ползунком
@@ -17,7 +17,9 @@
 
 @theme {
   /* Коричневый акцент: в стандартной палитре Tailwind его нет. */
+  --color-brown-300: #d9b193;
   --color-brown-400: #c08a5c;
+  --color-brown-500: #a86c3c;
   --color-brown-600: #8a5530;
   --color-brown-700: #6f4222;
 }
@@ -94,165 +96,95 @@
   }
 
   /* ------------------------------------------------------------------
-     Нейтральная палитра. Nuxt UI считает смысловые переменные (фон, текст,
-     границы) из базовых оттенков один раз, на корне страницы, поэтому
-     здесь переопределяем уже производные значения — тогда переключение
-     работает на любом участке страницы.
-
-     Варианты: slate (был — с синевой), zinc (почти без оттенка), gray (холодный),
-     stone (тёплый, бежевый). Имя «neutral» в Nuxt UI занято ролью и указывает
-     на slate, поэтому чистый серый берём из палитры gray.
+     Холст страницы. Раньше цвет приходил из набора «Серый тон» (slate/zinc/
+     gray/stone) — теперь тонирования нет: одна нейтраль на тему, та же
+     ступень, что была дефолтом (slate-300 / slate-950).
      ------------------------------------------------------------------ */
-  .neutral-slate {
-    /* Холст — 200-я ступень: у 50–100-х оттенков разница между палитрами
-       почти незаметна, и переключение выглядело как «ничего не меняется». */
+  :root {
     --mock-page-bg: var(--color-slate-300);
-    --mock-panel-tint: var(--color-slate-200);
-    --ui-bg-muted: var(--color-slate-50);
-    --ui-bg-elevated: var(--color-slate-100);
-    --ui-bg-accented: var(--color-slate-200);
-    --ui-text-dimmed: var(--color-slate-400);
-    --ui-text-muted: var(--color-slate-600);
-    --ui-text-toned: var(--color-slate-600);
-    --ui-text: var(--color-slate-700);
-    --ui-text-highlighted: var(--color-slate-900);
-    --ui-border: var(--color-slate-200);
-    --ui-border-muted: var(--color-slate-200);
-    --ui-border-accented: var(--color-slate-300);
   }
-  .dark .neutral-slate {
+  .dark {
     --mock-page-bg: var(--color-slate-950);
-    --ui-bg-muted: var(--color-slate-800);
-    --ui-bg-elevated: var(--color-slate-800);
-    --ui-bg-accented: var(--color-slate-700);
-    --ui-text-dimmed: var(--color-slate-500);
-    --ui-text-muted: var(--color-slate-400);
-    --ui-text-toned: var(--color-slate-300);
-    --ui-text: var(--color-slate-200);
-    --ui-text-highlighted: #fff;
-    --ui-border: var(--color-slate-800);
-    --ui-border-muted: var(--color-slate-700);
-    --ui-border-accented: var(--color-slate-700);
-  }
-
-  .neutral-zinc {
-    /* Холст — 200-я ступень: у 50–100-х оттенков разница между палитрами
-       почти незаметна, и переключение выглядело как «ничего не меняется». */
-    --mock-page-bg: var(--color-zinc-300);
-    --mock-panel-tint: var(--color-zinc-200);
-    --ui-bg-muted: var(--color-zinc-50);
-    --ui-bg-elevated: var(--color-zinc-100);
-    --ui-bg-accented: var(--color-zinc-200);
-    --ui-text-dimmed: var(--color-zinc-400);
-    --ui-text-muted: var(--color-zinc-600);
-    --ui-text-toned: var(--color-zinc-600);
-    --ui-text: var(--color-zinc-700);
-    --ui-text-highlighted: var(--color-zinc-900);
-    --ui-border: var(--color-zinc-200);
-    --ui-border-muted: var(--color-zinc-200);
-    --ui-border-accented: var(--color-zinc-300);
-  }
-  .dark .neutral-zinc {
-    --mock-page-bg: var(--color-zinc-950);
-    --ui-bg-muted: var(--color-zinc-800);
-    --ui-bg-elevated: var(--color-zinc-800);
-    --ui-bg-accented: var(--color-zinc-700);
-    --ui-text-dimmed: var(--color-zinc-500);
-    --ui-text-muted: var(--color-zinc-400);
-    --ui-text-toned: var(--color-zinc-300);
-    --ui-text: var(--color-zinc-200);
-    --ui-text-highlighted: #fff;
-    --ui-border: var(--color-zinc-800);
-    --ui-border-muted: var(--color-zinc-700);
-    --ui-border-accented: var(--color-zinc-700);
-  }
-
-  .neutral-gray {
-    /* Холст — 200-я ступень: у 50–100-х оттенков разница между палитрами
-       почти незаметна, и переключение выглядело как «ничего не меняется». */
-    --mock-page-bg: var(--color-gray-300);
-    --mock-panel-tint: var(--color-gray-200);
-    --ui-bg-muted: var(--color-gray-50);
-    --ui-bg-elevated: var(--color-gray-100);
-    --ui-bg-accented: var(--color-gray-200);
-    --ui-text-dimmed: var(--color-gray-400);
-    --ui-text-muted: var(--color-gray-600);
-    --ui-text-toned: var(--color-gray-600);
-    --ui-text: var(--color-gray-700);
-    --ui-text-highlighted: var(--color-gray-900);
-    --ui-border: var(--color-gray-200);
-    --ui-border-muted: var(--color-gray-200);
-    --ui-border-accented: var(--color-gray-300);
-  }
-  .dark .neutral-gray {
-    --mock-page-bg: var(--color-gray-950);
-    --ui-bg-muted: var(--color-gray-800);
-    --ui-bg-elevated: var(--color-gray-800);
-    --ui-bg-accented: var(--color-gray-700);
-    --ui-text-dimmed: var(--color-gray-500);
-    --ui-text-muted: var(--color-gray-400);
-    --ui-text-toned: var(--color-gray-300);
-    --ui-text: var(--color-gray-200);
-    --ui-text-highlighted: #fff;
-    --ui-border: var(--color-gray-800);
-    --ui-border-muted: var(--color-gray-700);
-    --ui-border-accented: var(--color-gray-700);
-  }
-
-  .neutral-stone {
-    /* Холст — 200-я ступень: у 50–100-х оттенков разница между палитрами
-       почти незаметна, и переключение выглядело как «ничего не меняется». */
-    --mock-page-bg: var(--color-stone-300);
-    --mock-panel-tint: var(--color-stone-200);
-    --ui-bg-muted: var(--color-stone-50);
-    --ui-bg-elevated: var(--color-stone-100);
-    --ui-bg-accented: var(--color-stone-200);
-    --ui-text-dimmed: var(--color-stone-400);
-    --ui-text-muted: var(--color-stone-600);
-    --ui-text-toned: var(--color-stone-600);
-    --ui-text: var(--color-stone-700);
-    --ui-text-highlighted: var(--color-stone-900);
-    --ui-border: var(--color-stone-200);
-    --ui-border-muted: var(--color-stone-200);
-    --ui-border-accented: var(--color-stone-300);
-  }
-  .dark .neutral-stone {
-    --mock-page-bg: var(--color-stone-950);
-    --ui-bg-muted: var(--color-stone-800);
-    --ui-bg-elevated: var(--color-stone-800);
-    --ui-bg-accented: var(--color-stone-700);
-    --ui-text-dimmed: var(--color-stone-500);
-    --ui-text-muted: var(--color-stone-400);
-    --ui-text-toned: var(--color-stone-300);
-    --ui-text: var(--color-stone-200);
-    --ui-text-highlighted: #fff;
-    --ui-border: var(--color-stone-800);
-    --ui-border-muted: var(--color-stone-700);
-    --ui-border-accented: var(--color-stone-700);
   }
 
   /* ------------------------------------------------------------------
-     Основной цвет. Только сам акцент: цвета разводов теперь выбираются
-     отдельно (набор «Цвет фона»), а не выводятся из акцента.
+     Основной цвет. Только сам акцент: бледных тонов нет — в светлой теме
+     ступени те же по насыщенности, что в тёмной, иначе цвет «сереет» и
+     выглядит грязным. Две переменные на акцент:
+
+     --ui-primary        — сам цвет (кружки-образцы, иконки, заливки, полосы);
+     --mock-accent-ink   — тот же оттенок, но достаточно тёмный/светлый для
+                           мелкого текста на подложке bg-primary/10 (активный
+                           раздел, выбранный вариант в панели);
+     --mock-accent-solid — заливка кнопок с белым текстом: у бирюзового,
+                           зелёного и оранжевого яркая ступень светлая, белый
+                           текст на ней не проходит AA, поэтому кнопка берёт
+                           на ступень-две глубже, а не весь акцент.
+
+     Кнопка получает заливку через класс accent-solid на себе: он локально
+     переопределяет --ui-primary, поэтому кружки в панели остаются яркими.
+
+     Бирюзовый заменил пару «чёрный/белый»: в обеих темах это цвет, а не
+     инверсия нейтрали, поэтому набор одинаков в светлой и тёмной.
      ------------------------------------------------------------------ */
-  /* Светлая тема: 600-я ступень на полупрозрачной панели даёт 3.5–3.9:1
-     мелкому тексту с подложкой bg-primary/10 (плашка «сейчас», активный
-     раздел) — ниже AA. Поэтому в примерке светлый индиго на ступень темнее,
-     как и остальные светлые акценты (green-800, brown-700, orange-800). */
-  .accent-indigo { --ui-primary: var(--color-brand-700); }
-  .dark .accent-indigo { --ui-primary: var(--color-brand-400); }
+  .accent-indigo {
+    --ui-primary: var(--color-brand-500);
+    --mock-accent-ink: var(--color-brand-700);
+    --mock-accent-solid: var(--color-brand-600);
+  }
+  .dark .accent-indigo {
+    --ui-primary: var(--color-brand-400);
+    --mock-accent-ink: var(--color-brand-200);
+    --mock-accent-solid: var(--color-brand-400);
+  }
 
-  .accent-black { --ui-primary: var(--color-zinc-900); }
-  .dark .accent-black { --ui-primary: var(--color-zinc-100); }
+  .accent-teal {
+    --ui-primary: var(--color-teal-500);
+    --mock-accent-ink: var(--color-teal-700);
+    --mock-accent-solid: var(--color-teal-700);
+  }
+  .dark .accent-teal {
+    --ui-primary: var(--color-teal-400);
+    --mock-accent-ink: var(--color-teal-200);
+    --mock-accent-solid: var(--color-teal-400);
+  }
 
-  .accent-green { --ui-primary: var(--color-green-800); }
-  .dark .accent-green { --ui-primary: var(--color-green-400); }
+  .accent-green {
+    --ui-primary: var(--color-emerald-500);
+    --mock-accent-ink: var(--color-emerald-700);
+    --mock-accent-solid: var(--color-emerald-700);
+  }
+  .dark .accent-green {
+    --ui-primary: var(--color-emerald-400);
+    --mock-accent-ink: var(--color-emerald-200);
+    --mock-accent-solid: var(--color-emerald-400);
+  }
 
-  .accent-brown { --ui-primary: var(--color-brown-700); }
-  .dark .accent-brown { --ui-primary: var(--color-brown-400); }
+  .accent-brown {
+    --ui-primary: var(--color-brown-500);
+    --mock-accent-ink: var(--color-brown-700);
+    --mock-accent-solid: var(--color-brown-700);
+  }
+  .dark .accent-brown {
+    --ui-primary: var(--color-brown-400);
+    --mock-accent-ink: var(--color-brown-300);
+    --mock-accent-solid: var(--color-brown-400);
+  }
 
-  .accent-orange { --ui-primary: var(--color-orange-800); }
-  .dark .accent-orange { --ui-primary: var(--color-orange-400); }
+  .accent-orange {
+    --ui-primary: var(--color-orange-500);
+    --mock-accent-ink: var(--color-orange-700);
+    --mock-accent-solid: var(--color-orange-800);
+  }
+  .dark .accent-orange {
+    --ui-primary: var(--color-orange-400);
+    --mock-accent-ink: var(--color-orange-300);
+    --mock-accent-solid: var(--color-orange-400);
+  }
+
+  /* Залитая кнопка: локально подменяет акцент на «твёрдую» ступень, поэтому
+     белый текст проходит AA, а кружки-образцы в панели остаются яркими. */
+  .accent-solid { --ui-primary: var(--mock-accent-solid, var(--ui-primary)); }
 
   /* ------------------------------------------------------------------
      Цвет фона: пара «основной + второй» (--wash-a / --wash-b). Ею красится
@@ -273,20 +205,17 @@
   .wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
   .wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
 
-  /* Базовый холст: один плавный градиент из пары a/b, подмешанной в цвет
-     холста темы (--mock-page-bg). Никаких пятен: цвет меняется мягко по всей
-     площади. Слой лежит первым, поверх него — узор или фотография, поэтому
-     «Цвет фона» виден и в режиме узора. Доля цвета небольшая: холст задаёт
-     подложку, а не спорит с ней. Заодно это страховка контраста: при
-     плотности заливки 0% панели прозрачны и текст лежит прямо на холсте
-     (для пастельного brand-300 в zinc-теме запас до AA остаётся). */
+  /* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх
+     цвета холста темы (--mock-page-bg). Никакого градиента и пятен: владелец
+     сказал, что «разводы» на фоне читаются как дефект отрисовки. Слой лежит
+     первым, поверх него — узор или фотография, поэтому «Цвет фона» виден и в
+     режиме узора. Доля цвета умеренная: при плотности заливки 0% панели
+     прозрачны, текст лежит прямо на холсте, и запас до AA должен остаться. */
   .mock-bg-tint {
-    background-color: var(--mock-page-bg);
-    background-image: radial-gradient(
-      140% 120% at 12% -20%,
-      color-mix(in oklab, var(--wash-a, var(--ui-primary)) 30%, var(--mock-page-bg)) 0%,
-      color-mix(in oklab, var(--wash-b, var(--ui-primary)) 18%, var(--mock-page-bg)) 48%,
-      var(--mock-page-bg) 100%
+    background-color: color-mix(
+      in oklab,
+      var(--wash-a, var(--ui-primary)) 30%,
+      var(--mock-page-bg)
     );
   }
 
@@ -349,4 +278,14 @@
   .font-rubik { --font-sans: 'Rubik', ui-sans-serif, system-ui, sans-serif; }
   .font-nunito { --font-sans: 'Nunito Sans', ui-sans-serif, system-ui, sans-serif; }
   .font-jakarta { --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif; }
+}
+
+/* ------------------------------------------------------------------
+   Текст акцентным оттенком (активный раздел, выбранный чип, плашка «сейчас»).
+   Намеренно вне @layer components: у Nuxt UI утилита text-primary лежит в
+   слое, а правила из @layer перебиваются утилитами — unlayered-класс сильнее.
+   Значение — из --mock-accent-ink (см. блок «Основной цвет»).
+   ------------------------------------------------------------------ */
+.accent-ink {
+  color: var(--mock-accent-ink, var(--ui-primary));
 }
