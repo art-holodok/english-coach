@@ -77,6 +77,7 @@ const fillsDark: Option[] = [
    градиентом. Пары подобраны по оттенку и насыщенности — пастель для светлой
    темы, глубокие тона для тёмной. */
 const bgColorsLight: Option[] = [
+  { id: 'plain', label: 'Белый' },
   { id: 'lavender', label: 'Лаванда' },
   { id: 'mint', label: 'Мята' },
   { id: 'sand', label: 'Песок' },
@@ -85,12 +86,17 @@ const bgColorsLight: Option[] = [
 ];
 
 const bgColorsDark: Option[] = [
+  { id: 'plain', label: 'Чёрный' },
   { id: 'indigo', label: 'Индиго' },
   { id: 'pine', label: 'Хвоя' },
   { id: 'amber', label: 'Янтарь' },
   { id: 'berry', label: 'Ягода' },
   { id: 'graphite', label: 'Графит' },
 ];
+
+/* Варианты цвета узора — тот же набор фона, но без «Белого/Чёрного»: узор цветом
+   холста не виден ни в одной теме, поэтому в списке ему не место. */
+const patternColorsList = (options: Option[]) => options.filter(option => option.id !== 'plain');
 
 /* Режимы фона: узор (по умолчанию) или своё изображение. Разводов-пятен больше
    нет — базовый холст красится цветом фона. */
@@ -130,6 +136,8 @@ interface Tune {
   fillDensity: { light: number; dark: number };
   bg: string;
   bgColor: { light: string; dark: string };
+  /** Насыщенность фона: сколько цвета фона подмешивать в холст (0–100%). */
+  bgSaturation: number;
   pattern: string;
   patternColor: { light: string; dark: string };
   patternAlpha: number;
@@ -143,6 +151,7 @@ const DEFAULT_TUNE: Tune = {
   fillDensity: { light: 55, dark: 18 },
   bg: 'pattern',
   bgColor: { light: 'lavender', dark: 'indigo' },
+  bgSaturation: 20,
   pattern: 'dots',
   patternColor: { light: 'lavender', dark: 'indigo' },
   patternAlpha: 35,
@@ -213,14 +222,15 @@ function normalizeTune(raw: unknown): Tune {
       dark: pickPercent(densityDark, DEFAULT_TUNE.fillDensity.dark),
     },
     bg: pickBgMode(source.bg),
+    bgSaturation: pickPercent(source.bgSaturation, DEFAULT_TUNE.bgSaturation),
     bgColor: {
       light: pickId(bgColor.light, bgColorsLight, DEFAULT_TUNE.bgColor.light),
       dark: pickId(bgColor.dark, bgColorsDark, DEFAULT_TUNE.bgColor.dark),
     },
     pattern: pickId(source.pattern, patterns, DEFAULT_TUNE.pattern),
     patternColor: {
-      light: pickId(patternColor.light, bgColorsLight, DEFAULT_TUNE.patternColor.light),
-      dark: pickId(patternColor.dark, bgColorsDark, DEFAULT_TUNE.patternColor.dark),
+      light: pickId(patternColor.light, patternColorsList(bgColorsLight), DEFAULT_TUNE.patternColor.light),
+      dark: pickId(patternColor.dark, patternColorsList(bgColorsDark), DEFAULT_TUNE.patternColor.dark),
     },
     patternAlpha: pickPercent(source.patternAlpha, DEFAULT_TUNE.patternAlpha),
     font: pickId(source.font, fonts, DEFAULT_TUNE.font),
@@ -243,6 +253,7 @@ watch(model, () => {
     fillDensity: { light: model.fillDensity.light, dark: model.fillDensity.dark },
     bg: model.bg,
     bgColor: { light: model.bgColor.light, dark: model.bgColor.dark },
+    bgSaturation: model.bgSaturation,
     pattern: model.pattern,
     patternColor: { light: model.patternColor.light, dark: model.patternColor.dark },
     patternAlpha: model.patternAlpha,
@@ -275,6 +286,8 @@ const themeName = computed(() => (isDark.value ? 'тёмная' : 'светла�
 const fills = computed(() => (isDark.value ? fillsDark : fillsLight));
 const bgColors = computed(() => (isDark.value ? bgColorsDark : bgColorsLight));
 
+const patternColors = computed(() => patternColorsList(bgColors.value));
+
 const fillId = computed(() => (isDark.value ? model.fill.dark : model.fill.light));
 const bgColorId = computed(() => (isDark.value ? model.bgColor.dark : model.bgColor.light));
 const patternColorId = computed(() => (isDark.value ? model.patternColor.dark : model.patternColor.light));
@@ -285,6 +298,13 @@ const fillDensity = computed<number>({
   set: (value) => {
     if (isDark.value) model.fillDensity.dark = pickPercent(value, model.fillDensity.dark);
     else model.fillDensity.light = pickPercent(value, model.fillDensity.light);
+  },
+});
+
+const bgSaturation = computed<number>({
+  get: () => model.bgSaturation,
+  set: (value) => {
+    model.bgSaturation = pickPercent(value, model.bgSaturation);
   },
 });
 
@@ -323,6 +343,7 @@ const tuningStyle = computed(() => ({
   '--ui-radius': '0.5rem',
   '--mock-fill-alpha': `${fillDensity.value}%`,
   '--mock-row-alpha': `${Math.round(fillDensity.value * 0.72)}%`,
+  '--mock-bg-tint-mix': `${model.bgSaturation}%`,
   '--mock-pattern-opacity': String(patternAlpha.value / 100),
 }));
 
@@ -628,6 +649,24 @@ const sessions = [
                     </div>
                   </div>
 
+                  <!-- Насыщенность фона: сколько цвета фона подмешивать в холст.
+                       «Белый»/«Чёрный» игнорируют ползунок — они дают чистый холст. -->
+                  <div>
+                    <div class="flex items-baseline justify-between gap-2">
+                      <p class="text-xs font-medium uppercase tracking-wider text-muted">Насыщенность фона</p>
+                      <span class="text-xs tabular-nums text-muted">{{ bgSaturation }}%</span>
+                    </div>
+                    <USlider
+                      v-model="bgSaturation"
+                      :min="0"
+                      :max="100"
+                      :step="1"
+                      class="mt-2"
+                      aria-label="Насыщенность фона"
+                    />
+                    <p class="mt-1 text-xs text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
+                  </div>
+
                   <!-- Узор: тип выбирается в режиме «Узор», а цвет и прозрачность
                        показываются только когда узор реально выбран (не «Нет»):
                        иначе панель забита настройками, которые ни на что не влияют. -->
@@ -652,7 +691,7 @@ const sessions = [
                       <p class="text-xs font-medium uppercase tracking-wider text-muted">Цвет узора</p>
                       <div class="mt-2 flex items-center gap-1">
                         <button
-                          v-for="c in bgColors"
+                          v-for="c in patternColors"
                           :key="c.id"
                           type="button"
                           class="rounded-full p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -746,12 +785,8 @@ const sessions = [
         <!-- Прокручивается только содержимое, шапка и меню остаются на месте -->
         <main class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto lg:gap-4 short:gap-2">
           <!-- Приветствие: одна строка с действиями, без пустого места -->
-          <section class="glass-panel relative shrink-0 overflow-hidden px-4 py-3.5 sm:px-5 short:py-2.5">
-            <div
-              aria-hidden="true"
-              class="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-primary/15 blur-2xl"
-            />
-            <div class="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <section class="glass-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
               <div class="min-w-0">
                 <p class="text-xs uppercase tracking-wider text-muted">Сегодня</p>
                 <h1 class="mt-0.5 text-xl font-semibold tracking-tight text-highlighted short:text-lg">

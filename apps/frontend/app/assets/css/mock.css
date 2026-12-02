@@ -193,6 +193,11 @@
      светлой темы, глубокие тона для тёмной. Панель показывает набор
      текущей темы, выбор хранится для каждой темы отдельно.
      ------------------------------------------------------------------ */
+  /* «Белый» (светлая) и «Чёрный» (тёмная) — чистый холст: цвет берётся целиком,
+     ползунок «Насыщенность фона» их не разбавляет. */
+  .wash-plain { --wash-a: var(--color-white); --wash-b: var(--color-white); --mock-bg-tint-mix: 100%; }
+  .dark .wash-plain { --wash-a: var(--color-black); --wash-b: var(--color-black); --mock-bg-tint-mix: 100%; }
+
   .wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
   .wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
   .wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
@@ -206,7 +211,8 @@
   .wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
 
   /* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх
-     цвета холста темы (--mock-page-bg). Никакого градиента и пятен: владелец
+     цвета холста темы (--mock-page-bg); доля смеси — ползунок «Насыщенность
+     фона» (--mock-bg-tint-mix, по умолчанию 20%). Никакого градиента и пятен: владелец
      сказал, что «разводы» на фоне читаются как дефект отрисовки. Слой лежит
      первым, поверх него — узор или фотография, поэтому «Цвет фона» виден и в
      режиме узора. Доля цвета умеренная: при плотности заливки 0% панели
@@ -214,7 +220,7 @@
   .mock-bg-tint {
     background-color: color-mix(
       in oklab,
-      var(--wash-a, var(--ui-primary)) 30%,
+      var(--wash-a, var(--ui-primary)) var(--mock-bg-tint-mix, 20%),
       var(--mock-page-bg)
     );
   }
