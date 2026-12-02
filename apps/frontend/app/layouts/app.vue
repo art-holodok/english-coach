@@ -247,16 +247,9 @@ onUnmounted(() => {
               </template>
             </UButton>
 
-            <!-- Своя кнопка вместо UColorModeButton: у встроенной английская подпись
-                 («Switch to dark mode») на русской странице, и она живёт отдельным
-                 состоянием — здесь то же переключение, что и в палитре команд. -->
-            <UButton
-              color="neutral"
-              variant="ghost"
-              :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
-              :aria-label="isDark ? 'Включить светлую тему' : 'Включить тёмную тему'"
-              @click="toggle()"
-            />
+            <!-- Один компонент темы на всё приложение (русская подпись, 36×36).
+                 В палитре команд ниже — то же действие, то же состояние. -->
+            <ThemeToggle />
 
             <span
               class="flex size-8 items-center justify-center rounded-full bg-elevated text-xs font-medium text-highlighted"

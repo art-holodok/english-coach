@@ -4,8 +4,9 @@ import { useBranding } from '~/composables/useBranding';
 
 /**
  * layouts/default.vue — каркас публичных страниц.
- * Шапка собрана из Nuxt UI (UButton, UColorModeButton, UIcon): одинаковые
- * размеры и состояния кнопок на всех экранах, ничего не задаём вручную.
+ * Шапка собрана из Nuxt UI (UButton, UIcon): одинаковые размеры и состояния
+ * кнопок на всех экранах, ничего не задаём вручную. Тему переключает общий
+ * `ThemeToggle` — у него русская подпись и зона клика ≥ 36×36.
  */
 const { isAuthenticated, logout } = useAuth();
 const { title, subtitle } = useBranding();
@@ -49,7 +50,7 @@ const navItems = computed(() => [
             {{ item.label }}
           </UButton>
 
-          <UColorModeButton color="neutral" variant="ghost" />
+          <ThemeToggle />
 
           <UButton
             v-if="isAuthenticated"

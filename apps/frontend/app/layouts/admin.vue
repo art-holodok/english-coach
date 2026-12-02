@@ -109,7 +109,7 @@ onUnmounted(() => {
       <div class="shrink-0 border-t border-default px-3 py-3">
         <div class="mb-2 flex items-center justify-between gap-2">
           <span class="truncate text-xs text-muted">{{ user?.login }}</span>
-          <UColorModeButton color="neutral" variant="ghost" size="xs" />
+          <ThemeToggle />
         </div>
         <UButton
           icon="i-lucide-log-out"

@@ -11,7 +11,7 @@
  */
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
-const { isDark, toggle } = useThemeMode();
+const { isDark } = useThemeMode();
 
 const palette = [
   { name: 'primary', token: 'bg-primary', text: 'text-primary', soft: 'bg-primary/10 text-primary' },
@@ -54,15 +54,11 @@ const demoChecked = ref(true);
         выглядит иначе, чем здесь, — это дефект, а не «так задумано».
       </p>
       <div class="flex items-center gap-3 pt-2">
-        <UButton
-          :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
-          color="neutral"
-          variant="outline"
-          @click="toggle"
-        >
-          Тема: {{ isDark ? 'тёмная' : 'светлая' }}
-        </UButton>
-        <span class="text-xs text-muted">контраст текста проверяем в обоих режимах</span>
+        <ThemeToggle />
+        <span class="text-xs text-muted">
+          Тема: {{ isDark ? 'тёмная' : 'светлая' }} — переключатель один на всё приложение,
+          контраст текста проверяем в обоих режимах
+        </span>
       </div>
     </header>
 

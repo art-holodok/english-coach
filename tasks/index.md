@@ -16,6 +16,8 @@
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
 - [shell_rail_and_command_palette.md](done/shell_rail_and_command_palette.md) — этап 1 закрыт: оболочка (рейл, Cmd+K палитра, мобильный drawer), виджет «активность за неделю» на `app_opens`, чистые темы в токенах, `role` в `/api/auth/me` (2026-12-02)
+- [theme_toggle_tap_target.md](done/theme_toggle_tap_target.md) — кнопка темы: один компонент `ThemeToggle` (36×36, русская подпись) во всех лейаутах и на витрине (2026-12-02)
+- [preview_continue_button_contrast.md](done/preview_continue_button_contrast.md) — `/preview`: кнопка «Продолжить» снова с заливкой (убран цикл custom property в `accent-solid`) (2026-12-02)
 
 - [preview_tune_cleanup.md](done/preview_tune_cleanup.md) — макет `/preview`: яркие акценты в светлой теме, бирюзовый вместо «чёрный/белый», без «Серого тона», ровный фон без разводов, настройки узора только при выбранном узоре (`preview.vue`, `mock.css`) (2026-12-02)
 - [app_opens_counter.md](done/app_opens_counter.md) — счётчик открытий `app_opens`: таблица + миграция, публичные `POST /api/app-opens` и `GET /api/app-opens/stats` (7 дней в SQL), плагин записи раз в сессию, API-спека (2026-12-02)

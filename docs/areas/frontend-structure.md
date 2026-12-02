@@ -139,6 +139,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `utils/app-nav.ts` | шесть разделов (`Сегодня` активен; остальные — `soon`) + типы палитры |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR) |
+| `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 
 - **Разделов продукта пока нет** (этап 2+): в рейле шесть пунктов, активен «Сегодня» (`/`),
   остальные выключены и помечены «скоро». Когда появится раздел — в `utils/app-nav.ts`
