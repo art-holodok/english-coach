@@ -38,7 +38,7 @@
 
 - `task-creator` — интерактивное создание новой задачи (диалог → финализация).
 - `task-list-converter` — пакетная конвертация готового списка в файлы задач.
-- `task-solver` — разобрать ОДНУ верхнюю задачу из Todo.
+- `task-solver` — разобрать ОДНУ верхнюю задачу из Todo: сам выбирает маршрут (fast lane/полный) и делегирует исполнение.
 - `task-batch-solver` — пройти всю очередь Todo через субагентов (code-solver → e2e-writer → test-runner/test-fixer → docs-maintainer → git commit).
 - `design-review` — оркестрация дизайна: `design-reviewer` ищет UI/UX-проблемы, `design-tester` принимает правку (быстрый / средний / полный уровень — `DESIGN.md` §6), `design-guard` чинит стилевой слой.
 
