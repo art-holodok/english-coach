@@ -3,7 +3,7 @@
 Источник истины и порядка задач — этот файл (см. `tasks/agents.md`). Порядок — сверху вниз в разделе **Todo**. Крупные задачи пронумерованы префиксом — выполнять по номеру.
 
 ## Todo
-1. [nav_link_tap_target.md](todo/nav_link_tap_target.md) — ссылка «Компоненты» в шапке: высота 32px при пороге 36×36 (768, `layouts/default.vue`) — fast lane
+<!-- пусто: очередь разобрана -->
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -13,6 +13,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [nav_link_tap_target.md](done/nav_link_tap_target.md) — ссылка «Компоненты» в шапке: `size="lg"` → 144×36 на 768 (порог 36×36 соблюдён), шапка не переполняется (`layouts/default.vue`) — fast lane (2026-12-02)
 
 - [shell_rail_and_command_palette.md](done/shell_rail_and_command_palette.md) — этап 1 закрыт: оболочка (рейл, Cmd+K палитра, мобильный drawer), виджет «активность за неделю» на `app_opens`, чистые темы в токенах, `role` в `/api/auth/me` (2026-12-02)
 - [theme_toggle_tap_target.md](done/theme_toggle_tap_target.md) — кнопка темы: один компонент `ThemeToggle` (36×36, русская подпись) во всех лейаутах и на витрине (2026-12-02)

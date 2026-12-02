@@ -45,6 +45,7 @@ const navItems = computed(() => [
             :icon="item.icon"
             color="neutral"
             variant="ghost"
+            size="lg"
             class="hidden sm:inline-flex"
           >
             {{ item.label }}
