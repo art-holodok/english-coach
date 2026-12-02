@@ -144,17 +144,23 @@ interface Tune {
   font: string;
 }
 
-/** Дефолты примерки. Светлая тема плотнее, тёмная — прозрачнее (стекло). */
+/**
+ * Чистые дефолты: две спокойные темы без перенасыщения — белый холст со светлыми
+ * карточками в светлой теме и чёрный холст с графитовыми карточками в тёмной.
+ * Поверхности непрозрачные (плотность 100%), узора нет, акцент — фирменный индиго.
+ * Всё остальное (цвет фона, узоры, плотность, шрифт) — необязательная примерка:
+ * к этим значениям возвращает кнопка «Вернуть чистые темы» в панели.
+ */
 const DEFAULT_TUNE: Tune = {
   accent: 'indigo',
-  fill: { light: 'theme', dark: 'graphite' },
-  fillDensity: { light: 55, dark: 18 },
+  fill: { light: 'theme', dark: 'night' },
+  fillDensity: { light: 100, dark: 100 },
   bg: 'pattern',
-  bgColor: { light: 'lavender', dark: 'indigo' },
-  bgSaturation: 20,
-  pattern: 'dots',
+  bgColor: { light: 'plain', dark: 'plain' },
+  bgSaturation: 0,
+  pattern: 'none',
   patternColor: { light: 'lavender', dark: 'indigo' },
-  patternAlpha: 35,
+  patternAlpha: 25,
   font: 'rubik',
 };
 
@@ -314,6 +320,11 @@ const patternAlpha = computed<number>({
     model.patternAlpha = pickPercent(value, model.patternAlpha);
   },
 });
+
+/** Вернуть чистые темы: сбрасывает примерку к дефолтам (см. DEFAULT_TUNE). */
+function resetTune() {
+  Object.assign(model, normalizeTune(DEFAULT_TUNE));
+}
 
 function selectFill(id: string) {
   if (isDark.value) model.fill.dark = id;
@@ -742,8 +753,17 @@ const sessions = [
                   </div>
 
                   <p class="border-t border-default pt-3 text-xs text-muted">
-                    Настройки сохраняются в браузере — это заготовка кастомизации темы.
+                    Это необязательная примерка: приложение работает на чистых темах по умолчанию.
+                    Выбор сохраняется в браузере.
                   </p>
+
+                  <button
+                    type="button"
+                    class="w-full rounded-lg border border-default px-2 py-1.5 text-xs text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    @click="resetTune()"
+                  >
+                    Вернуть чистые темы
+                  </button>
                 </div>
               </template>
             </UPopover>
