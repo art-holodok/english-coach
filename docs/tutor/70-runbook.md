@@ -221,15 +221,63 @@ docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
 | Сайт открылся на Mac, но не на телефоне | сравнивать не «работает/нет», а `client_ip` в `/data/access.log`: если запросов с ZT-IP телефона нет — проблема в ZT-пути, а не в Caddy |
 | Продление не пришло | `docker compose logs caddy | grep -i renew`; срок: `openssl s_client -connect en-coach.duckdns.org:443 -servername en-coach.duckdns.org </dev/null 2>/dev/null | openssl x509 -noout -dates` (R16) |
 
-## 8. Обновление приложения
+## 8. Обновление приложения (rsync с машины разработчика)
+
+**На сервере нет git-репозитория**: в `/srv/tutor` отсутствует `.git` (код переносится rsync-ом, см. §0.1).
+Поэтому `git pull` на сервере невыполним — источник правды по коду остаётся рабочая копия на машине разработчика.
+
+Выкладка целиком — две команды **с машины разработчика** (проверено 2026-12-02, exit 0):
 
 ```bash
-cd /srv/tutor
-git pull
-cd docker && docker compose --env-file env -f compose.tutor.yml up -d --build
-curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz   # smoke-проверка
-npm run ui:check:prod                                        # скриншоты + ошибки консоли/запросов (из корня репо)
+cd /srv/projects/english-coach
+rsync -az --delete --exclude .git --exclude node_modules --exclude docker/env \
+  --exclude docker/volumes --exclude logs --exclude screenshots --exclude test-results \
+  --exclude playwright-report --exclude .nuxt --exclude 'apps/frontend/.nuxt' \
+  --exclude 'apps/frontend/.output' --exclude 'apps/backend/dist' \
+  -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
+ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
+
+Почему именно так:
+
+- `--delete` синхронизирует удаления, поэтому исключения обязательны: `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать — они живут только на сервере;
+- `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, на сервер не едут (собираются в образе);
+- `.git` не переносится сознательно: сервер — только рантайм, история версий — в репозитории разработчика.
+
+### Миграции БД — автоматически, руками не запускать
+
+При старте контейнера backend (`DB_SYNCHRONIZE=false` → `migrationsRun: true`) TypeORM сам применяет
+неприменённые миграции. Отдельного шага «накатить миграции» в процедуре выкладки нет.
+Проверено 2026-12-02: после выкладки применилась `AddAppOpens1796192077384`, появилась таблица `app_opens`.
+
+Проверить, что миграции применились (внутри контейнера backend):
+
+```bash
+cd /srv/tutor/docker
+docker compose --env-file env -f compose.tutor.yml exec -T backend \
+  sqlite3 /data/tutor.sqlite 'select name from migrations;'
+```
+
+Если ожидаемой миграции в списке нет — смотреть `docker compose logs backend`: ошибка наката
+(как правило, конфликт схемы) видна там же, и контейнер не переходит в `healthy`.
+
+### Проверка после выкладки
+
+```bash
+# 1. smoke: домен должен отвечать ok
+curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz
+
+# 2. код в браузере: скриншоты + ошибки консоли/запросов (из корня репо)
+npm run ui:check:prod
+
+# 3. дизайн-система и a11y (18 конфигураций, ожидается 0 критичных)
+npm run design:check:prod
+```
+
+Важно про DNS: **изнутри LXC** домен `en-coach.duckdns.org` резолвится, **с машины разработчика — нет**
+(в домашней сети имя не разрешается). Скрипты `ui:check:prod`/`design:check:prod` решают это сами
+(`design:check:prod` передаёт `--resolve en-coach.duckdns.org:192.168.9.165`); при ручных `curl`
+с машины разработчика нужен `--resolve en-coach.duckdns.org:443:192.168.9.165`.
 
 Без blue-green и CI (D16): короткий простой при пересборке принят.
 

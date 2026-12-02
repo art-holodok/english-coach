@@ -22,7 +22,7 @@
 ## Следующий шаг
 
 1. **Этап 2 «Чат с профилем»**: `learner_profile`, сессии, OpenRouter через прокси VPN-gateway (D27), стриминг, история, инжект профиля (критерий — новый чат знает уровень и прошлые ошибки, ключ не утекает в браузере). Перед стартом — задача в `tasks/todo/` по процессу `tasks/agents.md`.
-2. Перед этапом 2 стоит решить два мелких хвоста этапа 1: выкладка на LXC (сейчас там код от 29 ноября) и брендинг в шапке (env `BRAND_TITLE` = «VibeSetup UI» вместо «English Coach»).
+2. Хвосты этапа 1 закрыты 2026-12-02: код выложен на LXC (оболочка, счётчик, дизайн-система; миграция `AddAppOpens` применилась сама), брендинг — «English Coach» (prod `BRAND_TITLE`, dev `.env` поправлен).
 3. Всё остальное по этапу 1 закрыто: сертификат, `/healthz`, `/api/health`, HTTPS через ZT, бэкап + восстановление, автозапуск, PWA на проде, swap хоста (Q4) — детали в `70-runbook.md` §4.
 
 ## Открытые вопросы
@@ -48,14 +48,21 @@ curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz      # ok
 docker compose --env-file env -f compose.tutor.yml logs --tail=30 caddy | grep -i cert
 ```
 
-Выкладка правок из репозитория на сервер:
+Выкладка правок из репозитория на сервер (на сервере **нет** git-репозитория — только rsync; единственный
+источник процедуры и всех тонкостей — `70-runbook.md` §8):
 
 ```bash
 cd /srv/projects/english-coach
-rsync -az --exclude .git --exclude node_modules --exclude docker/env --exclude docker/volumes \
+rsync -az --delete --exclude .git --exclude node_modules --exclude docker/env \
+  --exclude docker/volumes --exclude logs --exclude screenshots --exclude test-results \
+  --exclude playwright-report --exclude .nuxt --exclude 'apps/frontend/.nuxt' \
+  --exclude 'apps/frontend/.output' --exclude 'apps/backend/dist' \
   -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
 ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
+
+Миграции применяются автоматически при старте backend (`migrationsRun: true`), руками ничего запускать не надо.
+Проверка после выкладки (smoke, миграции, `ui:check:prod`, `design:check:prod`) — `70-runbook.md` §8.
 
 Приёмка и типовые проблемы — `70-runbook.md` §4 и §7.
 
