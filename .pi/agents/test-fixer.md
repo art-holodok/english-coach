@@ -4,7 +4,7 @@ description: Чинит сломанные e2e-тесты
 systemPromptMode: replace
 inheritProjectContext: false
 inheritSkills: false
-disallowed_tools: [chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
+excludeTools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
 defaultContext: fresh
 ---
 

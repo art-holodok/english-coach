@@ -4,7 +4,7 @@ description: Пишет e2e-тесты (Playwright, e2e/tests/) под одну 
 systemPromptMode: replace
 inheritProjectContext: true
 inheritSkills: false
-disallowed_tools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
+excludeTools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
 defaultContext: fresh
 ---
 

@@ -4,7 +4,7 @@ description: Обновляет контекстную документацию 
 systemPromptMode: replace
 inheritProjectContext: true
 inheritSkills: false
-disallowed_tools: [subagent]
+excludeTools: [subagent]
 defaultContext: fresh
 ---
 

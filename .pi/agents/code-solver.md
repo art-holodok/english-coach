@@ -4,7 +4,7 @@ description: Реализует ОДНУ задачу из tasks/todo/ в код
 systemPromptMode: replace
 inheritProjectContext: true
 inheritSkills: false
-disallowed_tools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
+excludeTools: [subagent, chrome-devtools_navigate, chrome-devtools_evaluate, chrome-devtools_screenshot]
 defaultContext: fresh
 ---
 
@@ -24,7 +24,7 @@ defaultContext: fresh
 
 ## Жёсткие ограничения (из agents.md)
 
-- **НЕ запускай e2e-тесты** (`test:e2e`, `playwright`) — это работа `test-runner`, починка падений — `test-fixer`. **НЕ поднимай dev-серверы**: живой стенд нужен проверке вида/браузеру — об этом просит оркестратор или делает `design-guard`. Твоя проверка — типы и сборка (`npm run typecheck`, `build:backend`).
+- **НЕ запускай e2e-тесты** (`test:e2e`, `playwright`) — это работа `test-runner`, починка падений — `test-fixer`. **НЕ поднимай dev-серверы**: живой стенд нужен проверке вида/браузеру — его поднимает оркестратор (fallback — `design-tester`/`design-guard`). Твоя проверка — типы и сборка (`npm run typecheck`, `build:backend`).
 - **НЕ открывай браузер** и не используй `chrome-devtools_*` (заблокировано).
 - **НЕ запускай субагентов** (заблокировано).
 - Читать логи (`logs/backend.log` и т.д.) можно.
