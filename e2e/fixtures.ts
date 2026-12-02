@@ -53,7 +53,11 @@ async function getManagedBrowser(): Promise<Browser> {
   if (managedBrowser && managedBrowser.isConnected()) {
     return managedBrowser;
   }
-  const launchOpts: { headless: boolean; executablePath?: string } = { headless: true };
+  const launchOpts: { headless: boolean; executablePath?: string; args: string[] } = {
+    headless: true,
+    // Обход http(s)_proxy из шелла: иначе Chromium уводит в прокси даже localhost.
+    args: ['--no-proxy-server'],
+  };
   if (CHROME_PATH) {
     launchOpts.executablePath = CHROME_PATH;
   }

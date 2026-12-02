@@ -39,6 +39,10 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     headless: true,
+    // В шелле агента заданы http_proxy/https_proxy: без явного обхода Chromium
+    // уводит в прокси даже localhost (ERR_PROXY_CONNECTION_FAILED) → JS не грузится,
+    // формы уходят нативным GET. Флаг тот же, что в scripts/ui-check.mjs.
+    launchOptions: { args: ['--no-proxy-server'] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

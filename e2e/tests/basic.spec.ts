@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import axios from 'axios';
 
 // Nuxt SSR edge (3000), backend API (3001). History-роутинг (без #).
@@ -15,6 +15,16 @@ const API = { baseURL: API_URL, proxy: false as const, validateStatus: () => tru
 // Unique user name for this test run (avoids conflicts with previous runs)
 const TEST_USER_LOGIN = `test-user-${Date.now()}`;
 
+/**
+ * Ждём гидрации Vue. До неё `@submit.prevent` ещё не навешен, и кнопка «Войти»
+ * отправляет форму нативным GET (`/login?login=…&password=…`) — тест падает
+ * с таймаутом на `waitForURL`. В dev первый рендер страницы компилируется Vite,
+ * поэтому окно гонки реально широкое.
+ */
+async function waitForHydration(page: Page) {
+  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+}
+
 test.describe('Basic smoke tests', () => {
 
   // ── Test 1: Login to admin panel ──────────────────────────────────
@@ -23,6 +33,7 @@ test.describe('Basic smoke tests', () => {
   test('should login to admin panel and redirect to users page', async ({ page }) => {
     await page.goto(`${BASE_URL}/login`);
     await page.getByPlaceholder('admin').waitFor({ state: 'visible', timeout: 10_000 });
+    await waitForHydration(page);
 
     await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
     await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
@@ -36,6 +47,7 @@ test.describe('Basic smoke tests', () => {
   // ── Test 2: Create a new user via UI ──────────────────────────────
   test('should create a new user', async ({ page }) => {
     await page.goto(`${BASE_URL}/login`);
+    await waitForHydration(page);
     await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
     await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Войти' }).click();
@@ -73,8 +85,13 @@ test.describe('Basic smoke tests', () => {
     await page.goto(`${BASE_URL}/`);
     await page.waitForSelector('text=Всего пользователей', { timeout: 10_000 });
 
-    const countElements = await page.locator('[class*="text-5xl"]').allTextContents();
-    const count = parseInt(countElements[0] || '0', 10);
+    // Значение лежит в соседнем <p> под подписью карточки: берём семантикой,
+    // а не по классу размера — классы меняются при редизайне (был text-5xl → text-3xl).
+    const countValue = page
+      .getByText('Всего пользователей')
+      .locator('xpath=following-sibling::p[1]');
+    await expect(countValue).toHaveText(/^\d+$/, { timeout: 10_000 });
+    const count = parseInt((await countValue.textContent()) ?? '0', 10);
     expect(count).toBeGreaterThan(0);
   });
 

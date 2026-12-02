@@ -15,7 +15,15 @@
 
 ## Запуск e2e
 
-Сервисы поднимает пользователь (`npm run dev`), агент их не запускает — только читает `logs/*.log`.
+Сервисы поднимает владелец (`npm run dev`) **или агент сам**, когда нужна живая проверка (e2e, `design:check`, `ui:check`). Запуск агента:
+
+```bash
+ss -ltnp | grep -E ':(3000|3001)'    # уже подняты? используем их, не перезапускаем
+export NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1'
+npm run dev:log                       # лог: logs/frontend.log, logs/backend.log
+```
+
+За собой — погасить (`npm run kill:*` или по PID из `logs/*.pid`) или явно сказать, что осталось работать.
 
 ```bash
 npm run dev            # пользователь: backend :3001 + frontend :3000
@@ -90,6 +98,8 @@ localStorage и Bearer-токены в UI-тестах не нужны.
   Проверка «ожил ли прокси-путь»: `curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://localhost:3000/api/health` → `200`.
 - **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod`
   (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
+- **Chromium в e2e тоже слушает прокси.** `chromium.launch()` наследует `http_proxy` из шелла → `net::ERR_PROXY_CONNECTION_FAILED` на `localhost:3000`: страница приходит без JS, форма логина уходит нативным GET. Поэтому в `playwright.config.mts` (`use.launchOptions`) и `e2e/fixtures.ts` стоит `--no-proxy-server` — не убирайте. `proxy: { server: 'direct://' }` не помогает (проверено 2026-12-02: `ERR_PROXY_CONNECTION_FAILED`).
+- **Гидрация vs клик.** Тест, который сразу после `goto` жмёт кнопку с `@submit.prevent`, может успеть до гидрации: форма уйдёт нативным `GET /login?login=…&password=…` и `waitForURL` упадёт по таймауту (в dev первый рендер компилирует Vite). Перед вводом/кликом — `waitForHydration(page)` (`#__nuxt` + `__vue_app__`), как в `basic.spec.ts`.
 - **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин пользователя
   уникален (`test-user-<timestamp>`), чтобы прогоны не конфликтовали.
 - **CDP потерял соединение** — перезапустить Chrome или упавший тест.
