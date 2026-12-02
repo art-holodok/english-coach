@@ -28,6 +28,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!user) {
       throw new UnauthorizedException();
     }
-    return { id: payload.sub, login: payload.login };
+    // role отдаём вместе с id/login: по ней фронтенд решает, показывать ли
+    // «Админку» в оболочке (GET /api/auth/me возвращает этот объект как есть).
+    return { id: payload.sub, login: payload.login, role: user.role };
   }
 }

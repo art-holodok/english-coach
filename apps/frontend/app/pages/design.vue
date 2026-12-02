@@ -9,7 +9,7 @@
  *
  * Правило: каждая новая вариация компонента сначала появляется тут.
  */
-definePageMeta({ layout: 'default' });
+definePageMeta({ layout: 'default', middleware: ['shell'] });
 
 const { isDark, toggle } = useThemeMode();
 

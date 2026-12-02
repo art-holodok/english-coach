@@ -24,11 +24,15 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | POST | `/api/auth/login` | — | Login → `{ access_token }` |
-| GET | `/api/auth/me` | JWT | Current user info |
+| GET | `/api/auth/me` | JWT | Current user info → `{ id, login, role }` |
 | PATCH | `/api/auth/password` | JWT | Change password |
 
 **Login request**: `{ login: string, password: string }`
 **Login response**: `{ access_token: string }` (expires in 24h)
+
+`GET /api/auth/me` отдаёт объект из `JwtStrategy.validate`: `{ id, login, role }`.
+`role` (`admin` / `user`) берётся из записи пользователя — по ней фронтенд решает,
+показывать ли пункт «Админка» в оболочке (`useAuth().isAdmin`).
 
 ### Users
 

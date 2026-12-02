@@ -4,8 +4,7 @@
 
 ## Todo
 <!-- задачи в очереди — сверху вниз, нумерация сохраняет порядок -->
-
-1. [shell_rail_and_command_palette.md](todo/shell_rail_and_command_palette.md) — этап 1: оболочка приложения (рейл, Cmd+K, «открытия за неделю») на чистых темах макета
+<!-- (пусто) -->
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -15,6 +14,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [shell_rail_and_command_palette.md](done/shell_rail_and_command_palette.md) — этап 1 закрыт: оболочка (рейл, Cmd+K палитра, мобильный drawer), виджет «активность за неделю» на `app_opens`, чистые темы в токенах, `role` в `/api/auth/me` (2026-12-02)
 
 - [preview_tune_cleanup.md](done/preview_tune_cleanup.md) — макет `/preview`: яркие акценты в светлой теме, бирюзовый вместо «чёрный/белый», без «Серого тона», ровный фон без разводов, настройки узора только при выбранном узоре (`preview.vue`, `mock.css`) (2026-12-02)
 - [app_opens_counter.md](done/app_opens_counter.md) — счётчик открытий `app_opens`: таблица + миграция, публичные `POST /api/app-opens` и `GET /api/app-opens/stats` (7 дней в SQL), плагин записи раз в сессию, API-спека (2026-12-02)

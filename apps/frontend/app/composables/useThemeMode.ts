@@ -19,8 +19,17 @@ export function useThemeMode() {
     return colorMode.value === 'dark';
   });
 
+  /**
+   * Переключение темы. Опорное состояние берём с самого документа: `colorMode.value`
+   * при предпочтении `system` может не совпадать с тем, что уже применено к `<html>`,
+   * и первый клик уходил в «ничего не изменилось» (cookie писалась `light` при светлой
+   * странице). Документ — единственный источник правды о том, что видит человек.
+   */
   function toggle() {
-    colorMode.preference = isDark.value ? 'light' : 'dark';
+    const currentlyDark = import.meta.client
+      ? document.documentElement.classList.contains('dark')
+      : isDark.value;
+    colorMode.preference = currentlyDark ? 'light' : 'dark';
   }
 
   return { isDark, toggle };

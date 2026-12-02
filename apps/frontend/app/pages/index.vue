@@ -1,14 +1,23 @@
 <script setup lang="ts">
+import { useAuth } from '~/composables/useAuth';
 import { useBranding } from '~/composables/useBranding';
 
 /**
- * Публичная главная (/).
+ * Главная (/). Два вида одной страницы:
+ *
+ * - гость видит публичную карточку со статистикой и кнопкой входа
+ *   (лейаут `default`);
+ * - после входа тот же маршрут открывается внутри оболочки приложения
+ *   (`middleware/shell` → `layouts/app.vue`), а разделы курса — в рейле.
  *
  * Собрана из компонентов Nuxt UI: токены и поведение (размеры, состояния,
  * контраст) приходят из дизайн-системы, локальных «магических» классов нет.
  * Данные — SSR: счётчик пользователей приходит в HTML с сервера.
  */
+definePageMeta({ middleware: ['shell'] });
+
 const { title, subtitle } = useBranding();
+const { isAuthenticated } = useAuth();
 
 interface UserCountResponse {
   total: number;
@@ -46,7 +55,13 @@ const stats = computed(() => [
         <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ title }}</h1>
         <p v-if="subtitle" class="mt-1 text-sm text-muted">{{ subtitle }}</p>
         <p class="mt-3 text-sm text-muted">
-          Это публичная страница. Здесь отображается общая статистика системы.
+          <template v-if="isAuthenticated">
+            Ваше рабочее место. Разделы курса появятся на следующих этапах — пока открыты
+            витрина вида и админка.
+          </template>
+          <template v-else>
+            Это публичная страница. Здесь отображается общая статистика системы.
+          </template>
         </p>
       </div>
 
@@ -77,7 +92,7 @@ const stats = computed(() => [
         description="Обновите страницу чуть позже."
       />
 
-      <div class="mt-8 flex justify-center">
+      <div v-if="!isAuthenticated" class="mt-8 flex justify-center">
         <UButton to="/login" size="lg" icon="i-lucide-log-in">Войти в админ-панель</UButton>
       </div>
     </UCard>

@@ -34,15 +34,22 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
 │   ├── layouts/
 │   │   ├── default.vue         # Шапка публичных страниц (Nuxt UI: UButton, UColorModeButton)
+│   │   ├── app.vue             # Оболочка авторизованного: рейл + шапка + Cmd+K + «активность» (см. «Оболочка»)
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
+│   ├── components/
+│   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
+│   │   └── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
-│   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser
+│   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
 │   │   ├── useBranding.ts      # useAsyncData + useHead (title/favicon, SSR)
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
-│   ├── utils/datetime.ts       # formatDate/formatDateTime с фиксированной таймзоной (SSR-safe)
+│   ├── utils/
+│   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
+│   │   └── app-nav.ts          # Разделы оболочки (6 пунктов, «скоро») + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin: редирект /login без cookie
+│   │   ├── shell.ts            # / и /design: вошедшему — оболочка (app), гостю — прежний вид
 │   │   └── guest.ts            # /login: редирект /admin, если уже авторизован
 │   └── plugins/
 │       ├── color-mode-ssr.ts   # Класс light/dark на <html> уже в SSR (без мигания)
@@ -110,14 +117,45 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 | Path | Page | Layout | Auth |
 |------|------|--------|------|
-| `/` | `app/pages/index.vue` | `default` | No |
+| `/` | `app/pages/index.vue` | `default` гостю / `app` вошедшему (`middleware/shell`) | No |
 | `/login` | `app/pages/login.vue` | `default` | guest |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
-| `/design` | `app/pages/design.vue` | `default` | No (витрина дизайн-системы) |
+| `/design` | `app/pages/design.vue` | `default` гостю / `app` вошедшему | No (витрина дизайн-системы) |
 | `/preview` | `app/pages/preview.vue` | нет (`layout: false`) | No (макет-примерка) |
 
 Хеш-роутинга нет: переходы — real history (`/admin`, `/login`).
+
+## Оболочка приложения (layout `app`, рейл, палитра команд)
+
+Рабочее место авторизованного: слева рейл с разделами курса, сверху шапка
+(раздел, поиск, тема, профиль), справа — виджет «Активность за неделю». Гость на тех же
+маршрутах видит прежний публичный вид — маршрут один, вид разный.
+
+| Файл | Роль |
+|---|---|
+| `layouts/app.vue` | композиция оболочки: рейл, шапка, контент, вызов палитры |
+| `middleware/shell.ts` | на `/` и `/design`: вошедшему ставит лейаут `app`, гостю оставляет `default` |
+| `utils/app-nav.ts` | шесть разделов (`Сегодня` активен; остальные — `soon`) + типы палитры |
+| `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
+| `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR) |
+
+- **Разделов продукта пока нет** (этап 2+): в рейле шесть пунктов, активен «Сегодня» (`/`),
+  остальные выключены и помечены «скоро». Когда появится раздел — в `utils/app-nav.ts`
+  у пункта снимается `soon` и добавляется `to`; рейл и палитра подхватят сами.
+- **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
+  администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
+  в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.
+- **Горячая клавиша**: Cmd+K (на не-Mac — Ctrl+K) открывает палитру команд —
+  `defineShortcuts({ meta_k: … })`; своих слушателей `keydown` нет, `meta_k` сам
+  превращается в Ctrl+K. Стрелки/Enter/Esc — работа `UCommandPalette` и модального окна,
+  фокус после закрытия возвращается на прежний элемент (фокус-ловушка Nuxt UI).
+- **Мобильный рейл**: ниже `lg` рейл выезжает по кнопке в шапке, закрывается по Esc,
+  клику по фону и смене маршрута; пока открыт — страница под ним не прокручивается.
+- **Вид**: только компоненты Nuxt UI и семантические классы (`bg-default`, `bg-elevated`,
+  `border-default`, `text-muted`); макетные классы `mock.css` в оболочку не переносятся
+  (`DESIGN.md` §1–2). Виджет — на `useAsyncData` с постоянным ключом: данные приходят
+  в HTML с сервера, повторного запроса при гидрации нет; ошибка API — прочерк, не падение.
 
 ## Макет `/preview` (примерка вида)
 

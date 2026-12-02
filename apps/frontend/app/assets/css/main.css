@@ -17,9 +17,10 @@
    ссылается тёмная тема Nuxt UI (--ui-primary: var(--color-brand-400)) → кнопки
    становятся прозрачными. static держит всю палитру в сборке. */
 @theme static {
-  /* Типографика: Manrope подхватывается @nuxt/fonts (самохостинг, без внешних запросов).
+  /* Типографика: Rubik — шрифт чистых тем (перенесён из макета /preview, см. DESIGN.md §3).
+     Подхватывается @nuxt/fonts (самохостинг, без внешних запросов).
      Кириллица включена явно в nuxt.config (fonts.families.subsets). */
-  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Rubik', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Брендовая палитра (совпадает по оттенку с indigo: 600 = #4f46e5). */
@@ -79,7 +80,10 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+    /* Чистые темы (DESIGN.md §2): светлая — белый холст, тёмная — почти чёрный.
+       Панели и карточки рисуются поверх (`bg-default` / `bg-elevated`), поэтому
+       холст задаётся здесь один раз, а не на каждом экране. */
+    @apply bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100;
   }
 
   /* Tailwind 4 сделал у кнопок cursor: default — возвращаем ожидаемое поведение. */
