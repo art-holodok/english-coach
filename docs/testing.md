@@ -83,6 +83,11 @@ localStorage и Bearer-токены в UI-тестах не нужны.
   уводят в него **даже localhost** → 503/таймауты. В `scripts/ui-check.mjs` и `e2e/global-setup.ts` прокси
   отключён явно (`--no-proxy-server`, `proxy: false`); в новых скриптах делай так же.
 - **`localhost` vs `127.0.0.1`.** dev-frontend слушает `::1` → используй `http://localhost:3000`.
+- **Dev-серверы при заданном прокси.** Из шелла агента `npm run dev:log` наследует `http_proxy`, и
+  **SSR-запрос Nuxt к своему же backend** (`localhost:3001`) уходит в прокси → страницы отдают `502`
+  (`UND_ERR_SOCKET: other side closed`) при живом backend. Запускать так:
+  `NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1' npm run dev:log`.
+  Проверка «ожил ли прокси-путь»: `curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://localhost:3000/api/health` → `200`.
 - **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod`
   (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
 - **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин пользователя

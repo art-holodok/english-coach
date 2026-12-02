@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,10 +10,11 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
+| `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 
 ## API Endpoints
@@ -56,6 +57,21 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | GET | `/api/version` | — | Версия приложения + SHA коммита (public). Проверка деплоя |
 
 **Version response**: `{ version: string, commit: string | null, build: number }` — версия из `package.json`, SHA из `APP_COMMIT_SHA` (CI проставляет автоматически), build — хардкод в контроллере
+
+### App Opens
+
+Оба эндпоинта публичные (без JWT): открытие отмечает браузер ещё до логина, статистику читает виджет «открытия за неделю». Персональных данных нет — только факт и время открытия.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/app-opens` | — | Записать открытие (тело не читается) → `{ ok: true }` |
+| GET | `/api/app-opens/stats` | — | Статистика открытий → `{ total, week, today, days }` |
+
+**Stats response**: `{ total: number, week: number, today: number, days: { date: string, count: number }[] }`
+
+- `week` — сумма за последние 7 календарных дней **включая сегодня**; `today` — за сегодня.
+- `days` — всегда ровно 7 элементов, от 6 дней назад до сегодня (дни без открытий — `count: 0`), `date` — `YYYY-MM-DD` в локальной зоне сервера.
+- Агрегаты и разбивка считаются в SQL (SQLite `date()` / `datetime()`), строки таблицы в память не тянутся; «сегодня» и группировка используют одно представление времени, поэтому ответ не зависит от таймзоны Node.
 
 ### Files
 
@@ -102,6 +118,13 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `dto/` — `ListFilesQueryDto`, `PresignedUploadRequestDto`, `PresignedDownloadQueryDto`, `UpdateFileMetaRequestDto`
 - AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), без sharp/ресайза
 
+### AppOpensModule
+
+- `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
+- `app-opens.controller.ts` — `POST /api/app-opens` (public, тело не читается) и `GET /api/app-opens/stats` (public)
+- `entities/app-open.entity.ts` — таблица `app_opens` (`id`, `occurred_at` + индекс по нему, `source` varchar(16) default `web`)
+- Миграция: `migrations/1796192077384-AddAppOpens.ts` (таблица + `IDX_app_opens_occurred_at`)
+
 ## Auth Guard
 
 Все user endpoints защищены `@UseGuards(JwtAuthGuard)`. Guard извлекает user из JWT payload (`sub` = user.id). Публичные маршруты помечены `@Public()`.
@@ -119,6 +142,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 **Сущности** (общий список `ENTITIES` в `database/entities.ts`):
 - `user` — пользователи (login, passwordHash, role, createdAt, updatedAt)
 - `file` — метаданные файлов (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
+- `app_opens` — открытия приложения (id, occurred_at + индекс, source) — счётчик метрики D25
 
 ## Env / .env.local
 

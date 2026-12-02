@@ -9,11 +9,15 @@
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
 
+- [shell_rail_and_command_palette.md](todo/shell_rail_and_command_palette.md) — этап 1: оболочка (рейл, Cmd+K, «открытия за неделю») — ждёт ответа о виде, пустых разделах и виджетах
+
 ## Errors
 <!-- задачи, которые не удалось решить технически -->
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [app_opens_counter.md](done/app_opens_counter.md) — счётчик открытий `app_opens`: таблица + миграция, публичные `POST /api/app-opens` и `GET /api/app-opens/stats` (7 дней в SQL), плагин записи раз в сессию, API-спека (2026-12-02)
 
 - [preview_fill_and_patterns_refine.md](done/preview_fill_and_patterns_refine.md) — макет `/preview`: плотность заливки вместо «стекла», только узоры, рабочий цвет фона, файл идей `docs/design-ideas.md` (`preview.vue`, `mock.css`) (2026-12-01)
 

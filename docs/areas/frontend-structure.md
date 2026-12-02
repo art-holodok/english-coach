@@ -46,7 +46,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── guest.ts            # /login: редирект /admin, если уже авторизован
 │   └── plugins/
 │       ├── color-mode-ssr.ts   # Класс light/dark на <html> уже в SSR (без мигания)
-│       └── pwa.client.ts       # Регистрация /sw.js — только в проде
+│       ├── pwa.client.ts       # Регистрация /sw.js — только в проде
+│       └── app-opens.client.ts # Отметка «приложение открыли»: один POST за сессию (client-only)
 ├── server/routes/
 │   ├── api/[...path].ts        # Прокси /api/** → backend (адрес из runtimeConfig, а не из сборки)
 │   └── manifest.webmanifest.ts # PWA-манифест: имя из брендинга, иконки, display: standalone
@@ -74,6 +75,22 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 При изменении логики SW **обязательно поднимать `VERSION` в `sw.js`** — иначе у
 клиентов навсегда останется старый офлайн-кэш. Caddy отдаёт `/sw.js` и
 `/manifest.webmanifest` с `Cache-Control: no-cache`.
+
+## Счётчик открытий приложения
+
+Метрика D25 («ежедневные открытия»): даёт понять, открывают ли приложение каждый день.
+Данные — на бэкенде (`app_opens`, `POST /api/app-opens`, `GET /api/app-opens/stats`, см.
+`docs/areas/backend-api-structure.md`); фронтенд только отмечает факт открытия.
+
+| Файл | Роль |
+|---|---|
+| `plugins/app-opens.client.ts` | client-only плагин: `POST /api/app-opens` **один раз за сессию браузера** |
+
+- Флаг в `sessionStorage` (`app-opens:session`) ставится **до** запроса: повторный запуск
+  плагина (гидрация, hot reload, возврат на вкладку) лишнюю строку не создаёт.
+- SSR ничего не пишет (плагин `.client`), поэтому пре-рендер страницы не накручивает счётчик.
+- `sessionStorage` бывает недоступен (приватный режим) — тогда открытие просто не пишется.
+- Ошибки сети/`4xx` глотаются (`try/catch` + `.catch`): метрика фоновая, пользователь их не видит.
 
 ## Дизайн-система — где что лежит
 
