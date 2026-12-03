@@ -6,6 +6,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 рендерится на сервере: счётчик пользователей и брендинг приходят в HTML с сервера
 (через `useAsyncData` + `useHead`). Админка: `/admin` (CRUD пользователей) и
 `/admin/files` (управление файлами в S3), `/design` — витрина компонентов.
+Раздел «Чтение»: `/reading` (библиотека книг) и `/reading/:id` (читалка) —
+подробности в `docs/areas/books.md`.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend
@@ -29,6 +31,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── login.vue           # Форма входа (middleware: guest)
 │   │   ├── design.vue          # Витрина компонентов и состояний (эталон вида)
 │   │   ├── preview.vue         # Макет оболочки + панель примерки вида (см. «Макет /preview»)
+│   │   ├── reading/
+│   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
+│   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -38,18 +43,21 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
-│   │   └── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
+│   │   ├── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
+│   │   └── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
 │   │   ├── useBranding.ts      # useAsyncData + useHead (title/favicon, SSR)
+│   │   ├── useReaderPrefs.ts   # Типографика читалки в cookie `reading-prefs` (SSR без мигания)
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
-│   │   └── app-nav.ts          # Разделы оболочки (6 пунктов, «скоро») + типы палитры команд
+│   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
+│   │   └── app-nav.ts          # Разделы оболочки (7 пунктов; активны «Сегодня» и «Чтение») + типы палитры команд
 │   ├── middleware/
-│   │   ├── auth.ts             # Защита /admin: редирект /login без cookie
-│   │   ├── shell.ts            # / и /design: вошедшему — оболочка (app), гостю — прежний вид
+│   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
+│   │   ├── shell.ts            # /, /design, /reading: вошедшему — оболочка (app), гостю — прежний вид
 │   │   └── guest.ts            # /login: редирект /admin, если уже авторизован
 │   └── plugins/
 │       ├── color-mode-ssr.ts   # Класс light/dark на <html> уже в SSR (без мигания)
@@ -119,6 +127,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |------|------|--------|------|
 | `/` | `app/pages/index.vue` | `default` гостю / `app` вошедшему (`middleware/shell`) | No |
 | `/login` | `app/pages/login.vue` | `default` | guest |
+| `/reading` | `app/pages/reading/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/reading/:id` | `app/pages/reading/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
 | `/design` | `app/pages/design.vue` | `default` гостю / `app` вошедшему | No (витрина дизайн-системы) |
@@ -135,15 +145,22 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Файл | Роль |
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл, шапка, контент, вызов палитры |
-| `middleware/shell.ts` | на `/` и `/design`: вошедшему ставит лейаут `app`, гостю оставляет `default` |
-| `utils/app-nav.ts` | шесть разделов (`Сегодня` активен; остальные — `soon`) + типы палитры |
+| `middleware/shell.ts` | на `/`, `/design` и `/reading/**`: вошедшему ставит лейаут `app`, гостю оставляет `default` |
+| `utils/app-nav.ts` | Разделы (`Сегодня` и `Чтение` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR) |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 
-- **Разделов продукта пока нет** (этап 2+): в рейле шесть пунктов, активен «Сегодня» (`/`),
-  остальные выключены и помечены «скоро». Когда появится раздел — в `utils/app-nav.ts`
-  у пункта снимается `soon` и добавляется `to`; рейл и палитра подхватят сами.
+- **Разделов продукта пока мало:** в рейле 7 пунктов. Активны «Сегодня» (`/`) и
+  «Чтение» (`/reading`, иконка `i-lucide-book-open`); остальные выключены и помечены
+  «скоро». Когда появляется раздел — в `utils/app-nav.ts` у пункта снимается `soon`
+  и добавляется `to`; рейл и палитра подхватывают сами.
+- **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
+  `/reading/12` подсвечивает «Чтение», а заголовок шапки показывает одно и то же
+  название раздела во всех его страницах (`to === '/'` сравнивается точно).
+- **Раздел «Чтение»:** страницы `/reading` (библиотека) и `/reading/:id` (читалка),
+  компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie
+  `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`.
 - **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
   администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
   в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.

@@ -7,6 +7,7 @@ import { FilesModule } from './files/files.module';
 import { VersionModule } from './version/version.module';
 import { HealthModule } from './health/health.module';
 import { AppOpensModule } from './app-opens/app-opens.module';
+import { BooksModule } from './books/books.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -19,6 +20,7 @@ import { UsersService } from './users/users.service';
     VersionModule,
     HealthModule,
     AppOpensModule,
+    BooksModule,
   ],
 })
 export class AppModule implements OnModuleInit {

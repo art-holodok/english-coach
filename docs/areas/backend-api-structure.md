@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,11 +10,12 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
+| `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 
 ## API Endpoints
@@ -77,6 +78,24 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `days` — всегда ровно 7 элементов, от 6 дней назад до сегодня (дни без открытий — `count: 0`), `date` — `YYYY-MM-DD` в локальной зоне сервера.
 - Агрегаты и разбивка считаются в SQL (SQLite `date()` / `datetime()`), строки таблицы в память не тянутся; «сегодня» и группировка используют одно представление времени, поэтому ответ не зависит от таймзоны Node.
 
+### Books
+
+Все эндпоинты под JWT (`JwtAuthGuard` на контроллере). Книга — личная библиотека, анонимно не видна.
+Детали контрактов, парсеры, лимиты и коды ошибок — **`docs/areas/books.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/books` | JWT | Загрузка книги (multipart `file`, `.epub`/`.fb2`, до 25 МБ) → элемент библиотеки |
+| GET | `/api/books` | JWT | Библиотека → `{ items }` с процентом прочитанного |
+| GET | `/api/books/:id` | JWT | Метаданные + оглавление (без тела глав) + прогресс |
+| GET | `/api/books/:id/chapters/:index` | JWT | Одна глава `{ index, title, html, length, total }` |
+| GET | `/api/books/:id/progress` | JWT | Текущая позиция чтения |
+| PATCH | `/api/books/:id/progress` | JWT | Сохранить позицию `{ chapterIndex, charOffset, percent }` |
+| DELETE | `/api/books/:id` | JWT | Мягкое удаление (`deletedAt`) |
+
+Файлы книг лежат на диске (`BOOKS_DIR`, в деплое `/data/books`), в БД — метаданные, главы и прогресс.
+Ошибки — `{ code, message }` (`unsupported_format`, `bad_archive`, `bad_xml`, `no_text`, `book_not_found`, `chapter_not_found`, 413 при превышении размера).
+
 ### Files
 
 Все эндпоинты под JWT. `fileKey` передаётся через query (`?fileKey=...`) для поддержки ключей со слэшами (напр. `uploads/abc_.png`). Прямая загрузка — multipart-поле `file`.
@@ -122,6 +141,16 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `dto/` — `ListFilesQueryDto`, `PresignedUploadRequestDto`, `PresignedDownloadQueryDto`, `UpdateFileMetaRequestDto`
 - AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), без sharp/ресайза
 
+### BooksModule
+
+- `books.service.ts` — `importBook()`, `list()`, `getDetail()`, `getChapter()`, `getProgress()`, `saveProgress()`, `remove()` (мягкое удаление); `MAX_BOOK_BYTES` = 25 МБ
+- `books.controller.ts` — все эндпоинты `/api/books/*` (JWT)
+- `books.storage.ts` — `booksDir()`, `saveBookFile()`, `removeBookFile()`; файл книги `<id>.<ext>`
+- `parsing/` — `epub.parser.ts` (container → OPF → spine), `fb2.parser.ts` (sections, кодировки), `html.util.ts` (санитайз до белого списка тегов), `types.ts` (`BookParseError` с `code`)
+- `entities/` — `books`, `book_chapters`, `reading_progress`
+- Миграция: `migrations/1796283536439-AddBooks.ts`
+- Зависимости: `fflate`, `fast-xml-parser`, `sanitize-html`, `iconv-lite`
+
 ### AppOpensModule
 
 - `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
@@ -147,6 +176,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `user` — пользователи (login, passwordHash, role, createdAt, updatedAt)
 - `file` — метаданные файлов (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
 - `app_opens` — открытия приложения (id, occurred_at + индекс, source) — счётчик метрики D25
+- `books` / `book_chapters` / `reading_progress` — библиотека чтения (метаданные книги, санитизированный HTML глав, позиция чтения)
 
 ## Env / .env.local
 

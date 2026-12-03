@@ -79,6 +79,7 @@ DESIGN.md              правила интерфейса
 | Переменные окружения (backend / frontend / e2e / прод) | `docs/areas/env-vars.md` |
 | API-эндпоинты, модули, guard'ы | `docs/areas/backend-api-structure.md` |
 | Схема БД, режимы (synchronize / миграции) | `docs/areas/database-structure.md` |
+| Библиотека чтения: API книг, парсеры EPUB/FB2, `/reading` | `docs/areas/books.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |

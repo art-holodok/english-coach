@@ -9,6 +9,9 @@
  *
  * Правило: каждая новая вариация компонента сначала появляется тут.
  */
+import { READER_DEFAULT_PREFS, type ReaderPrefs } from '~/composables/useReaderPrefs';
+import type { BookListItem, ChapterRef } from '~/utils/reading';
+
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
 const { isDark } = useThemeMode();
@@ -41,6 +44,50 @@ const roleItems = [
 ];
 const demoLoading = ref(false);
 const demoChecked = ref(true);
+
+/* ── Библиотека чтения: образцы для «Чтения» ──────────────────────────────
+   Настройки чтения здесь живут в локальном ref, а не в cookie: витрина
+   показывает вид панели и не должна менять настоящие предпочтения читалки. */
+const demoBookRead: BookListItem = {
+  id: 1,
+  title: 'The Old Man and the Sea',
+  author: 'Ernest Hemingway',
+  format: 'epub',
+  chapters: 24,
+  percent: 42.5,
+  chapterIndex: 10,
+  createdAt: '2026-11-20T09:00:00.000Z',
+  updatedAt: '2026-12-01T18:20:00.000Z',
+};
+
+const demoBookNew: BookListItem = {
+  ...demoBookRead,
+  id: 2,
+  title: 'Animal Farm',
+  author: 'George Orwell',
+  format: 'fb2',
+  chapters: 10,
+  percent: 0,
+  chapterIndex: 0,
+};
+
+const readerPrefs = ref<ReaderPrefs>({ ...READER_DEFAULT_PREFS });
+
+const demoChapters: ChapterRef[] = [
+  { index: 0, title: 'Chapter One' },
+  { index: 1, title: 'Chapter Two' },
+  { index: 2, title: '' },
+];
+
+const demoChapterIndex = ref(1);
+
+const demoChapterHtml =
+  '<h2>Chapter Two</h2>'
+  + '<p>He was an old man who fished alone in a skiff in the Gulf Stream and he had gone '
+  + 'eighty-four days now without taking a fish. <em>Eighty-four</em> days.</p>'
+  + '<blockquote><p>“Everything about him was old except his eyes.”</p></blockquote>'
+  + '<p>The boy loved him, and the old man trusted the sea.</p>'
+  + '<ul><li>first</li><li>second</li></ul>';
 </script>
 
 <template>
@@ -213,6 +260,77 @@ const demoChecked = ref(true);
             с основным действием на экране.
           </p>
         </UCard>
+      </div>
+    </section>
+
+    <!-- Чтение: пункт рейла, карточка книги, настройки, оглавление, текст главы -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Чтение</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Чтение»: пункт рейла, карточка книги в библиотеке,
+        настройки типографики, оглавление и текст главы. Один и тот же вид
+        используется на <code class="font-mono text-xs">/reading</code> и в читалке.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-2 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Пункт рейла</p>
+          <div class="max-w-56 space-y-1">
+            <UButton
+              to="/reading"
+              icon="i-lucide-book-open"
+              color="neutral"
+              variant="soft"
+              class="justify-start text-primary"
+              block
+            >
+              Чтение
+            </UButton>
+            <UButton icon="i-lucide-book-open" color="neutral" variant="ghost" class="justify-start" block>
+              Чтение (не активен)
+            </UButton>
+            <UButton icon="i-lucide-message-circle" disabled color="neutral" variant="ghost" class="justify-start" block>
+              Занятия
+              <template #trailing>
+                <UBadge class="ml-auto" color="neutral" variant="subtle" size="sm">скоро</UBadge>
+              </template>
+            </UButton>
+          </div>
+          <p class="text-xs text-muted">
+            Активный пункт — `variant="soft"` и цвет `primary`; выключенный раздел — бейдж «скоро».
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Карточка книги</p>
+          <ReadingBookCard :book="demoBookRead" primary />
+          <ReadingBookCard :book="demoBookNew" />
+          <p class="text-xs text-muted">
+            Сверху — книга с прогрессом 42% и кнопкой «Продолжить» (единственная
+            primary на экране), ниже — новая («Читать», нейтральная).
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Настройки чтения</p>
+          <ReadingSettingsPanel
+            :prefs="readerPrefs"
+            @update="(patch) => (readerPrefs = { ...readerPrefs, ...patch })"
+            @reset="readerPrefs = { ...READER_DEFAULT_PREFS }"
+          />
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Оглавление и текст главы</p>
+          <ReadingChapterList
+            :chapters="demoChapters"
+            :current="demoChapterIndex"
+            @select="(index) => (demoChapterIndex = index)"
+          />
+          <div class="rounded-lg bg-elevated/40 p-4">
+            <ReadingTextBody :html="demoChapterHtml" title="Chapter Two" :prefs="readerPrefs" />
+          </div>
+        </div>
       </div>
     </section>
 

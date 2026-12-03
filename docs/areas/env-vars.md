@@ -19,6 +19,7 @@ compose читает его через `--env-file env`.
 | `DB_TYPE` | `sqlite` | `sqlite` или `postgres` (прод — sqlite) |
 | `DB_SYNCHRONIZE` | `true` | `true` — схема из сущностей (dev), `false` — миграции (прод) |
 | `DB_SQLITE_PATH` | `./data/database.sqlite` | Путь к файлу SQLite (в докере — `/data/tutor.sqlite`) |
+| `BOOKS_DIR` | пусто | Куда складывать файлы книг (EPUB/FB2). Пусто = папка `books/` рядом с файлом SQLite (в докере — `/data/books`, тот же том, что и база). Отдельная переменная нужна только чтобы унести файлы книг в другое место — в проде дефолт уже правильный, поэтому в `docker/env` её можно не задавать |
 | `DB_HOST` / `DB_PORT` / `DB_USERNAME` / `DB_PASSWORD` / `DB_DATABASE` | — | Только для `DB_TYPE=postgres` (опция, в проде не используется) |
 | `JWT_SECRET` | `dev-secret-change-me` | **Обязательно менять в проде** |
 | `COOKIE_SECURE` | пусто | `true` в проде (HTTPS); в dev включается автоматически как `false` |
@@ -70,6 +71,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `APP_ENCRYPTION_KEY` | Шифрование чувствительных полей (задел) |
 | `BRAND_TITLE`, `BRAND_SUBTITLE` | Название в интерфейсе, PWA и заголовке вкладки |
 | `LLM_PROXY_URL`, `OPENROUTER_API_KEY` | Доступ к LLM через прокси (D27), на этапе 1 не используется |
+| `BOOKS_DIR` | **Не требуется:** пусто → `/data/books` в том же томе `./volumes/data:/data`, что и SQLite (бэкап и переезд — одной папкой). Задавать, только если файлы книг надо вынести из этого тома |
 
 Список и значения на сервере: `ssh tutor 'sudo cat /srv/tutor/docker/env'`
 (файл намеренно не в git).

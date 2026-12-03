@@ -71,3 +71,6 @@ docker/env
 docker/env.*
 !docker/env.tutor.example
 docker/volumes/
+
+# --- Библиотека чтения: файлы книг (рантайм-данные, не в git) ---
+apps/backend/data/books/

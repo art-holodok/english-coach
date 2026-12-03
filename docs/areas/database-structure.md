@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление) и File (мета файлов в файловом сервисе).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий) и три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress (см. `docs/areas/books.md`).
 
 ## Ключевые файлы
 
@@ -18,11 +18,12 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/ensure-database.ts` | Унаследовано из шаблона: автосоздание БД при старте через maintenance-базу `postgres`. Для sqlite — no-op, в проекте не используется |
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`1740613433000-InitSchema.ts`, `1787755508525-AddFileEntity.ts`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
 | `apps/backend/src/files/entities/file.entity.ts` | File entity |
+| `apps/backend/src/books/entities/` | Book / BookChapter / ReadingProgress entity |
 
 ## Сущности
 
@@ -54,6 +55,51 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | userId | integer | nullable |
 | createdAt | datetime | — |
 | updatedAt | datetime | — |
+
+### Books / BookChapter / ReadingProgress
+
+Библиотека чтения (семантика и API — `docs/areas/books.md`). Текст глав хранится
+**в БД** (санитизированный HTML), исходный файл книги — на диске (`BOOKS_DIR`,
+в деплое `/data/books`, тот же том, что SQLite).
+
+`books` — загруженная книга. `deleted_at` — мягкое удаление: строка и главы
+остаются, TypeORM сам исключает их из обычных выборок.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| title | varchar(512) | not null |
+| author | varchar(512) | not null, default '' |
+| format | varchar(16) | not null, `epub` \| `fb2` |
+| file_name | varchar(255) | default '', имя файла в `BOOKS_DIR` (`<id>.<ext>`) |
+| file_size | integer | default 0, байты |
+| chapter_count | integer | default 0 (библиотека не джойнит главы ради счётчика) |
+| created_at / updated_at | datetime | — |
+| deleted_at | datetime | nullable — мягкое удаление |
+
+`book_chapters` — главы по порядку чтения. Уникальность `(book_id, chapter_index)`,
+каскад от книги, индекс `IDX_book_chapters_book_id`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| book_id | integer | FK → `books.id`, `ON DELETE CASCADE` |
+| chapter_index | integer | not null, с нуля; unique вместе с `book_id` |
+| title | varchar(512) | default '' |
+| html | text | санитизированный HTML (белый список тегов, без атрибутов) |
+| length | integer | default 0 — длина текста в символах (процент и восстановление позиции) |
+
+`reading_progress` — одна строка на книгу (`book_id` unique): глава + смещение в
+символах + процент. К `userId` не привязана (владелец один), каскад от книги.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| book_id | integer | unique, FK → `books.id`, `ON DELETE CASCADE` |
+| chapter_index | integer | default 0 |
+| char_offset | integer | default 0 — смещение внутри главы в символах |
+| percent | real | default 0, 0–100 |
+| updated_at | datetime | — |
 
 ## Режимы и миграции
 
@@ -89,6 +135,8 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 
 - `1740613433000-InitSchema.ts` — вся схема каркаса (таблица `user`).
 - `1787755508525-AddFileEntity.ts` — таблица `file` (мета файлов, S3-совместимое хранилище).
+- `1796192077384-AddAppOpens.ts` — таблица `app_opens` (+ индекс по `occurred_at`).
+- `1796283536439-AddBooks.ts` — `books`, `book_chapters`, `reading_progress` (+ `IDX_book_chapters_book_id`).
 
 ## Seeding
 

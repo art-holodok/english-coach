@@ -4,14 +4,13 @@
 
 ## Todo
 
-1. [reader_library_and_reading.md](todo/reader_library_and_reading.md) — читалка, часть 1: новый раздел «Чтение» в рейле, загрузка EPUB/FB2, парсинг книги в главы на сервере, `/reading` и `/reading/:id`, настройки типографики, синхрон прогресса чтения (миграция `books`/`book_chapters`/`reading_progress`)
-2. [reader_word_lookup.md](todo/reader_word_lookup.md) — читалка, часть 2: офлайн-словарь en-ru (koreader-dicts, StarDict→клиент), тап по слову → перевод, «В словарь» → `lexemes` с контекстом-предложением; абзац — неактивная кнопка до LLM
-3. [cards_srs_review.md](todo/cards_srs_review.md) — карточки, часть 1: FSRS (`ts-fsrs`), две карточки на лексему (слово→перевод и перевод→слово), дневной лимит новых в `settings` (дефолт 10), режим выбора из вариантов, экран повторения `/cards`; продукция — позже с LLM
-4. [cards_intake_and_list.md](todo/cards_intake_and_list.md) — карточки/словарь, часть 2: отдельный раздел «Словарь» в рейле — список слов и чанков, ручное добавление с переводом и контекстом, поиск/фильтры, правка перевода, удаление
-5. [llm_gateway.md](todo/llm_gateway.md) — шлюз к OpenRouter через прокси VPN-gateway (D27), только `:free`-модели, live-стрим и JSON-Zod, журнал `llm_calls`, дневной лимит токенов, `GET /api/llm/health`; без UI
-6. [chat_sessions_profile.md](todo/chat_sessions_profile.md) — чат с репетитором: профиль (уровень/цели/ошибки — вручную), сессии и сообщения, SSE-стриминг через Nitro, промпт из профиля + последние 20 сообщений, экраны `/chat`, `/chat/:id`; раздел «Занятия» становится активным
-7. [error_tracking_core.md](todo/error_tracking_core.md) — журнал ошибок (`error_topics`/`error_events`), фоновая дистилляция после сессий, агрегаты «на 100 слов» с затуханием, «темы в фокусе», автоматический уровень с гистерезисом (D29)
-8. [progress_and_error_drills.md](todo/progress_and_error_drills.md) — экран «Прогресс» (темы, тренды, свои примеры), мини-отработки «исправь предложение» на реальных ошибках, карточка на «Сегодня», мягкая коррекция в чате с тумблером «Разбор»
+1. [reader_word_lookup.md](todo/reader_word_lookup.md) — читалка, часть 2: офлайн-словарь en-ru (koreader-dicts, StarDict→клиент), тап по слову → перевод, «В словарь» → `lexemes` с контекстом-предложением; абзац — неактивная кнопка до LLM
+2. [cards_srs_review.md](todo/cards_srs_review.md) — карточки, часть 1: FSRS (`ts-fsrs`), две карточки на лексему (слово→перевод и перевод→слово), дневной лимит новых в `settings` (дефолт 10), режим выбора из вариантов, экран повторения `/cards`; продукция — позже с LLM
+3. [cards_intake_and_list.md](todo/cards_intake_and_list.md) — карточки/словарь, часть 2: отдельный раздел «Словарь» в рейле — список слов и чанков, ручное добавление с переводом и контекстом, поиск/фильтры, правка перевода, удаление
+4. [llm_gateway.md](todo/llm_gateway.md) — шлюз к OpenRouter через прокси VPN-gateway (D27), только `:free`-модели, live-стрим и JSON-Zod, журнал `llm_calls`, дневной лимит токенов, `GET /api/llm/health`; без UI
+5. [chat_sessions_profile.md](todo/chat_sessions_profile.md) — чат с репетитором: профиль (уровень/цели/ошибки — вручную), сессии и сообщения, SSE-стриминг через Nitro, промпт из профиля + последние 20 сообщений, экраны `/chat`, `/chat/:id`; раздел «Занятия» становится активным
+6. [error_tracking_core.md](todo/error_tracking_core.md) — журнал ошибок (`error_topics`/`error_events`), фоновая дистилляция после сессий, агрегаты «на 100 слов» с затуханием, «темы в фокусе», автоматический уровень с гистерезисом (D29)
+7. [progress_and_error_drills.md](todo/progress_and_error_drills.md) — экран «Прогресс» (темы, тренды, свои примеры), мини-отработки «исправь предложение» на реальных ошибках, карточка на «Сегодня», мягкая коррекция в чате с тумблером «Разбор»
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -21,6 +20,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [reader_library_and_reading.md](done/reader_library_and_reading.md) — читалка, часть 1: раздел «Чтение», загрузка EPUB/FB2, парсинг в главы, `/reading` и `/reading/:id`, типографика, прогресс (2026-12-03)
 
 - [nav_link_tap_target.md](done/nav_link_tap_target.md) — ссылка «Компоненты» в шапке: `size="lg"` → 144×36 на 768 (порог 36×36 соблюдён), шапка не переполняется (`layouts/default.vue`) — fast lane (2026-12-02)
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { APP_SECTIONS, type AppNavItem, type PaletteGroup } from '~/utils/app-nav';
+import { APP_SECTIONS, sectionPathMatches, type AppNavItem, type PaletteGroup } from '~/utils/app-nav';
 import { useAuth } from '~/composables/useAuth';
 import { useBranding } from '~/composables/useBranding';
 
@@ -37,16 +37,19 @@ const serviceLinks = computed<AppNavItem[]>(() => [
   ...(isAdmin.value ? [{ label: 'Админка', icon: 'i-lucide-layout-dashboard', to: '/admin' }] : []),
 ]);
 
-/** Заголовок в шапке — подпись текущего раздела. */
+/** Заголовок в шапке — подпись текущего раздела (у вложенных путей — свой раздел). */
 const pageTitle = computed(() => {
-  const current = [...APP_SECTIONS, ...serviceLinks.value].find((item) => item.to === route.path);
+  const current = [...APP_SECTIONS, ...serviceLinks.value].find((item) =>
+    sectionPathMatches(item.to, route.path),
+  );
   return current?.label ?? 'Сегодня';
 });
 
 const brandTagline = computed(() => brandSubtitle.value || 'Личный репетитор');
 const userInitial = computed(() => (user.value?.login?.trim().charAt(0) || '?').toUpperCase());
 
-const isActive = (to?: string) => !!to && route.path === to;
+/** Активный пункт: `/reading` подсвечен и внутри читалки `/reading/12`. */
+const isActive = (to?: string) => sectionPathMatches(to, route.path);
 
 /**
  * Палитра команд: переходы по существующим разделам и действия. Разделы «скоро»

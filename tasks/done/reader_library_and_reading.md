@@ -53,3 +53,15 @@
 - Ручной сценарий (основной агент или `test-runner`, стенд поднимает основной агент): загрузить реальный EPUB и FB2 → книга в библиотеке, текст читается, навигация по главам работает, позиция сохраняется после перезагрузки, вторая вкладка/устройство открывает ту же позицию; загрузить `.txt` и битый zip → 400 с текстом ошибки.
 - `npm run ui:check:*` и `npm run design:check:*` — без новых ошибок (витрина и `/reading`).
 - E2E (по желанию, отдельным проходом `e2e-writer`): загрузка файла из `e2e/fixtures/` → открытие книги → переключение главы.
+
+---
+
+## Реализация (batch, 2026-12-03)
+
+- **Что сделано**: новый модуль `books` на бэкенде (сущности `books`/`book_chapters`/`reading_progress`, миграция `AddBooks`, парсеры EPUB через `fflate`+`fast-xml-parser` и FB2 через `iconv-lite`, санитайз `sanitize-html`, лимиты 25 МБ файл / 100 МБ распакованного, хранение в `BOOKS_DIR`), все ручки `/api/books*` под JWT. Фронт: раздел «Чтение» в рейле, `/reading` (библиотека, загрузка + drag&drop, удаление через `UModal`), `/reading/:id` (колонка ≤68ch, навигация глав, оглавление, настройки типографики в cookie, прогресс с debounce и восстановлением позиции), блок «Чтение» на витрине `/design`.
+- **Файлы**: `apps/backend/src/books/**`, `apps/backend/src/migrations/1796283536439-AddBooks.ts`, `apps/backend/src/{app.module.ts,database/entities.ts,package.json,.env}`, `apps/frontend/app/pages/reading/**`, `apps/frontend/app/components/reading/**`, `apps/frontend/app/composables/useReaderPrefs.ts`, `apps/frontend/app/utils/{reading.ts,app-nav.ts}`, `apps/frontend/app/layouts/app.vue`, `apps/frontend/app/pages/design.vue`, `e2e/tests/reading-library.spec.ts`, `e2e/tests/helpers/book-fixtures.ts`, `e2e/.env`, docs.
+- **E2E**: `e2e/tests/reading-library.spec.ts` — 8 тестов зелёно (6 API + 2 браузерных).
+- **Docs**: обновлены (`docs/areas/books.md` новый, `backend-api-structure.md`, `database-structure.md`, `env-vars.md`, `frontend-structure.md`, `testing.md`, `tutor/70-runbook.md`, `tutor/90-state.md`, `context-index.md`, `agents.md`).
+- **Коммит**: `c48ed06`.
+- **Проверка**: `tsc --noEmit` (backend), `vue-tsc --noEmit` (frontend), миграция применяется на чистой БД, приёмка вида PASS (3 итерации: гидрация, тап-таргеты, выравнивание колонки, `UModal`+Esc), e2e зелёно.
+- **Замечено на будущее**: baseline-находки шапки/рейла (тап-таргеты 32px, `label-content-name-mismatch` кнопки «Найти») — вне этой задачи; в dev-БД остались демо-книги id 2 и 4 для ручной проверки.

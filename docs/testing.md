@@ -36,6 +36,7 @@ npm run dev            # пользователь: backend :3001 + frontend :300
 
 npm run test:e2e                                                          # все тесты
 npm run test:e2e -- e2e/tests/basic.spec.ts                               # один файл
+npm run test:e2e -- reading-library                                       # по подстроке пути (библиотека книг/читалка)
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
 ```
@@ -52,8 +53,17 @@ e2e/
 ├── global-setup.ts    # проверка backend, нормализация пароля админа
 ├── fixtures.ts        # connectedBrowser/connectedPage: CDP или headless по env
 └── tests/
-    └── basic.spec.ts  # вход в админку → создание пользователя → счётчик на публичной
+    ├── basic.spec.ts            # вход в админку → создание пользователя → счётчик на публичной
+    ├── app-opens.spec.ts        # счётчик открытий: запись и статистика
+    ├── reading-library.spec.ts  # книги: загрузка EPUB/FB2/битого файла, главы, прогресс, удаление + UI библиотеки и читалки
+    └── helpers/
+        └── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
 ```
+
+В `reading-library.spec.ts` API-часть (axios) идёт всегда, браузерная — только при
+`E2E_USE_BROWSER=true` (иначе `describe.skip`: фикстура `connectedPage` бросает
+исключение до проверки условий). Каждый прогон загружает свои книги с уникальным
+названием (`RUN_ID`) и удаляет только их — от библиотеки в dev-БД тест не зависит.
 
 ## Два стиля
 
@@ -90,6 +100,8 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 4. API-вызовы — через `axios` с `proxy: false` (см. ниже), не через `page.evaluate()`.
 5. Не дублируй сценарии: расширяй существующую спеку, если проверка того же потока.
 6. Новый файл — `e2e/tests/<feature>.spec.ts`.
+7. Тестовые данные генерируй в памяти (`e2e/tests/helpers/`, образец — `book-fixtures.ts`):
+   бинарные фикстуры в git не кладём, файл на диске не нужен — `FormData` собирается из `Buffer`.
 
 ## Грабли окружения
 
