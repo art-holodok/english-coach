@@ -5,7 +5,9 @@ import { Repository } from 'typeorm';
 import { LlmService } from '../llm/llm.service';
 import type { LlmStreamEvent } from '../llm/llm.types';
 import { DistillService } from '../errors/distill.service';
+import { ProgressService } from '../errors/progress.service';
 import { ProfileService } from '../profile/profile.service';
+import { SettingsService } from '../settings/settings.service';
 import { SessionEntity } from './entities/session.entity';
 import { SessionMessageEntity } from './entities/session-message.entity';
 import { PromptService } from './prompt.service';
@@ -149,6 +151,8 @@ export class ChatService {
     private readonly prompts: PromptService,
     private readonly profile: ProfileService,
     private readonly distill: DistillService,
+    private readonly settings: SettingsService,
+    private readonly progress: ProgressService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -260,14 +264,29 @@ export class ChatService {
     const userMessage = await this.saveUserMessage(session, dto);
 
     // 2. Промпт: профиль + окно истории (уже вместе с этой репликой).
-    const [history, profile] = await Promise.all([
+    const [history, profile, chatSettings] = await Promise.all([
       this.messages.find({ where: { sessionId: session.id }, order: { id: 'ASC' } }),
       this.profile.get(),
+      this.settings.getChat(),
     ]);
+
+    // «Темы в фокусе» — только в режиме «Разбор» (D29): в свободном разговоре
+    // статистика в промпт не попадает вообще.
+    const focus = chatSettings.coaching ? await this.progress.focus() : [];
+
     const prompt = this.prompts.build(
       profile,
       { title: session.title, summary: this.summaryText(session.summaryJson) },
       history,
+      { focus },
+    );
+
+    // Состав промпта — только в `debug` и без текстов: ни реплик ученика, ни
+    // ответов модели (D27: free-модели могут логировать запросы).
+    this.logger.debug(
+      `Промпт занятия ${session.id}: сообщений=${prompt.length - 1} ` +
+        `разбор=${chatSettings.coaching ? 'on' : 'off'} ` +
+        `фокус=${focus.length > 0 ? focus.map((topic) => topic.code).join(',') : 'нет'}`,
     );
 
     // 3. Поток.

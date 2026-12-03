@@ -80,11 +80,11 @@ DESIGN.md              правила интерфейса
 | API-эндпоинты, guard'ы, seeding | `docs/areas/backend-api-structure.md` |
 | Структура Nest-модулей (сервисы, DTO, миграции) | `docs/areas/backend-modules.md` |
 | Схема БД, режимы (synchronize / миграции) | `docs/areas/database-structure.md` |
-| Таблицы и колонки (все сущности) | `docs/areas/database-entities.md` |
+| Таблицы и колонки (все сущности) | `docs/areas/database-entities.md` (библиотека/словарь/карточки) и `docs/areas/database-entities-learning.md` (занятия/ошибки/настройки) |
 | Библиотека чтения: API книг, парсеры EPUB/FB2, `/reading` | `docs/areas/books.md` |
 | Карточки повторения: FSRS (`ts-fsrs`), очередь и оценки, `/cards`, настройки | `docs/areas/cards.md` |
 | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), `llm_calls`, дневной лимит, `/api/llm/health` | `docs/areas/llm.md` |
-| Учёт ошибок и уровень (D29): `error_topics`/`error_events`, фоновая дистилляция, `GET /api/progress*`, гистерезис | `docs/areas/errors.md` |
+| Учёт ошибок, прогресс и отработки (D29): `error_topics`/`error_events`, фоновая дистилляция, `GET /api/progress*`, `GET/POST /api/drills*`, статусы тем, гистерезис | `docs/areas/errors.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |

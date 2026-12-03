@@ -43,6 +43,7 @@ npm run test:e2e -- dictionary                                            # сл
 npm run test:e2e -- llm-health                                            # шлюз к LLM: GET /api/llm/health (401, форма ответа, кэш, нет утечки ключа)
 npm run test:e2e -- chat-sessions-profile                                  # занятия с репетитором: профиль, сессии, SSE-поток, экран /chat
 npm run test:e2e -- error-tracking                                         # учёт ошибок: /api/progress*, справочник тем, журнал, фокус, сочинение, read-only уровень
+npm run test:e2e -- progress-drills                                        # прогресс и отработки: /api/drills*, тумблер chat.coaching, topics[] витрины, экран /progress
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
 ```
@@ -68,6 +69,7 @@ e2e/
     ├── llm-health.spec.ts       # шлюз к LLM: 401 без JWT/с мусорным токеном, форма ответа health, только `:free`, кэш 60 с, отсутствие ключа в ответе
     ├── chat-sessions-profile.spec.ts # занятия: профиль (идемпотентный GET, частичный PATCH, read-only `level`, 400), сессии (список/переименование/мягкое удаление), SSE-поток реплики, UI `/chat` и `/chat/:id`
     ├── error-tracking.spec.ts   # учёт ошибок и прогресса: 401, справочник тем, витрина и её идемпотентность, фокус, журнал с листанием, `POST /api/progress/essay` (202), read-only `level` в `PATCH /api/profile`
+    ├── progress-drills.spec.ts  # прогресс и отработки: 401 на `/api/drills*`, задания без эталона, границы `topic`, проверка попытки с идемпотентностью и событиями `drill`, `/api/drills/today`, `topics[]` в витрине, тумблер `chat.coaching`, экран `/progress`
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
@@ -137,7 +139,8 @@ query-параметрах URL с переживанием перезагруз�
 только дописывается).
 
 `error-tracking.spec.ts` — 7 кейсов, чистый API (axios к backend), браузер не
-нужен: у учёта ошибок пока нет экрана (он в `progress_and_error_drills`). Спека
+нужен: сами ручки не зависят от экрана (UI `/progress` проверяет
+`progress-drills.spec.ts`). Спека
 **не требует живого провайдера**: без ключа воркер дистилляции уходит в
 `llm_unavailable` → ретраи → `failed`, поэтому ни один тест не ждёт ни одного
 события в журнале (пустой журнал — норма). Проверяется детерминированное: 401 на
@@ -149,6 +152,21 @@ read-only `level` в `PATCH /api/profile`. Данные: в журнал нич�
 (ручки создания нет — только фон), сочинение ставится один раз с чистым коротким
 текстом (его `word_count` попадает в знаменатель «на 100 слов»), профиль
 возвращается снимком. Устройство модуля — `docs/areas/errors.md`.
+
+`progress-drills.spec.ts` — 6 кейсов (5 API + 1 UI): 401 на всех `/api/drills*`,
+задания `GET /api/drills` (≤ 5, **без** `correction`, `eventId`/`templateIndex`,
+неизвестная тема — 404, пустой `topic` — 400), проверка попытки (часть ответов
+неверна → события `source='drill'` в журнале, повтор с тем же `startedAt` — тот же
+ответ без дублей, верная попытка — `success`, `closed` и отметка в
+`settings.drills.last`), `GET /api/drills/today` (тема из `focus` или `null`,
+`date`/`drilledToday`), `GET /api/progress` (форма `topics[]`: `status` из трёх
+значений, `sparkline` из восьми чисел, `totals.lexemes`/`weekEvents` числами) и
+тумблер `chat.coaching` (сохраняется/читается обратно, `drills` клиентом не
+правится). UI-кейс — `/progress`: сводка или пустое состояние «мало данных»,
+тема ведёт в `/progress/drill/:topic`, карточка на «Сегодня» совпадает с API.
+Промпт чата e2e не читает (выход модели недетерминирован) — режим проверяется по
+`debug`-логу (`разбор=on|off`). Устройство — `docs/areas/errors.md`,
+`docs/areas/chat.md`.
 
 ## Два стиля
 

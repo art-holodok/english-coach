@@ -28,13 +28,14 @@
 | `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM: режимы БД, миграции, seeding, скрипты | Изменения схемы |
-| `areas/database-entities.md` | Все таблицы (колонки, ограничения, индексы) | Добавление/правка сущности |
+| `areas/database-entities.md` | Таблицы библиотеки, словаря и карточек (колонки, ограничения, индексы) | Добавление/правка сущности |
+| `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек и `llm_calls` | Ошибки/прогресс/чат и `settings` |
 | `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
 | `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление) | Перевод слова и работа со словарём |
 | `areas/cards.md` | Карточки повторения: модель, FSRS (`ts-fsrs`), очередь дня, оценки, настройки, `/cards` | Работа с карточками/повторением |
-| `areas/chat.md` | Занятия с репетитором: `learner_profile`, `sessions`, `session_messages`, `POST /api/sessions/:id/messages` (SSE), промпт из профиля, экраны `/chat` и `/chat/:id` | Работа с чатом и профилем |
-| `areas/errors.md` | Учёт ошибок и уровень (D29): справочник `error_topics`, журнал `error_events`, очередь `distill_jobs` и фоновый воркер, `GET /api/progress*`, гистерезис `LevelService` | Сбор ошибок, прогресс, автоматический уровень |
+| `areas/chat.md` | Занятия с репетитором: `learner_profile`, `sessions`, `session_messages`, `POST /api/sessions/:id/messages` (SSE), промпт из профиля + «темы в фокусе» и правила коррекции (тумблер `chat.coaching`), экраны `/chat` и `/chat/:id` | Работа с чатом и профилем |
+| `areas/errors.md` | Учёт ошибок, прогресс и отработки (D29): справочник `error_topics`, журнал `error_events`, очередь `distill_jobs` и фоновый воркер, `GET /api/progress*` (темы, тренды, статусы, спарклайн), правило «закрыто», `GET/POST /api/drills*`, гистерезис `LevelService` | Сбор ошибок, прогресс, отработки, автоматический уровень |
 | `areas/admin-panel.md` | Админ-панель: layout, роуты, навигация | Правки админки |
 
 Правило: у каждого факта один владелец. Инфраструктура — `tutor/70-runbook.md`,

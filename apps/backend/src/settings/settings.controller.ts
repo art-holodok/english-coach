@@ -10,8 +10,13 @@ import { UpdateSettingsDto } from './dto/update-settings.dto';
  * под пользователем остаются цели, методика и ручные пометки; FSRS-состояние
  * и статистика — производные и правятся автоматикой).
  *
- *   GET   /api/settings   → `{ cards: { newPerDay: 10 } }`
+ *   GET   /api/settings   → `{ cards: { newPerDay }, chat: { coaching }, drills: { last } }`
  *   PATCH /api/settings   → то же после частичного обновления
+ *
+ * `chat.coaching` — тумблер «Разбор» / «Свободный разговор»: во втором режиме
+ * промпт репетитора не получает «темы в фокусе» и правила коррекции (D29).
+ * `drills.last` (`{ код темы: 'YYYY-MM-DD' }`) клиент не правит — это отметки
+ * сервера после отработки, поэтому в `PATCH` их нет.
  */
 @Controller('settings')
 @UseGuards(JwtAuthGuard)

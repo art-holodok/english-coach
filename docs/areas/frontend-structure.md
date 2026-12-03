@@ -45,7 +45,11 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
 │   │   │   ├── index.vue       # Занятия: список, «Новое занятие», пустое состояние, настройки профиля
-│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter), «Стоп», автоскролл, ошибка + «Повторить»
+│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить»
+│   │   ├── progress/
+│   │   │   ├── index.vue       # «Прогресс»: сводка навыков, неделя, счётчики, список тем, деталь темы
+│   │   │   └── drill/
+│   │   │       └── [topic].vue # Мини-отработка: по одному заданию, Enter — проверить/далее, итог
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -59,7 +63,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
-│   │   └── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel
+│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle
+│   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem, TodayDrillCard
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -75,6 +80,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
+│   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*`, подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
@@ -159,6 +165,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/dictionary` | `app/pages/dictionary/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat` | `app/pages/chat/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat/:id` | `app/pages/chat/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/progress` | `app/pages/progress/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/progress/drill/:topic` | `app/pages/progress/drill/[topic].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
 | `/design` | `app/pages/design.vue` | `default` гостю / `app` вошедшему | No (витрина дизайн-системы) |
@@ -208,6 +216,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   страничный шорткат, фокус — внутрь диалога). Компоненты —
   `components/dictionary/`, типы — `utils/lexemes.ts`, подписи и пределы —
   `utils/dictionary.ts`, API — `docs/areas/lexemes.md`.
+- **Раздел «Прогресс» в рейле не появляется намеренно** (D29: прогресс смотрят по
+  запросу): входы — пункт «Прогресс» в меню профиля шапки (`layouts/app.vue`) и
+  карточка «Отработать 5 минут» на «Сегодня». `/progress` — сводка (три навыка с
+  изменением за месяц, строка недели, счётчики), список тем (спарклайн, статус
+  без «красных двоек», первые две — в фокусе, остальные под «Показать все») и
+  деталь темы с примерами `excerpt → correction`; `/progress/drill/:topic` —
+  отработка по одному заданию. Данные — один `useAsyncData` (`/api/progress`);
+  компоненты — `components/progress/`, типы и подписи — `utils/progress.ts`, API и
+  правила статусов — `docs/areas/errors.md`.
 - **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
   администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
   в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.

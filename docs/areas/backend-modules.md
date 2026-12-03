@@ -64,27 +64,31 @@
 
 ### SettingsModule
 
-- `settings.service.ts` — `get()`/`getCards()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200)
+- `settings.service.ts` — `get()`/`getCards()`/`getChat()`/`getDrills()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200), `markDrillDone()` (пишет `drills.last[topic] = YYYY-MM-DD`, зовётся только сервером), `todayDate()` (часовой пояс экранов)
 - `settings.controller.ts` — `/api/settings` (JWT)
-- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number } }`
+- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number }, chat?: { coaching?: boolean } }`; `drills` намеренно нет — клиент отметки не правит
 - `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
-- Сервис экспортируется: его читает `CardsModule` (дневной лимит), дальше прочитает методика
+- Сервис экспортируется: его читают `CardsModule` (дневной лимит), `ChatModule` (тумблер `chat.coaching` при сборке промпта) и `ErrorsModule` (отметка `drills.last`)
 
 ### ProfileModule / ChatModule
 
 - `profile/` — `GET/PATCH /api/profile`: `get()` создаёт строку `id = 1`, если её нет; `update()` частичный и **без `level`** (поле только для чтения, D29: присланное тихо отбрасывается `whitelist`). История уровней и `level_signals_json` пополняются `LevelService` (`errors/level.service.ts`). Пределы — `dto/update-profile.dto.ts`, таблица — `entities/learner-profile.entity.ts`
-- `chat/` — `chat.service.ts` (создание/список/детали/переименование/мягкое удаление + `streamReply()`, после ответа ассистента — `void distill.enqueue({ source: 'chat', sourceId: userMessage.id, ... })`), `prompt.service.ts` (`HISTORY_WINDOW` = 20), `sse.ts` (заголовки и запись событий), `chat.controller.ts` (`POST :id/messages` — `@Res()`), `dto/session.dto.ts` (`MESSAGE_MAX` = 8000, `SESSION_TITLE_MAX` = 200, `retry?`)
+- `chat/` — `chat.service.ts` (создание/список/детали/переименование/мягкое удаление + `streamReply()`: читает `settings.chat.coaching`, при включённом разборе тянет `ProgressService.focus()` и передаёт в промпт, пишет `debug`-лог состава промпта без текстов; после ответа ассистента — `void distill.enqueue({ source: 'chat', sourceId: userMessage.id, ... })`), `prompt.service.ts` (`HISTORY_WINDOW` = 20; блок «Темы в фокусе» ≤2 + правила мягкой коррекции, только при `coaching`), `sse.ts` (заголовки и запись событий), `chat.controller.ts` (`POST :id/messages` — `@Res()`), `dto/session.dto.ts` (`MESSAGE_MAX` = 8000, `SESSION_TITLE_MAX` = 200, `retry?`)
 - Миграция: `migrations/1796500000000-AddChatSessionsProfile.ts` (`learner_profile`, `sessions`, `session_messages`)
 
 ### ErrorsModule
 
 - `distill.service.ts` — `enqueue()`/`enqueueEssay()` (идемпотентно по `(source, sourceId)`, `wordCount` считается сразу), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), ретраи 1→3 → `failed`, `requeueFailed()` на старте; в логах нет текстов владельца
-- `error-topics.service.ts` — идемпотентный сид 12 тем (`ON CONFLICT(code) DO UPDATE`, `drill_recipe_json` не затирается), `active()`/`weights()`/`labels()`
-- `progress.service.ts` — SQL-агрегаты (тема × день) + затухание в JS (`0.5^(age/30)`), нормировка по `distill_jobs.word_count`, тренд 7 vs 7, недели (8 точек), снапшоты только дописываются
+- `error-topics.service.ts` — идемпотентный сид 12 тем с рецептами отработок (`ON CONFLICT(code) DO UPDATE`, `drill_recipe_json` не затирается), `active()`/`weights()`/`labels()`
+- `progress.service.ts` — SQL-агрегаты (тема × день) + затухание в JS (`0.5^(age/30)`), нормировка по `distill_jobs.word_count`, тренд 7 vs 7, недели (8 точек), спарклайн, статусы тем (`buildTopics`), снапшоты только дописываются, `closedTopics()` — правило «закрыто» (последняя попытка без ошибок и ни одного события после неё)
 - `level.service.ts` — `signalFromErrorRate()`, `combineLevelSignals()`, гистерезис 3 подряд, `stepLevel()` по `CEFR_LADDER`, `skillScores()` 0..100
+- `drill-recipe.ts` — `DRILL_TASKS_MAX` = 5, `DRILL_SUCCESS_RATE` = 0.8, `parseDrillRecipe()`, `normalizeAnswer()`/`isAnswerCorrect()` (регистр, пробелы, финальная пунктуация + `accept[]`), `shuffle()`
+- `drills.service.ts` — `tasks()` (пул 40 событий → дубли схлопнуты → перемешать → 5, добор шаблонами из `drill_recipe_json`), `attempt()` (идемпотентность по `(topic, startedAt)`, проверка, события `source='drill'`, `closed`, `settings.markDrillDone`), `today()`; в логах — только `topic`/числа
 - `progress.controller.ts` — `/api/progress*` (JWT); `POST /api/progress/essay` отвечает `202` без `await` модели
-- `dto/progress.dto.ts` — `ListErrorsQueryDto`, `CreateEssayDistillDto` (`text` ≤8000)
-- Миграция: `migrations/1796600000000-AddErrorTracking.ts` (4 таблицы + `learner_profile.level_signals_json`)
+- `drills.controller.ts` — `/api/drills*` (JWT), `GET` намеренно без `correction` в ответе
+- `dto/progress.dto.ts` — `ListErrorsQueryDto` (topic/`sinceDays`/limit/offset), `CreateEssayDistillDto` (`text` ≤8000)
+- `dto/drill.dto.ts` — `DrillTasksQueryDto`, `AttemptDrillDto` (`answers[]` по `eventId` **или** `templateIndex`, `answer` ≤ 300)
+- Миграции: `migrations/1796600000000-AddErrorTracking.ts` (4 таблицы + `learner_profile.level_signals_json`), `migrations/1796700000000-AddDrillAttempts.ts` (`drill_attempts` + уникальный ключ `(topic_code, started_at)`)
 
 ### AppOpensModule
 

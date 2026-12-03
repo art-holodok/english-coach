@@ -62,14 +62,14 @@ export class ErrorTopicsService implements OnModuleInit {
       await this.topics.query(
         `
           INSERT INTO "error_topics" ("code", "label_ru", "weight", "drill_recipe_json", "active")
-          VALUES (?, ?, ?, NULL, 1)
+          VALUES (?, ?, ?, ?, 1)
           ON CONFLICT ("code") DO UPDATE SET
             "label_ru" = excluded."label_ru",
             "weight" = excluded."weight",
             "drill_recipe_json" = COALESCE("error_topics"."drill_recipe_json", excluded."drill_recipe_json"),
             "active" = 1
         `,
-        [topic.code, topic.labelRu, topic.weight],
+        [topic.code, topic.labelRu, topic.weight, JSON.stringify(topic.drillRecipe)],
       );
     }
 

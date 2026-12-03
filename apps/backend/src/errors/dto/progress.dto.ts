@@ -13,13 +13,26 @@ const toNumber = ({ value }: { value: unknown }) => {
 export const PROGRESS_ERRORS_DEFAULT_LIMIT = 20;
 export const PROGRESS_ERRORS_MAX_LIMIT = 100;
 
-/** Query `GET /api/progress/errors` — фильтр по теме и листание. */
+/**
+ * Query `GET /api/progress/errors` — фильтр по теме, периоду и листание.
+ *
+ * `sinceDays` — «только последние N дней» (фильтр периода в детали темы).
+ * Считается на сервере, а не на клиенте: `Date.now()` в SSR и в браузере
+ * расходятся, и список мог бы мигать при гидрации (`DESIGN.md` §8).
+ */
 export class ListErrorsQueryDto {
   @IsOptional()
   @Transform(trim)
   @IsString({ message: 'topic должен быть строкой' })
   @MaxLength(40, { message: 'topic длиннее 40 символов' })
   topic?: string;
+
+  @IsOptional()
+  @Transform(toNumber)
+  @IsInt({ message: 'sinceDays должен быть целым числом' })
+  @Min(1, { message: 'sinceDays не может быть меньше 1' })
+  @Max(365, { message: 'sinceDays не может быть больше 365' })
+  sinceDays?: number;
 
   @IsOptional()
   @Transform(toNumber)

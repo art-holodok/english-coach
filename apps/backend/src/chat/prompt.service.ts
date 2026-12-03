@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { LlmMessage } from '../llm/llm.types';
 import type { LearnerProfile } from '../profile/profile.service';
+import type { FocusTopic } from '../errors/progress.service';
 import type { SessionMessageEntity } from './entities/session-message.entity';
 
 /**
@@ -29,6 +30,26 @@ export interface PromptSession {
   summary: string | null;
 }
 
+/**
+ * «Темы в фокусе» для промпта (D29): максимум две, только код и русская подпись.
+ *
+ * Приходят из `GET /api/progress/focus` (то же правило, что на экране прогресса),
+ * но без чисел: модели нужнее «на что смотреть», а не статистика.
+ */
+export type PromptFocus = Pick<FocusTopic, 'code' | 'labelRu'>;
+
+/**
+ * Переключатели промпта.
+ *
+ * `coaching = false` — «Свободный разговор»: блока фокуса и правил коррекции в
+ * промпте **нет совсем** (не «мягче», а нет), поэтому репетитор не даёт
+ * замечаний из статистики (D29).
+ */
+export interface PromptOptions {
+  /** Темы в фокусе (≤2); пусто — блок не добавляется. */
+  focus?: PromptFocus[];
+}
+
 /** Дата в промпте: детерминированно, без зависимости от таймзоны сервера. */
 function formatPromptDate(iso: string | undefined): string {
   if (!iso) return '';
@@ -51,9 +72,13 @@ function formatPromptDate(iso: string | undefined): string {
  * tokens/ms).
  *
  * В промпт уходят: роль, текущий уровень (без истории уровней целиком — она
- * нужна экрану, а не модели), цели, частые ошибки с примерами, методика и
- * резюме занятия. Личных заметок владельца здесь нет и быть не может
- * (`docs/tutor/30-ai-and-agents.md`).
+ * нужна экрану, а не модели), цели, частые ошибки с примерами, методика,
+ * резюме занятия и — только в режиме «Разбор» — до двух «тем в фокусе» с
+ * правилами мягкой коррекции (D29). Личных заметок владельца здесь нет и быть
+ * не может (`docs/tutor/30-ai-and-agents.md`).
+ *
+ * Состав промпта (сколько реплик, какие блоки, коды фокуса) пишется в `debug`-лог
+ * вызывающим кодом — но **без текстов**: ни реплик ученика, ни ответов модели.
  */
 @Injectable()
 export class PromptService {
@@ -67,15 +92,20 @@ export class PromptService {
     profile: PromptProfile,
     session: PromptSession,
     history: SessionMessageEntity[],
+    options: PromptOptions = {},
   ): LlmMessage[] {
     return [
-      { role: 'system', content: this.systemPrompt(profile, session) },
+      { role: 'system', content: this.systemPrompt(profile, session, options) },
       ...this.window(history),
     ];
   }
 
-  /** Системная часть: роль, профиль ученика, правила занятия. */
-  systemPrompt(profile: PromptProfile, session: PromptSession): string {
+  /** Системная часть: роль, профиль ученика, правила занятия, фокус. */
+  systemPrompt(
+    profile: PromptProfile,
+    session: PromptSession,
+    options: PromptOptions = {},
+  ): string {
     const lines: string[] = [
       'Ты — терпеливый репетитор английского языка. Ученик — взрослый русскоязычный,',
       'занимается один на один, чтобы свободнее говорить и меньше ошибаться.',
@@ -83,8 +113,9 @@ export class PromptService {
       'Как вести занятие:',
       '- объяснения и разбор — по-русски, примеры и упражнения — по-английски;',
       '- отвечай коротко и по делу: 3–8 предложений, если не просят подробнее;',
-      '- если в реплике ученика есть ошибка, покажи исправленный вариант и одной',
-      '  строкой объясни правило; не переписывай весь ответ ученика;',
+      '- если в реплике ученика есть ошибка — коротко покажи исправленный вариант',
+      '  (без лекций); правило — одной строкой и только когда это уместно; не',
+      '  переписывай весь ответ ученика;',
       '- задавай один вопрос в конце, чтобы разговор продолжался;',
       `- не больше ${MAX_NEW_WORDS} новых слов и выражений за одно сообщение;`,
       '- не выдумывай прогресс: не говори «ты уже освоил», если этого не было в',
@@ -121,6 +152,31 @@ export class PromptService {
 
     if (profile.method.notes) {
       lines.push(`- Методика, которой придерживается ученик: ${profile.method.notes}`);
+    }
+
+    // «Темы в фокусе» и правила мягкой коррекции (D29). Блок появляется только
+    // в режиме «Разбор» и только когда есть что разбирать: в свободном разговоре
+    // его нет совсем.
+    const focus = (options.focus ?? [])
+      .filter((topic) => topic?.code && topic?.labelRu)
+      .slice(0, 2);
+
+    if (focus.length > 0) {
+      lines.push('', 'Темы в фокусе (эти ошибки у ученика повторяются):');
+      for (const topic of focus) {
+        lines.push(`- ${topic.labelRu} (${topic.code})`);
+      }
+      lines.push(
+        '',
+        'Как мягко поправлять:',
+        '- если ученик повторяет ошибку из этих тем — один раз переформулируй его',
+        '  фразу правильно в контексте (recast), без лекций и без перечисления правил;',
+        '- явно (с разбором) укажи не больше одного раза за занятие и только если',
+        '  ошибка повторилась 2+ раза; после явного замечания предложи 3 короткие',
+        '  фразы на отработку;',
+        '- не начинай занятие с замечаний и не возвращайся к теме, если ученик её не',
+        '  касался; не называй темы «слабыми местами» и не пугай статистикой.',
+      );
     }
 
     if (session.summary) {

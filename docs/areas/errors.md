@@ -9,9 +9,10 @@
 
 Модуль `ErrorsModule` импортируют `ChatModule` и `CardsModule` — только чтобы
 поставить задачу разбора; обратных зависимостей нет (очередь живёт в БД).
-Экран «Прогресс» и мини-отработки — отдельная задача `progress_and_error_drills`,
-здесь их нет (готовы только данные). Колонки и индексы таблиц —
-`docs/areas/database-entities.md`.
+Ядро учёта — `tasks/todo/error_tracking_core.md`; экран «Прогресс» и
+мини-отработки — `tasks/todo/progress_and_error_drills.md` (ручки `/api/drills*`
+и правило статуса темы живут в этом же модуле). Колонки и индексы таблиц —
+`docs/areas/database-entities-learning.md`, экраны — `docs/areas/frontend-structure.md`.
 
 ## Ключевые файлы
 
@@ -25,12 +26,18 @@
 | `errors/error-topics.service.ts` | Идемпотентный сид при старте (`ON CONFLICT(code) DO UPDATE`; ручной `drillRecipeJson` не затирается), выборки `active()`/`weights()`/`labels()` |
 | `errors/distill.prompt.ts` | Сообщения промпта, `countWords()`, лимиты (`DISTILL_MAX_TOKENS` = 600, `EXCERPT_MAX` = 200, `CONFIDENCE_THRESHOLD` = 0.6) |
 | `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`), воркер `setInterval`, пост-обработка, ретраи |
-| `errors/progress.service.ts` | SQL-агрегаты витрины, «фокус», тренд, недели, снапшоты |
+| `errors/progress.service.ts` | SQL-агрегаты витрины, «фокус», тренд, недели, снапшоты, статус темы и правило «закрыто» |
 | `errors/level.service.ts` | Сигналы уровня, гистерезис, оценки навыков 0..100 |
 | `errors/progress.controller.ts` | `/api/progress*` под `JwtAuthGuard` |
-| `errors/dto/progress.dto.ts` | `ListErrorsQueryDto` (topic/limit/offset), `CreateEssayDistillDto` |
+| `errors/drill-recipe.ts` | Рецепт отработки (`parseDrillRecipe`), константы `DRILL_TASKS_MAX` = 5 / `DRILL_SUCCESS_RATE` = 0.8, `normalizeAnswer()`/`isAnswerCorrect()`, `shuffle()` |
+| `errors/drills.service.ts` | Задания по теме, проверка попытки, события `source='drill'`, идемпотентность, карточка «Сегодня» |
+| `errors/drills.controller.ts` | `/api/drills*` под `JwtAuthGuard` |
+| `errors/entities/drill-attempt.entity.ts` | `drill_attempts` — журнал попыток (уникальность `(topic_code, started_at)`) |
+| `errors/dto/progress.dto.ts` | `ListErrorsQueryDto` (topic/sinceDays/limit/offset), `CreateEssayDistillDto` |
+| `errors/dto/drill.dto.ts` | `DrillTasksQueryDto` (`topic`), `AttemptDrillDto` (`topic`, `startedAt`, `answers[]`; `answer` ≤ 300) |
 | `errors/errors.module.ts` | Сборка модуля; экспортирует `DistillService`, `ErrorTopicsService`, `LevelService` |
 | `migrations/1796600000000-AddErrorTracking.ts` | 4 таблицы + `learner_profile.level_signals_json` |
+| `migrations/1796700000000-AddDrillAttempts.ts` | `drill_attempts` + уникальный ключ `(topic_code, started_at)` |
 
 ## Поток данных
 
@@ -76,15 +83,18 @@
 ## API
 
 Все ручки под JWT (это личные данные). Детали полей — в JSDoc
-`errors/progress.service.ts`.
+`errors/progress.service.ts` и `errors/drills.service.ts`.
 
 | Method | Endpoint | Ответ |
 |---|---|---|
-| GET | `/api/progress` | `{ level: { overall, grammar, vocabulary, writing, history[] }, focus[], weekly[], totals: { events, sessions, words }, windowDays }` |
+| GET | `/api/progress` | `{ level: { overall, grammar, vocabulary, writing, history[], change: { grammar, vocabulary, writing } }, focus[], topics[], weekly[], totals: { events, sessions, words, lexemes, weekEvents }, windowDays }` |
 | GET | `/api/progress/focus` | `[{ code, labelRu, per100Words, trend: 'up'\|'down'\|'flat', events, lastSeen }]` (≤2) |
-| GET | `/api/progress/errors?topic=&limit=&offset=` | `{ items: [{ id, topic, topicLabelRu, excerpt, correction, confidence, source, sourceId, createdAt }], total, limit, offset }` (limit 1..100, дефолт 20) |
+| GET | `/api/progress/errors?topic=&sinceDays=&limit=&offset=` | `{ items: [{ id, topic, topicLabelRu, excerpt, correction, confidence, source, sourceId, createdAt }], total, limit, offset }` (`sinceDays` 1..365, `limit` 1..100 дефолт 20, `offset` ≥ 0) |
 | GET | `/api/progress/topics` | `[{ code, labelRu, weight, active }]` — справочник для фильтров |
 | POST | `/api/progress/essay` | `{ text }` → **202** `{ ok, source, sourceId }`; пустой/длинный текст → 400 |
+| GET | `/api/drills?topic=<code>` | `{ topic: { code, labelRu }, tasks: [{ eventId, templateIndex, excerpt, source: 'event'\|'template' }] }` — до 5 заданий, **без** `correction`; пустой `topic` → 400, неизвестная/неактивная тема → 404 |
+| POST | `/api/drills/attempt` | `{ topic, startedAt, answers: [{ eventId?, templateIndex?, answer }] }` → `{ topic, results: [{ eventId, templateIndex, excerpt, correct, expected, yourAnswer }], score, correct, total, percent, success, closed }` |
+| GET | `/api/drills/today` | `{ topic: { code, labelRu } \| null, date, lastDrillDate, drilledToday }` — карточка «Отработать 5 минут» на «Сегодня» |
 
 ## Агрегаты
 
@@ -102,6 +112,54 @@
   `per100Words` + `delta` к предыдущей неделе.
 - **Снапшоты** — при запросе витрины дописывается срез текущей недели
   (`orIgnore` по unique `period_start`): история не перезаписывается.
+- **Итоги сводки** (`totals`) — `events`/`sessions`/`words` за окно, `lexemes`
+  (слов в словаре без мягко удалённых) и `weekEvents` (события за 7 дней) — счётчики
+  экрана «Прогресс».
+- **Темы (`topics[]`)** — все темы с событиями за окно плюс закрытые (даже если они
+  выпали из окна). Строка: `per100Words` (за окно), `currentPer100Words`/
+  `previousPer100Words` (7 vs 7 — из этого складывается «4,1 → 2,3 на 100 слов»),
+  `trend`, `status`, `events`/`confidentEvents`, `lastSeen`, `closedAt` и
+  `sparkline` — восемь недель частоты для картинки тренда.
+- **Статус темы** — `problem` (тема в фокусе: ≥3 уверенных события и тренд не `down`),
+  `improving` (ошибки есть, но реже или ниже порога), `closed` (см. ниже).
+  Сортировка: сначала фокус (в его порядке), затем закрытые в конце, внутри — по
+  частоте. Правило статуса — `progress.service.ts` (`buildTopics`).
+
+### Правило «закрыто»
+
+Тема считается закрытой, если **последняя** отработка по ней была без ошибок
+(`correct = total`: 80 % — это «идёт на поправку», а не «закрыто») и после неё в
+`error_events` не появилось ни одного события этой темы. Граница — момент записи
+попытки (`drill_attempts.created_at`), а не `startedAt` от клиента: события этой
+же попытки попадают в ту же секунду и в «после» не идут. История ошибок не
+удаляется — закрытие влияет только на витрину, а любая новая ошибка темы снимает
+статус (`closedTopics()` в `progress.service.ts`).
+
+## Мини-отработки (v1 «исправь предложение»)
+
+Собственный мини-сценарий на **своих же ошибках** — общего движка упражнений
+(этап 7) пока нет:
+
+- `tasks(topic)` — берёт до 40 свежих событий темы, схлопывает дубли по
+  нормализованному `excerpt`, перемешивает и оставляет 5. Если событий меньше —
+  добирает шаблонами из `error_topics.drill_recipe_json` (рецепты заведены сидом
+  для всех 12 тем; `templateIndex` — адрес задания в рецепте).
+- Правильные ответы в заданиях **не отдаются** (`expected` приходит только в
+  ответе попытки): иначе упражнение превращается в переписывание.
+- Проверка мягкая к оформлению и строгая к смыслу: `normalizeAnswer()` — `trim` →
+  нижний регистр → схлопывание пробелов → снятие финальной пунктуации; сравнение
+  с `correction` **и** с `accept[]` из рецепта (артикль можно опустить, «don't» =
+  «do not»).
+- Успех — `score ≥ 0.8` (`DRILL_SUCCESS_RATE`). Ответ `correct = false` пишет
+  **новое событие** журнала (`source = 'drill'`, `confidence = 1`, `sourceId` — id
+  попытки), поэтому неисправленная ошибка остаётся в статистике.
+- Идемпотентность — уникальный ключ `(topic_code, started_at)` в `drill_attempts`:
+  повторная отправка возвращает записанный ответ (`replay`), а не второй комплект
+  событий; гонка двух запросов разрешается тем же ключом.
+- `today()` — первая тема из `focus()` и отметка `settings.drills.last[topic]`
+  (`YYYY-MM-DD`, Москва): карточка «Отработать 5 минут» исчезает до завтра после
+  любой попытки.
+- В логах — только `topic`, `total`, `correct`, `success`, `closed`; текстов нет.
 
 ## Уровень под капотом
 
@@ -123,14 +181,15 @@
 
 ## Границы текущего шага
 
-- `learner_profile.errors` пока остаётся ручным списком: витрина профиля
-  переедет на журнал в `progress_and_error_drills`.
-- «Темы в фокусе» в промпт чата ещё не подмешаны — эндпоинт
-  `/api/progress/focus` готов, подключение (не больше одного замечания за
-  сессию) — следующая задача.
-- `drill_recipe_json` у тем пуст: мини-отработки появятся вместе с экраном.
+- `learner_profile.errors` остаётся ручным списком — это отдельный слой (то, что
+  владелец сам отметил), а не витрина журнала; экран «Прогресс» работает от
+  `error_events` и профиль не переписывает.
+- Мини-отработка — самостоятельный сценарий, не общий движок упражнений с
+  рецептами (этап 7): рецепт здесь — набор фраз с `accept[]`, без шагов,
+  подсказок и типов заданий.
 - Сочинения как сущность (`essays`) нет — `source = 'essay'` работает от
   `POST /api/progress/essay`, `sourceId` выдаёт `distill_jobs`.
+- Ручного закрытия темы нет: «закрыто» — всегда следствие успешной отработки.
 
 ## Проверка
 
@@ -141,8 +200,16 @@
   листание/фильтр/границы журнала, 202 + `sourceId` у сочинения, read-only
   `level` в `PATCH /api/profile`. Живой разбор не требуется: без ключа воркер
   уходит в `llm_unavailable` → ретраи, журнал может быть пустым.
+- `npm run test:e2e -- progress-drills` — 6 кейсов (5 API + 1 UI): 401 на
+  `/api/drills*`, задания без `correction` и границы `topic` (400/404),
+  проверка попытки с идемпотентностью и записью событий `source='drill'`,
+  `/api/drills/today` и `settings`, форма `topics[]` в `GET /api/progress`,
+  экран `/progress` (сводка или пустое состояние, переход в отработку).
 - `npm run test:e2e -- chat-sessions-profile` (9 кейсов) обновлена под read-only
   `level`. Как устроено и как гонять — `docs/testing.md`.
 - Ручной сценарий (нужен живой провайдер): текст с ошибкой в артикле → после
   ответа `distill_jobs` в `done` и событие `articles`; три сообщения → тема в
   `focus`; `grep -rn "excerpt" logs/backend.log` — текстов владельца нет.
+  Затем «Отработать 5 минут» → 4 из 5 верно → тема «улучшается», карточка на
+  «Сегодня» исчезла до завтра; повтор с 1 верным → снова «проблема» и новые
+  события.

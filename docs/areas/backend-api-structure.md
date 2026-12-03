@@ -22,7 +22,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
-| `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`, фоновый воркер дистилляции, `GET /api/progress*`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
+| `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -181,12 +181,15 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 } }` — сохранённые значения поверх дефолтов |
-| PATCH | `/api/settings` | JWT | Частичное обновление → полный объект настроек |
+| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 }, chat: { coaching: true }, drills: { last } }` — сохранённые значения поверх дефолтов |
+| PATCH | `/api/settings` | JWT | Частичное обновление (`cards`, `chat`) → полный объект настроек |
 
-`newPerDay` — целое 1..200 (вне границ — 400). Неизвестные разделы и ключи
-отбрасываются (`whitelist` в `ValidationPipe`); битое значение в БД при чтении
-заменяется дефолтом.
+`newPerDay` — целое 1..200 (вне границ — 400). `chat.coaching` — `true`/`false`
+(«Разбор» / «Свободный разговор», D29: во втором режиме в промпт не попадают
+темы в фокусе и правила коррекции). Раздел `drills` читается, но не правится:
+отметки «тема отработана сегодня» ставит только сервер (`POST
+/api/drills/attempt`). Неизвестные разделы и ключи отбрасываются (`whitelist` в
+`ValidationPipe`); битое значение в БД при чтении заменяется дефолтом.
 
 ### Chat & Profile
 
@@ -215,15 +218,18 @@ FSRS-детали, счётчики дня, идемпотентность и э
 Учёт ошибок и вычисляемый уровень (`ErrorsModule`, D29). Все ручки под JWT:
 личные данные владельца. Статистика — производная: считается из журнала
 `error_events`, руками не редактируется. Детали (окно, затухание, правило
-«фокуса», гистерезис уровня) — **`docs/areas/errors.md`**.
+«фокуса», статусы тем, правило «закрыто», отработки) — **`docs/areas/errors.md`**.
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/progress` | JWT | Уровень (`overall`, `grammar`/`vocabulary`/`writing`, `history`), `focus`, `weekly`, `totals`, `windowDays` |
+| GET | `/api/progress` | JWT | `level` (`overall`, `grammar`/`vocabulary`/`writing`, `history`, `change`), `focus`, `topics` (частота, тренд, `status`, `sparkline`), `weekly`, `totals` (`events`/`sessions`/`words`/`lexemes`/`weekEvents`), `windowDays` |
 | GET | `/api/progress/focus` | JWT | «Темы в фокусе» (≤2) — то же подмножество, что в витрине |
-| GET | `/api/progress/errors?topic&limit&offset` | JWT | Журнал: примеры «как было → как надо», источник, дата (limit 1..100, дефолт 20) |
+| GET | `/api/progress/errors?topic&sinceDays&limit&offset` | JWT | Журнал: примеры «как было → как надо», источник, дата (`sinceDays` 1..365, `limit` 1..100, дефолт 20) |
 | GET | `/api/progress/topics` | JWT | Справочник тем: `{ code, labelRu, weight, active }` |
 | POST | `/api/progress/essay` | JWT | `{ text }` → **202** `{ ok, source, sourceId }`: разбор сочинения фоном |
+| GET | `/api/drills?topic=<code>` | JWT | До 5 заданий темы **без** правильных ответов (`eventId` или `templateIndex`); пустой `topic` — 400, неизвестная — 404 |
+| POST | `/api/drills/attempt` | JWT | Проверка попытки `{ topic, startedAt, answers[] }` → `{ results[], score, correct, total, percent, success, closed }`; идемпотентна по `(topic, startedAt)` |
+| GET | `/api/drills/today` | JWT | Карточка «Отработать 5 минут»: `{ topic, date, lastDrillDate, drilledToday }` |
 
 Фоновый воркер (`setInterval` 15 с, in-process) разбирает `distill_jobs` через
 `LlmService.json({ purpose: 'distill' })`; хуки постановки — после ответа чата,
@@ -267,7 +273,7 @@ SQLite везде (D7: `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`
 `DB_SYNCHRONIZE=true` (dev, `synchronize`) / `false` (prod, `migrationsRun`);
 PostgreSQL — опциональность шаблона, в проекте не используется. **Владелец фактов
 о схеме** — `docs/areas/database-structure.md` (режимы, `ENTITIES`, миграции) и
-`docs/areas/database-entities.md` (таблицы и колонки).
+`docs/areas/database-entities.md` и `docs/areas/database-entities-learning.md` (таблицы и колонки).
 
 ## Env / .env.local
 

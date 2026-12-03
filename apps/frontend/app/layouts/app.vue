@@ -37,9 +37,20 @@ const serviceLinks = computed<AppNavItem[]>(() => [
   ...(isAdmin.value ? [{ label: 'Админка', icon: 'i-lucide-layout-dashboard', to: '/admin' }] : []),
 ]);
 
+/**
+ * Личные разделы: «Прогресс» живёт в меню профиля, а не в рейле.
+ *
+ * Так решено в задаче `progress_and_error_drills`: прогресс смотрят по запросу
+ * (D29: ничто не «кричит» о слабых местах само), поэтому вход — из шапки и из
+ * виджета на «Сегодня», а не постоянным пунктом в списке разделов курса.
+ */
+const accountLinks: AppNavItem[] = [
+  { label: 'Прогресс', icon: 'i-lucide-line-chart', to: '/progress' },
+];
+
 /** Заголовок в шапке — подпись текущего раздела (у вложенных путей — свой раздел). */
 const pageTitle = computed(() => {
-  const current = [...APP_SECTIONS, ...serviceLinks.value].find((item) =>
+  const current = [...APP_SECTIONS, ...accountLinks, ...serviceLinks.value].find((item) =>
     sectionPathMatches(item.to, route.path),
   );
   return current?.label ?? 'Сегодня';
@@ -47,6 +58,24 @@ const pageTitle = computed(() => {
 
 const brandTagline = computed(() => brandSubtitle.value || 'Личный репетитор');
 const userInitial = computed(() => (user.value?.login?.trim().charAt(0) || '?').toUpperCase());
+
+/**
+ * Меню профиля в шапке: личные разделы (прогресс) и выход.
+ *
+ * Аватар раньше был просто кружком с буквой: теперь это кнопка с меню, поэтому
+ * у неё есть видимая подпись для скринридера и кликабельная зона 36×36.
+ * Ссылки ведут только туда, где что-то есть (пункты «скоро» сюда не попадают).
+ */
+const accountMenu = computed(() => [
+  [
+    ...accountLinks.map((link) => ({ label: link.label, icon: link.icon, to: link.to })),
+    { label: 'Витрина', icon: 'i-lucide-swatch-book', to: '/design' },
+    ...(isAdmin.value
+      ? [{ label: 'Админка', icon: 'i-lucide-layout-dashboard', to: '/admin' }]
+      : []),
+  ],
+  [{ label: 'Выйти', icon: 'i-lucide-log-out', onSelect: () => logout() }],
+]);
 
 /** Активный пункт: `/reading` подсвечен и внутри читалки `/reading/12`. */
 const isActive = (to?: string) => sectionPathMatches(to, route.path);
@@ -57,7 +86,9 @@ const isActive = (to?: string) => sectionPathMatches(to, route.path);
  * затем действия.
  */
 const paletteGroups = computed<PaletteGroup[]>(() => {
-  const navigable = [...APP_SECTIONS, ...serviceLinks.value].filter((item) => item.to);
+  const navigable = [...APP_SECTIONS, ...accountLinks, ...serviceLinks.value].filter(
+    (item) => item.to,
+  );
 
   return [
     {
@@ -261,13 +292,27 @@ onUnmounted(() => {
                  В палитре команд ниже — то же действие, то же состояние. -->
             <ThemeToggle />
 
-            <span
-              class="flex size-8 items-center justify-center rounded-full bg-elevated text-xs font-medium text-highlighted"
-              :title="user?.login"
-              aria-hidden="true"
+            <!-- Меню профиля: «Прогресс» и выход. Отдельного пункта в рейле у
+                 прогресса нет — он смотрится по запросу (D29). -->
+            <UDropdownMenu
+              :items="accountMenu"
+              :content="{ align: 'end' }"
+              :ui="{ item: 'min-h-9' }"
             >
-              {{ userInitial }}
-            </span>
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="lg"
+                :aria-label="`Меню профиля: ${user?.login ?? 'вы вошли'}`"
+              >
+                <span
+                  class="flex size-8 items-center justify-center rounded-full bg-elevated text-xs font-medium text-highlighted"
+                  aria-hidden="true"
+                >
+                  {{ userInitial }}
+                </span>
+              </UButton>
+            </UDropdownMenu>
           </div>
         </div>
       </header>

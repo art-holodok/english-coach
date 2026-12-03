@@ -16,6 +16,7 @@ import { ErrorTopicEntity } from '../errors/entities/error-topic.entity';
 import { ErrorEventEntity } from '../errors/entities/error-event.entity';
 import { ProgressSnapshotEntity } from '../errors/entities/progress-snapshot.entity';
 import { DistillJobEntity } from '../errors/entities/distill-job.entity';
+import { DrillAttemptEntity } from '../errors/entities/drill-attempt.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -43,4 +44,6 @@ export const ENTITIES = [
   ErrorEventEntity,
   ProgressSnapshotEntity,
   DistillJobEntity,
+  // Мини-отработки: попытки по темам (идемпотентность, статус «закрыто»).
+  DrillAttemptEntity,
 ];

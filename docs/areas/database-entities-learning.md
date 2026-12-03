@@ -1,0 +1,189 @@
+# Database entities — занятия, ошибки, настройки
+
+Вторая половина схемы: настройки, вызовы LLM, профиль ученика, занятия и учёт
+ошибок/прогресса (D29). Библиотека, словарь и карточки — **`database-entities.md`**;
+режимы БД и миграции — `database-structure.md`; семантика модулей —
+`docs/areas/<module>.md` (`chat.md`, `errors.md`, `llm.md`).
+
+## Setting
+
+Таблица `settings` — пары «ключ → JSON». Часть поведения принадлежит владельцу,
+а не коду. Сейчас три раздела: `cards`, `chat`, `drills`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| key | varchar(64) | not null, unique (`UQ_settings_key`) |
+| value_json | text | not null — JSON-строка раздела настроек |
+
+Содержимое разделов (`SettingsService`):
+
+| key | `value_json` | Кто правит |
+|---|---|---|
+| `cards` | `{ newPerDay: 10 }` — лимит новых карточек в день, 1..200 | владелец на `/cards` |
+| `chat` | `{ coaching: true }` — «Разбор» / «Свободный разговор»: во втором режиме промпт не получает «темы в фокусе» (D29) | владелец тумблером в занятии |
+| `drills` | `{ last: { articles: '2026-12-04' } }` — когда тему отрабатывали (`YYYY-MM-DD`, Москва) | только сервер (`POST /api/drills/attempt`) |
+
+Валидация значений — в `SettingsService`: при чтении битое или выходящее за
+границы значение заменяется дефолтом, поэтому ручная правка БД не ломает экран.
+Раздела `drills` нет в `PATCH /api/settings` — клиент отметки не правит
+(`whitelist: true` его отбрасывает).
+
+## LlmCall
+
+Таблица `llm_calls` — журнал вызовов LLM (шлюз `apps/backend/src/llm/`).
+Персональных данных нет: только модель, назначение, токены, время и статус —
+ни промптов, ни ответов, ни ключа.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| model | varchar(128) | not null — id модели (`...:free`); при отказе до вызова — `-` |
+| purpose | varchar(32) | not null — `chat` \| `translate` \| `grade` \| `extract` \| `json` \| `health` \| `ping` |
+| tokens_in | integer | default 0 — токены промпта |
+| tokens_out | integer | default 0 — токены ответа |
+| duration_ms | integer | default 0 — длительность вызова |
+| status | varchar(16) | default `ok`, значения `ok` / `error` |
+| error_code | varchar(64) | nullable — код шлюза (`llm_unavailable`, `llm_invalid_json`, ...) |
+| created_at | datetime | default `datetime('now')` (UTC), индекс `IDX_llm_calls_created_at` |
+
+Строка пишется на **каждый** вызов, включая неуспешный: 429/5xx и ответы, не
+прошедшие Zod, тоже расходуют квоту провайдера. Дневной лимит
+(`LLM_DAILY_TOKEN_LIMIT`) считается SQL-суммой `tokens_in + tokens_out` за
+`date(created_at, 'localtime')` — то же представление времени, что у `app_opens`.
+
+Смысл полей, коды ошибок, health и журналирование — `docs/areas/llm.md`.
+
+## LearnerProfile
+
+Таблица `learner_profile` — ровно одна строка (`id = 1`): профиль владельца.
+Из неё собирается системный промпт репетитора (`docs/areas/chat.md`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | integer (PK) | всегда `1` |
+| level | varchar(4) | nullable — текущий уровень CEFR (`A1`…`C2`, `B1+`); **только для чтения**, пишет `LevelService` (D29) |
+| level_history_json | text | default `[]` — `[{ level, confirmedAt, note?, reason? }]`, только дописывается |
+| level_signals_json | text | default `[]` — последние сигналы уровня `[{ signal, source, sourceId, reason, at }]`; накопилось 3 одинаковых подряд — уровень сдвинулся, список очищен |
+| goals_json | text | default `[]` — массив целей (строки) |
+| errors_json | text | default `[]` — `[{ kind, example, lastSeen }]`, до 50 записей; ручной слой, отдельно от автоматического журнала `error_events` (`docs/areas/chat.md`) |
+| method_json | text | default `{}` — методика (`{ notes }`) |
+| updated_at | datetime | обновляется при правке |
+
+## Session
+
+Таблица `sessions` — занятие (разговор с репетитором).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| kind | varchar(16) | default `chat` (позже `essay` / `speaking-text`) |
+| title | varchar(200) | заголовок из первого сообщения (~60 символов) либо «Занятие <дата>» |
+| summary_json | text | nullable — резюме занятия (пишется позже) |
+| occurred_at | datetime | когда занятие было; обновляется каждой репликой, индекс `IDX_sessions_occurred_at` |
+| created_at | datetime | default `datetime('now')` |
+| deleted_at | datetime | nullable — мягкое удаление |
+
+## SessionMessage
+
+Таблица `session_messages` — реплики занятия.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| session_id | integer | not null, индекс `IDX_session_messages_session_id` |
+| role | varchar(16) | `user` / `assistant` / `system` |
+| content | text | текст реплики (markdown-минимум разбирает клиент) |
+| tokens_in | integer | nullable — `NULL`, если провайдер не прислал `usage` |
+| tokens_out | integer | nullable — то же |
+| interrupted | boolean | default `false` — ответ оборвался, текст частичный |
+| created_at | datetime | default `datetime('now')` |
+
+## ErrorTopic
+
+Таблица `error_topics` — **справочник** закрытого списка тем (D29). Это данные, а
+не код: LLM разрешено возвращать только коды отсюда. Наполняется идемпотентным
+сидом при старте (`ON CONFLICT(code) DO UPDATE`), поэтому новую тему добавляют
+правкой `errors/error-topics.seed.ts`, без миграции и без пересчёта истории.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| code | varchar(40) | not null, unique (`IDX_error_topics_code`) — snake_case, уходит в LLM |
+| label_ru | varchar(80) | not null — подпись для экрана и фильтров |
+| weight | integer | default 3, 1..5 — вклад темы в оценку уровня |
+| drill_recipe_json | text | nullable — рецепт мини-отработки `{ items: [{ excerpt, correction, accept? }] }`; заполнен сидом для всех 12 тем, сид его не затирает |
+| active | boolean | default true — `false`: новые события не принимаются, старые не считаются |
+
+## ErrorEvent
+
+Таблица `error_events` — append-only журнал ошибок (D29). Не правится и не
+удаляется: из него считаются витрина и уровень, как `reviews` считаются из
+оценок (D20/D23).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| topic_code | varchar(40) | not null — код из `error_topics` |
+| excerpt | varchar(200) | default '' — фраза владельца, как было |
+| correction | varchar(200) | default '' — как надо |
+| confidence | real | default 0.5, 0..1; `< 0.6` — в фокус и оценку уровня не идёт |
+| source | varchar(16) | `chat` \| `review` \| `essay` \| `drill` |
+| source_id | integer | not null — id реплики / оценки / сочинения внутри вида |
+| excerpt_hash | varchar(40) | not null — SHA-1 нормализованного `excerpt` (идемпотентность) |
+| created_at | datetime | default `datetime('now')` (UTC), индекс `IDX_error_events_topic_created` по `(topic_code, created_at)` |
+
+Уникальность `UQ_error_events_source_topic_excerpt` по
+`(source_id, source, topic_code, excerpt_hash)`: повторный разбор того же
+источника дублей не создаёт (вставка идёт с `orIgnore`).
+
+## DrillAttempt
+
+Таблица `drill_attempts` — журнал мини-отработок (D29,
+`progress_and_error_drills`). Нужна для трёх вещей: идемпотентность попытки,
+правило «закрыто» и история попыток без пересчёта. События ошибок пишутся
+отдельно — в `error_events` (`source = 'drill'`, `source_id` = id попытки).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| topic_code | varchar(40) | not null — код темы из `error_topics` |
+| started_at | varchar(40) | not null — ISO-время начала попытки от клиента; unique вместе с `topic_code` (`UQ_drill_attempts_topic_started`) |
+| score | real | default 0 — доля верных 0..1 |
+| correct / total | integer | default 0 — «4 из 5» |
+| success | boolean | default false — `score ≥ 0.8` |
+| closed | boolean | default false — тема закрыта этой и последующими попытками |
+| results_json | text | default `[]` — ответ по каждому заданию (`eventId`/`templateIndex`, `excerpt`, `correct`, `expected`, `yourAnswer`) |
+| created_at | datetime | default `datetime('now')` — граница правила «закрыто»; индекс `IDX_drill_attempts_topic_created` по `(topic_code, created_at)` |
+
+## ProgressSnapshot
+
+Таблица `progress_snapshots` — недельные срезы прогресса (D29). Таблица **только
+дополняется**: `period_start` уникален, вставка `orIgnore`, поэтому история
+прогресса никогда не перезаписывается.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| period_start | date | not null, unique (`IDX_progress_snapshots_period_start`) — понедельник недели `YYYY-MM-DD` |
+| level_json | text | default `{}` — `{ grammar, vocabulary, writing }`, числа 0..100 |
+| errors_json | text | default `[]` — топ тем недели `[{ code, events, confidenceAvg }]` |
+| created_at | datetime | default `datetime('now')` (UTC) |
+
+## DistillJob
+
+Таблица `distill_jobs` — «очередь» фонового разбора без брокера (D29). Состояние
+живёт в таблице, поэтому рестарт сервера не теряет разбор; воркер —
+`setInterval` в процессе backend (`errors/distill.service.ts`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| source | varchar(16) | `chat` \| `review` \| `essay` \| `drill`; unique вместе с `source_id` (`UQ_distill_jobs_source`) |
+| source_id | integer | not null — id источника внутри вида |
+| status | varchar(16) | default `pending`, `pending` \| `done` \| `failed`; индекс `IDX_distill_jobs_status` |
+| attempts | integer | default 0 — растёт на каждой ошибке LLM (3 → `failed`) |
+| last_error | text | nullable — код/короткая причина, без текста владельца |
+| word_count | integer | default 0 — длина текста в словах: знаменатель «событий на 100 слов» |
+| text | text | default '' — текст владельца для разбора (обрезан при постановке, ≤8000) |
+| created_at / updated_at | datetime | `created_at` ставит БД (UTC), `updated_at` — приложение |

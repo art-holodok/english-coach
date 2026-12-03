@@ -153,9 +153,30 @@ excerptHash)`), «очередь» `distill_jobs` + воркер `setInterval` 1
 `answer`), `POST /api/progress/essay` (`essay`, 202 — таблицы сочинений ещё нет).
 `PATCH /api/profile` `level` **больше не принимает** (тихо игнорируется), на форме
 селект `disabled`. Проверки: `e2e/tests/error-tracking.spec.ts` (7 кейсов),
-`chat-sessions-profile.spec.ts` обновлена под read-only уровень. Не вошло:
-экран прогресса, мини-отработки, вставка «тем в фокусе» в промпт чата —
-`tasks/todo/progress_and_error_drills.md`. Устройство модуля — `../areas/errors.md`.
+`chat-sessions-profile.spec.ts` обновлена под read-only уровень. Устройство
+модуля — `../areas/errors.md`.
+
+Реализация вторая часть (2026-12-04, `progress_and_error_drills.md` — D29
+закрыт целиком): экран «Прогресс» (`/progress`, в рейл намеренно **не** добавлен:
+входы — меню профиля и карточка на «Сегодня»), в `GET /api/progress`
+добавлены `topics[]` (частота, тренд, `status` проблема/улучшается/закрыто,
+спарклайн, `closedAt`), `totals.lexemes`/`weekEvents` и `level.change` (изменение
+навыков за месяц), в `GET /api/progress/errors` — фильтр `sinceDays`. Правило
+«закрыто» — `closedTopics()` в `progress.service.ts` (последняя отработка без
+ошибок и ни одного события после). Мини-отработки: `GET /api/drills?topic=`
+(до 5 заданий из реальных `error_events` + добор шаблонами из
+`drill_recipe_json`, **без** правильных ответов), `POST /api/drills/attempt`
+(нормализация + `accept[]`, успех ≥80 %, неверные ответы пишут `error_events`
+с `source='drill'`, идемпотентность по `(topic, startedAt)` в `drill_attempts`,
+отметка `settings.drills.last`), `GET /api/drills/today`. Рецепты заведены
+сидом для всех 12 тем; миграция `AddDrillAttempts`. Мягкая коррекция в чате:
+`PromptService` добавляет блок «Темы в фокусе» (≤2) и правила (recast без лекций;
+явно не больше одного замечания за занятие и только при повторе 2+; после
+замечания — 3 фразы на отработку), `ChatService` их отключает при
+`chat.coaching = false` («Свободный разговор»), состав промпта — только в
+`debug`-лог без текстов. Проверки: `e2e/tests/progress-drills.spec.ts` (6 кейсов),
+`error-tracking` (7) без регрессий; вид — PASS на 390/768/1440, axe 0. Не вошло:
+общий движок упражнений (этап 7), ручное закрытие темы, push-уведомления.
 
 ## Рассмотрено и отклонено
 

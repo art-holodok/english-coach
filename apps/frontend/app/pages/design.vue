@@ -15,6 +15,7 @@ import type { Lexeme, LexemeProgress, LexemeStatus } from '~/utils/lexemes';
 import type { CardOption, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
+import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
@@ -321,6 +322,110 @@ const demoProfile: LearnerProfile = {
   ],
   method: { notes: 'Меньше грамматики, больше разговора; 3–5 новых слов за сообщение' },
   updatedAt: '2026-12-02T09:00:00.000Z',
+};
+
+/* ── Прогресс и отработки: образцы экрана /progress и задания ─────────────
+   Новые элементы (задача `progress_and_error_drills`): карточка темы в трёх
+   статусах, спарклайн, сводка навыков, пример из журнала и экран задания.
+   Статус — слово и нейтральный бейдж: проблемная тема выделена акцентом, а не
+   красным («без красных двоек», D29). Действия на витрине не работают:
+   `demoDrillDraft` — локальная строка, ссылки ведут на настоящие экраны. */
+function demoProgressTopic(patch: Partial<ProgressTopic> & { code: string; labelRu: string }): ProgressTopic {
+  return {
+    weight: 3,
+    events: 0,
+    confidentEvents: 0,
+    per100Words: 0,
+    currentPer100Words: 0,
+    previousPer100Words: 0,
+    trend: 'flat',
+    status: 'improving',
+    lastSeen: null,
+    closedAt: null,
+    sparkline: [0, 0, 0, 0, 0, 0, 0, 0],
+    ...patch,
+  };
+}
+
+const demoProgressProblem = demoProgressTopic({
+  code: 'articles',
+  labelRu: 'Артикли',
+  weight: 4,
+  events: 9,
+  confidentEvents: 7,
+  per100Words: 4.1,
+  currentPer100Words: 4.1,
+  previousPer100Words: 2.3,
+  trend: 'up',
+  status: 'problem',
+  lastSeen: '2026-12-03T18:20:00.000Z',
+  sparkline: [1.2, 1.8, 2.4, 2.1, 3.0, 3.4, 3.8, 4.1],
+});
+
+const demoProgressImproving = demoProgressTopic({
+  code: 'prepositions',
+  labelRu: 'Предлоги',
+  weight: 4,
+  events: 5,
+  confidentEvents: 4,
+  per100Words: 2.3,
+  currentPer100Words: 2.3,
+  previousPer100Words: 4.1,
+  trend: 'down',
+  lastSeen: '2026-12-01T09:10:00.000Z',
+  sparkline: [4.1, 3.9, 3.6, 3.2, 3.0, 2.7, 2.5, 2.3],
+});
+
+const demoProgressClosed = demoProgressTopic({
+  code: 'spelling',
+  labelRu: 'Орфография',
+  weight: 2,
+  events: 3,
+  confidentEvents: 2,
+  per100Words: 1.1,
+  currentPer100Words: 0,
+  previousPer100Words: 1.1,
+  trend: 'down',
+  status: 'closed',
+  lastSeen: '2026-11-28T08:00:00.000Z',
+  closedAt: '2026-12-02T19:00:00.000Z',
+  sparkline: [2.2, 1.9, 1.6, 1.4, 1.1, 0.8, 0.3, 0],
+});
+
+const demoProgressOverview: ProgressOverview = {
+  level: {
+    overall: 'B1',
+    grammar: 58,
+    vocabulary: 64,
+    writing: 52,
+    history: [],
+    change: { grammar: 3, vocabulary: 1, writing: null },
+  },
+  focus: [
+    {
+      code: 'articles',
+      labelRu: 'Артикли',
+      per100Words: 4.1,
+      trend: 'up',
+      events: 7,
+      lastSeen: '2026-12-03T18:20:00.000Z',
+    },
+  ],
+  weekly: [],
+  totals: { events: 17, sessions: 6, words: 1840, lexemes: 24, weekEvents: 5 },
+  topics: [demoProgressProblem, demoProgressImproving, demoProgressClosed],
+  windowDays: 30,
+};
+
+/** Задание на витрине: поле ввода живёт локально, проверки нет. */
+const demoDrillDraft = ref('');
+
+/** Пример из журнала ошибок — тот же вид, что в детали темы. */
+const demoErrorEvent = {
+  excerpt: 'I go to the school every morning.',
+  correction: 'I go to school every morning.',
+  source: 'chat',
+  createdAt: '2026-12-03T18:20:00.000Z',
 };
 
 const demoWordStates: { label: string; state: WordLookupState; note: string }[] = [
@@ -963,6 +1068,107 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           по одной в строке; ошибки — тема и пример, добавляются и удаляются; методика —
           свободный текст. Всё это уходит в системный промпт репетитора.
         </p>
+      </div>
+    </section>
+
+    <!-- Прогресс и отработки: темы, спарклайн, пример из журнала, задание -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Прогресс и отработки</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Прогресс»: сводка навыков, строки тем в трёх статусах
+        (проблема / улучшается / закрыто), спарклайн частоты, пример ошибки из журнала
+        и экран задания отработки. Проблемная тема выделена акцентом и словом
+        «проблема», закрытая — галочкой: интерфейс не кричит о слабых местах (D29).
+        На витрине ничего не отправляется — поле ответа живёт локально.
+      </p>
+
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Сводка: навыки, строка недели, счётчики</p>
+        <div class="mt-3">
+          <ProgressSummaryPanel :overview="demoProgressOverview" />
+        </div>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Тема: проблема (в фокусе)</p>
+        <ProgressTopicRow :topic="demoProgressProblem" focused :expanded="false" />
+
+        <p class="text-xs uppercase tracking-wider text-muted">Тема: улучшается</p>
+        <ProgressTopicRow :topic="demoProgressImproving" :expanded="false" />
+
+        <p class="text-xs uppercase tracking-wider text-muted">Тема: закрыто</p>
+        <ProgressTopicRow :topic="demoProgressClosed" :expanded="false" />
+
+        <p class="text-xs text-muted">
+          Статус — слово и нейтральный бейдж. Клик по строке раскрывает примеры (на
+          витрине не раскрывается), кнопка «Отработать» ведёт на экран задания.
+        </p>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Спарклайн: есть данные и пусто</p>
+          <div class="w-40">
+            <ProgressSparkline
+              :values="demoProgressProblem.sparkline"
+              label="Артикли: частота растёт"
+              :height="32"
+            />
+          </div>
+          <div class="w-40">
+            <ProgressSparkline :values="[0, 0, 0, 0, 0, 0, 0, 0]" label="Новая тема: данных нет" :height="32" />
+          </div>
+          <p class="text-xs text-muted">
+            Восемь недель частоты «на 100 слов». Без данных — ровная линия, а не пустое
+            место: строка не «прыгает» при загрузке.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Пример из журнала ошибок</p>
+          <ProgressErrorEventRow
+            :excerpt="demoErrorEvent.excerpt"
+            :correction="demoErrorEvent.correction"
+            :source="demoErrorEvent.source"
+            :created-at="demoErrorEvent.createdAt"
+          />
+          <p class="text-xs text-muted">
+            «Было» зачёркнуто, «стало» — обычный текст; дата и источник подписаны словом
+            («занятие», «повторение», «сочинение», «отработка»).
+          </p>
+        </div>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Экран задания отработки</p>
+          <ProgressDrillQuestion
+            v-model="demoDrillDraft"
+            excerpt="She is engineer at a big company."
+            :index="2"
+            :total="5"
+          />
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Разбор задания: верно и с ошибкой</p>
+          <ProgressDrillResultItem
+            excerpt="She is engineer at a big company."
+            expected="She is an engineer at a big company."
+            your-answer="She is an engineer at a big company."
+            :correct="true"
+          />
+          <ProgressDrillResultItem
+            excerpt="I go to the school every morning."
+            expected="I go to school every morning."
+            your-answer="I go to a school every morning."
+            :correct="false"
+          />
+          <p class="text-xs text-muted">
+            Правильный вариант показывается только после проверки; ошибка — нейтральный
+            бейдж «разбор» и свой ответ рядом с эталоном.
+          </p>
+        </div>
       </div>
     </section>
 
