@@ -182,7 +182,7 @@ crontab -e
 `volumes/data`, `BOOKS_DIR` по умолчанию) и в бэкап не входят: текст глав
 хранится в БД (`book_chapters`), поэтому для чтения бэкапа базы достаточно, а
 оригиналы EPUB/FB2 при переезде копируются вместе с `volumes/data`
-(см. `docs/areas/books.md`).
+(см. `docs/areas/books.md`). Словарь читалки — артефакт сборки (`dict:fetch`), в бэкап не нужен.
 
 ## 6. Тест восстановления (раз в месяц, обязательно)
 
@@ -200,7 +200,7 @@ docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
   'apk add -q sqlite && sqlite3 /t/restore.sqlite "SELECT count(*) FROM lexemes;"'
 ```
 
-Отсутствие `lexemes` на этапе 1 — нормально (таблицы появятся на этапе 3); проверяем, что база открывается и `integrity_check` = ok.
+Отсутствие `lexemes` до выкладки читалки, часть 2 — нормально; после неё таблица есть (миграция `AddLexemes`), и запрос выше вернёт число слов. Главное — база открывается и `integrity_check` = ok.
 
 ## 7. Типовые проблемы
 
@@ -249,6 +249,11 @@ ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tuto
 - `--delete` синхронизирует удаления, поэтому исключения обязательны: `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать — они живут только на сервере;
 - `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, на сервер не едут (собираются в образе);
 - `.git` не переносится сознательно: сервер — только рантайм, история версий — в репозитории разработчика.
+
+**Сборка frontend тянет словарь из интернета.** `docker/Dockerfile.frontend` перед `nuxi build`
+вызывает `scripts/fetch-dict.mjs` и качает запиненный zip словаря с github.com (≈ 6 МБ, sha256):
+сборке нужен egress к github.com, локальный `public/dict` в образ не едет (`.dockerignore`),
+билд дольше на ~10–20 с. В рантайме внешних запросов нет (`docs/areas/lexemes.md`).
 
 ### Миграции БД — автоматически, руками не запускать
 

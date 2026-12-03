@@ -22,6 +22,28 @@ export const FB2_SECTION_ONE_TEXT = 'First fb2 paragraph for the e2e reading tes
 export const FB2_SECTION_TWO_TITLE = 'FB2 Second Section';
 export const FB2_SECTION_TWO_TEXT = 'Second fb2 paragraph for the e2e reading test.';
 
+/**
+ * Текст главы для проверки «слово в контексте».
+ *
+ * Четыре предложения — четыре слова, каждое гарантированно есть в офлайн-словаре
+ * koreader-dicts en-ru (`wielded` приходит через словоформу `.syn` → `wield`,
+ * остальные — точными headword'ами). Каждое слово стоит в своём предложении,
+ * поэтому контекст, который читалка сохранит в `lexemes.context`, детерминирован
+ * и равен этому предложению целиком.
+ *
+ * Наличие слов в словаре проверяет `helpers/dict-fixtures.ts`: если артефакта
+ * нет или версия словаря другая, сценарий пропускается, а не падает.
+ */
+export const LOOKUP_SENTENCES: ReadonlyArray<{ word: string; sentence: string }> = [
+  { word: 'wielded', sentence: 'The old king wielded his sword with care.' },
+  { word: 'geese', sentence: 'A flock of geese crossed the road at dawn.' },
+  { word: 'chapter', sentence: 'The final chapter began with a quiet song.' },
+  { word: 'book', sentence: 'The open book lay on the wooden table.' },
+];
+
+/** Все предложения подряд одним абзацем — текст главы для UI-сценария. */
+export const LOOKUP_CHAPTER_TEXT = LOOKUP_SENTENCES.map((item) => item.sentence).join(' ');
+
 /** Таблица CRC32 (IEEE) — нужна в заголовках zip, тащить ради неё пакет незачем. */
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -122,6 +144,14 @@ export interface BookFixtureOptions {
   title: string;
   /** Автор (проверяем, что метаданные доехали до библиотеки). */
   author?: string;
+  /**
+   * Тексты глав вместо стандартных.
+   *
+   * Нужны сценариям, где важно конкретное содержимое: «слово в контексте»
+   * ищет в словаре слова из текста, поэтому фикстура собирается под них.
+   * Заголовки глав при этом не меняются.
+   */
+  chapterTexts?: { first?: string; second?: string };
 }
 
 /** XHTML-документ главы: заголовок в `<h1>` (парсер берёт из него имя главы). */
@@ -148,7 +178,14 @@ function xhtmlDocument(title: string, heading: string, paragraph: string): strin
  * пропустить его и отдать ровно две главы в порядке spine, а не «первую главу
  * из списка ссылок».
  */
-export function buildEpubBook({ title, author = 'E2E Author' }: BookFixtureOptions): Buffer {
+export function buildEpubBook({
+  title,
+  author = 'E2E Author',
+  chapterTexts = {},
+}: BookFixtureOptions): Buffer {
+  const firstText = chapterTexts.first ?? CHAPTER_ONE_TEXT;
+  const secondText = chapterTexts.second ?? CHAPTER_TWO_TEXT;
+
   const container = `<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
@@ -201,8 +238,8 @@ export function buildEpubBook({ title, author = 'E2E Author' }: BookFixtureOptio
     { name: 'META-INF/container.xml', data: container },
     { name: 'OEBPS/content.opf', data: opf },
     { name: 'OEBPS/nav.xhtml', data: nav },
-    { name: 'OEBPS/chapter1.xhtml', data: xhtmlDocument(CHAPTER_ONE_TITLE, CHAPTER_ONE_TITLE, CHAPTER_ONE_TEXT) },
-    { name: 'OEBPS/chapter2.xhtml', data: xhtmlDocument(CHAPTER_TWO_TITLE, CHAPTER_TWO_TITLE, CHAPTER_TWO_TEXT) },
+    { name: 'OEBPS/chapter1.xhtml', data: xhtmlDocument(CHAPTER_ONE_TITLE, CHAPTER_ONE_TITLE, firstText) },
+    { name: 'OEBPS/chapter2.xhtml', data: xhtmlDocument(CHAPTER_TWO_TITLE, CHAPTER_TWO_TITLE, secondText) },
   ]);
 }
 

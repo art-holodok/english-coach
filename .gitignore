@@ -74,3 +74,7 @@ docker/volumes/
 
 # --- Библиотека чтения: файлы книг (рантайм-данные, не в git) ---
 apps/backend/data/books/
+
+# --- Читалка: офлайн-словарь StarDict (артефакт, качается `npm run dict:fetch`) ---
+# Файлы ~8 МБ, в git не нужны: собираются скриптом локально и в Dockerfile.frontend.
+apps/frontend/public/dict/

@@ -11,6 +11,9 @@
  */
 import { READER_DEFAULT_PREFS, type ReaderPrefs } from '~/composables/useReaderPrefs';
 import type { BookListItem, ChapterRef } from '~/utils/reading';
+import type { Lexeme } from '~/utils/lexemes';
+import type { WordLookupState } from '~/utils/lookup';
+import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
@@ -88,6 +91,59 @@ const demoChapterHtml =
   + '<blockquote><p>“Everything about him was old except his eyes.”</p></blockquote>'
   + '<p>The boy loved him, and the old man trusted the sea.</p>'
   + '<ul><li>first</li><li>second</li></ul>';
+
+/* ── Слово в контексте: образцы поповера перевода ──────────────────────────
+   Состояния одинаковые везде: загрузка словаря, перевод найден, не найден,
+   слово уже в словаре. Кнопка «Перевести абзац» всегда неактивна — она
+   появится вместе с репетитором (LLM), сетевого вызова за ней нет.
+
+   Разметка в данных — только разрешённые санитайзером теги и без атрибутов
+   (`sanitizeDictHtml` снимает `style`/`class`): внешний вид статьи задаётся
+   правилами `.dict-article` в `ReadingWordPopover` на токенах.
+
+   Сохранённый перевод (`lexemes.translation`) — уже обычный текст: в словарь
+   пишется компактная выжимка статьи (`compactDictTranslation`), а не её HTML.
+   В поповере он ограничен тремя строками с кнопкой «Показать полностью» —
+   иначе длинный перевод многозначного слова снова растягивает шит на весь
+   экран. Оба варианта (короткий и длинный) есть ниже. */
+const demoDictHtml =
+  '<div>/wiːld/</div><div><i>v.</i> '
+  + '<b>владе́ть, ору́довать</b> <span>— To handle with skill and ease.</span></div>';
+
+const demoLexeme: Lexeme = {
+  id: 1,
+  text: 'wielded',
+  translation: 'владе́ть, ору́довать; вла́ствовать, облада́ть',
+  context: 'He wielded the axe with skill.',
+  sourceBookId: 1,
+  sourceChapterIndex: 0,
+  sourceOffset: 42,
+  status: 'new',
+  createdAt: '2026-12-02T09:00:00.000Z',
+};
+
+/** Многозначное слово: в переводе больше трёх строк — видно обрезку и раскрытие. */
+const demoLongLexeme: Lexeme = {
+  id: 2,
+  text: 'right',
+  translation:
+    'пра́во; пра́во, права́; пра́вый; исправля́ть, испра́вить, поправля́ть, попра́вить; '
+    + 'выпрямля́ть, вы́прямить; выровниться; пра́вильный, пра́вый, прямо́й; подходя́щий; '
+    + 'здоро́вый; перпендикуля́рный, прямо́й; спра́ва',
+  context: 'He had every right to be angry.',
+  sourceBookId: 1,
+  sourceChapterIndex: 0,
+  sourceOffset: 120,
+  status: 'new',
+  createdAt: '2026-12-02T09:05:00.000Z',
+};
+
+const demoWordStates: { label: string; state: WordLookupState; note: string }[] = [
+  { label: 'Загрузка', state: 'loading', note: 'скелетон той же формы, что и статья' },
+  { label: 'Перевод найден', state: 'found', note: 'headword + часть речи + русский перевод' },
+  { label: 'Не найдено', state: 'notfound', note: '«не найдено», а не пустой поповер' },
+  { label: 'Ошибка', state: 'error', note: 'UAlert + кнопка «Повторить»' },
+];
 </script>
 
 <template>
@@ -332,6 +388,98 @@ const demoChapterHtml =
           </div>
         </div>
       </div>
+
+      <!-- Слово в контексте: поповер перевода и все его состояния.
+           Только на клиенте: HTML статьи словаря санитизируется через DOMParser,
+           которого нет на сервере, — иначе получили бы рассинхрон гидрации. -->
+      <ClientOnly>
+        <div class="mt-4 space-y-3 rounded-xl border border-default p-4">
+          <div class="space-y-1">
+            <p class="text-xs uppercase tracking-wider text-muted">Слово в контексте</p>
+            <p class="max-w-2xl text-sm text-muted">
+              Тап по слову в тексте или выделение фразы → поповер: статья локального словаря
+              (headword, часть речи, русский перевод), кнопка «В словарь» и неактивная
+              «Перевести абзац» (появится вместе с репетитором). На телефоне вместо поповера —
+              выдвижная панель снизу.
+            </p>
+          </div>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <!-- Главный вид: слово найдено, ещё не в словаре -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Слово найдено</p>
+              <ReadingWordPopover
+                word="wielded"
+                headword="wield"
+                state="found"
+                :html="demoDictHtml"
+              />
+            </div>
+
+            <!-- Уже сохранено: компактный перевод и статус -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Уже в словаре</p>
+              <ReadingWordPopover
+                word="wielded"
+                headword="wield"
+                state="found"
+                :html="demoDictHtml"
+                :saved="demoLexeme"
+              />
+            </div>
+
+            <!-- Длинный сохранённый перевод: три строки + «Показать полностью» -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">
+                Перевод длинный
+              </p>
+              <ReadingWordPopover
+                word="right"
+                state="found"
+                html="<div><i>n.</i> <b>пра́во</b></div>"
+                :saved="demoLongLexeme"
+              />
+            </div>
+
+            <!-- Фраза на телефоне (панель снизу) -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Фраза (не найдена)</p>
+              <ReadingWordPopover
+                word="old man trusted"
+                phrase
+                state="notfound"
+              />
+            </div>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-3">
+            <div
+              v-for="variant in demoWordStates"
+              :key="variant.label"
+              class="rounded-lg border border-default p-4"
+            >
+              <p class="mb-1 text-xs uppercase tracking-wider text-muted">{{ variant.label }}</p>
+              <ReadingWordPopover
+                :word="variant.state === 'found' ? 'goose' : 'zzzzqqq'"
+                :headword="variant.state === 'found' ? 'goose' : ''"
+                :state="variant.state"
+                :html="variant.state === 'found' ? '<div><i>n.</i> <b>гусь</b></div>' : null"
+              />
+              <p class="mt-2 text-xs text-muted">{{ variant.note }}</p>
+            </div>
+          </div>
+
+          <p class="text-xs text-muted">
+            Источник словаря подписан всегда — {{ DICT_ATTRIBUTION }}. В браузер не уходит ни
+            одного словарного запроса: словарь лежит статикой и кэшируется сервис-воркером.
+          </p>
+        </div>
+          <template #fallback>
+            <div class="mt-4 grid gap-4 rounded-xl border border-default p-4 lg:grid-cols-3">
+              <USkeleton v-for="i in 3" :key="i" class="h-40 rounded-lg" />
+            </div>
+          </template>
+      </ClientOnly>
     </section>
 
     <section class="space-y-2 rounded-xl border border-default p-5">

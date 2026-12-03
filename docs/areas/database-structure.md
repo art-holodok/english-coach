@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий) и три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress (см. `docs/areas/books.md`).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress и словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`).
 
 ## Ключевые файлы
 
@@ -18,12 +18,13 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/ensure-database.ts` | Унаследовано из шаблона: автосоздание БД при старте через maintenance-базу `postgres`. Для sqlite — no-op, в проекте не используется |
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
 | `apps/backend/src/files/entities/file.entity.ts` | File entity |
 | `apps/backend/src/books/entities/` | Book / BookChapter / ReadingProgress entity |
+| `apps/backend/src/lexemes/entities/lexeme.entity.ts` | Lexeme entity (словарь слов из книг) |
 
 ## Сущности
 
@@ -101,6 +102,29 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | percent | real | default 0, 0–100 |
 | updated_at | datetime | — |
 
+### Lexeme
+
+Словарь слов из книг (семантика и API — `docs/areas/lexemes.md`). Владелец один,
+к `user_id` не привязан. Удаление мягкое (`deleted_at`): строка остаётся в БД,
+история и статистика по словам не теряются.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| text | varchar(255) | not null — слово/фраза в нормализованном виде |
+| translation | text | nullable — компактный перевод (~300 символов, без HTML) |
+| context | text | not null — предложение, в котором встретилось слово |
+| source_book_id | integer | not null — книга-источник (проверяется в сервисе) |
+| source_chapter_index | integer | default 0 |
+| source_offset | integer | default 0 — смещение выделения в тексте главы, в символах |
+| status | varchar(16) | default `new` (FSRS-состояние будет в `cards`, этап 3) |
+| created_at | datetime | — |
+| deleted_at | datetime | nullable — мягкое удаление |
+
+Уникальный ключ `UQ_lexemes_source` по `(source_book_id, source_chapter_index,
+source_offset, text)`: повторный тап по тому же слову в том же месте не создаёт
+дубликат (API отдаёт 200 с существующей записью).
+
 ## Режимы и миграции
 
 | Режим | `DB_SYNCHRONIZE` | Поведение | Где |
@@ -137,6 +161,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1787755508525-AddFileEntity.ts` — таблица `file` (мета файлов, S3-совместимое хранилище).
 - `1796192077384-AddAppOpens.ts` — таблица `app_opens` (+ индекс по `occurred_at`).
 - `1796283536439-AddBooks.ts` — `books`, `book_chapters`, `reading_progress` (+ `IDX_book_chapters_book_id`).
+- `1796290802339-AddLexemes.ts` — `lexemes` (+ `UQ_lexemes_source`).
 
 ## Seeding
 

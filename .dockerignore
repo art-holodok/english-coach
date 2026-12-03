@@ -14,3 +14,6 @@ docker/volumes
 docker/env
 e2e/.env
 apps/backend/data
+# Офлайн-словарь читалки: в образ его кладёт `npm run dict:fetch` внутри сборки
+# (проверяет sha256), а не хост — иначе в образ мог попасть любой локальный архив.
+apps/frontend/public/dict

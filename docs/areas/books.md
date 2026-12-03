@@ -3,11 +3,13 @@
 ## Описание
 
 Раздел «Чтение»: загрузка книги (EPUB или FB2), разбор её на главы на сервере,
-чтение по одной главе и синхрон прогресса между устройствами. Реализована
-**часть 1** — только чтение: без перевода, словаря, закладок, полок и аудио
-(вторая часть — `tasks/todo/reader_word_lookup.md`).
+чтение по одной главе и синхрон прогресса между устройствами. Обе части сделаны:
+чтение и **«слово в контексте»** (тап по слову → перевод из локального
+офлайн-словаря → «В словарь»). Закладок, полок и аудио нет.
 
-- Бэкенд — модуль `apps/backend/src/books/` (`BooksModule`, все ручки под JWT).
+- Бэкенд — модули `apps/backend/src/books/` (`BooksModule`) и
+  `apps/backend/src/lexemes/` (`LexemesModule`), все ручки под JWT.
+- Словарь, поповер и `lexemes` — отдельный файл `docs/areas/lexemes.md`.
 - Фронтенд — страницы `/reading` (библиотека) и `/reading/:id` (читалка).
 - Колонки таблиц и миграция — `docs/areas/database-structure.md`; переменные
   окружения — `docs/areas/env-vars.md`; тесты — `docs/testing.md`.
@@ -27,18 +29,19 @@
 | `apps/backend/src/books/entities/` | `book.entity.ts`, `book-chapter.entity.ts`, `reading-progress.entity.ts` |
 | `apps/frontend/app/pages/reading/index.vue` | Библиотека: карточки, загрузка (кнопка + drag&drop на `lg+`), удаление |
 | `apps/frontend/app/pages/reading/[id].vue` | Читалка: колонка ≤68ch, навигация по главам, оглавление, настройки, автосохранение позиции |
-| `apps/frontend/app/components/reading/` | `BookCard.vue`, `UploadZone.vue`, `ChapterList.vue`, `SettingsPanel.vue`, `TextBody.vue` |
+| `apps/frontend/app/components/reading/` | `BookCard.vue`, `UploadZone.vue`, `ChapterList.vue`, `SettingsPanel.vue`, `TextBody.vue` (эмитит `pick`), `WordPopover.vue` (перевод слова — см. `docs/areas/lexemes.md`) |
 | `apps/frontend/app/composables/useReaderPrefs.ts` | Настройки типографики в cookie `reading-prefs` (SSR без мигания) |
 | `apps/frontend/app/utils/reading.ts` | Типы ответов API + `chapterLabel()` |
 | `e2e/tests/reading-library.spec.ts` | 6 API-кейсов + 2 браузерных |
-| `e2e/tests/helpers/book-fixtures.ts` | Генераторы EPUB/FB2/битого архива/.txt прямо в тесте |
+| `e2e/tests/helpers/book-fixtures.ts` | Генераторы EPUB/FB2/битого архива/.txt прямо в тесте; текст главы с словами для поиска — для `reader-word-lookup.spec.ts` |
 
 ## API
 
 Все ручки под JWT (`JwtAuthGuard` на контроллере). Ошибки — `{ code, message }`:
 `code` для логики, `message` — готовый текст для интерфейса. Владелец в
 приложении один, поэтому книги и прогресс **не привязаны к `userId`**:
-с Mac и с Android читается одна и та же позиция.
+с Mac и с Android читается одна и та же позиция. Словарь слов из книг
+(`/api/lexemes`) — отдельный модуль, его контракт — `docs/areas/lexemes.md`.
 
 | Method | Endpoint | Описание |
 |--------|----------|----------|
@@ -141,6 +144,7 @@
 | Библиотека `/reading` | `app/pages/reading/index.vue` (`middleware: ['auth', 'shell']`) |
 | Читалка `/reading/:id` | `app/pages/reading/[id].vue` (те же middleware) |
 | Витрина: пункт рейла, карточка книги, настройки, оглавление, текст главы | `app/pages/design.vue`, блок «Чтение» |
+| Слово в контексте: поповер перевода, «В словарь», атрибуция словаря | там же, блок «Слово в контексте»; устройство — `docs/areas/lexemes.md` |
 
 - Данные — `useAsyncData` с ключами `reading-library`, `reading-book-<id>`,
   `reading-chapter-<id>` (дефолтный кеш Nuxt: гидрация из payload, клиентский заход —

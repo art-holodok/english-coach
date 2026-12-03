@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,12 +10,13 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
+| `apps/backend/src/lexemes/` | Словарь слов из книг: идемпотентное добавление, список, мягкое удаление (JWT) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 
 ## API Endpoints
@@ -96,6 +97,27 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 Файлы книг лежат на диске (`BOOKS_DIR`, в деплое `/data/books`), в БД — метаданные, главы и прогресс.
 Ошибки — `{ code, message }` (`unsupported_format`, `bad_archive`, `bad_xml`, `no_text`, `book_not_found`, `chapter_not_found`, 413 при превышении размера).
 
+### Lexemes
+
+Словарь слов из книг: тап по слову в читалке → «В словарь» → строка с
+контекстом-предложением. Все ручки под JWT (словарь — личные данные), к `userId`
+не привязаны (владелец один). Детали, словарь-артефакт и поповер —
+**`docs/areas/lexemes.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/lexemes` | JWT | Добавить слово → **201** (новая строка) / **200** (уже была) |
+| GET | `/api/lexemes` | JWT | `{ items, total }`: без удалённых, свежие сверху, `limit` 1..200 (дефолт 50), `offset` |
+| DELETE | `/api/lexemes/:id` | JWT | Мягкое удаление → `{ ok: true }` |
+
+**Create request**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
+**Lexeme response**: `{ id, text, translation, context, sourceBookId, sourceChapterIndex, sourceOffset, status, createdAt }`
+
+Идемпотентность — уникальный ключ `(sourceBookId, sourceChapterIndex, sourceOffset, text)`:
+повторный тап по тому же слову в том же месте не создаёт дубликат (200), мягко
+удалённая строка «оживляется». Ошибки — `{ code, message }`: `book_not_found` (404),
+`lexeme_not_found` (404), 400 — валидация DTO.
+
 ### Files
 
 Все эндпоинты под JWT. `fileKey` передаётся через query (`?fileKey=...`) для поддержки ключей со слэшами (напр. `uploads/abc_.png`). Прямая загрузка — multipart-поле `file`.
@@ -151,6 +173,15 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - Миграция: `migrations/1796283536439-AddBooks.ts`
 - Зависимости: `fflate`, `fast-xml-parser`, `sanitize-html`, `iconv-lite`
 
+### LexemesModule
+
+- `lexemes.service.ts` — `create()` (идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка двух тапов отдаёт первую запись), `list()` (`findAndCount`, свежие сверху, `limit`/`offset`), `remove()` (мягкое удаление)
+- `lexemes.controller.ts` — `/api/lexemes` (JWT); статус ответа различает «создали сейчас» (201) и «уже было» (200)
+- `dto/` — `CreateLexemeDto` (text ≤ 255, context ≤ 1000, translation ≤ 4000), `ListLexemesQueryDto`
+- `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`)
+- `BookEntity` инжектится только для проверки источника (404 `book_not_found`)
+- Миграция: `migrations/1796290802339-AddLexemes.ts`
+
 ### AppOpensModule
 
 - `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
@@ -177,6 +208,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `file` — метаданные файлов (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
 - `app_opens` — открытия приложения (id, occurred_at + индекс, source) — счётчик метрики D25
 - `books` / `book_chapters` / `reading_progress` — библиотека чтения (метаданные книги, санитизированный HTML глав, позиция чтения)
+- `lexemes` — словарь слов из книг (text, translation, context, sourceBookId/ChapterIndex/Offset, status, createdAt, deletedAt)
 
 ## Env / .env.local
 

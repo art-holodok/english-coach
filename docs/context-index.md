@@ -28,6 +28,7 @@
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM-сущности, режимы БД, миграции, скрипты | Изменения схемы |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
+| `areas/lexemes.md` | Слово в контексте: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes` | Перевод слова и словарь слов |
 | `areas/admin-panel.md` | Админ-панель: layout, роуты, навигация | Правки админки |
 
 Правило: у каждого факта один владелец. Инфраструктура — `tutor/70-runbook.md`,

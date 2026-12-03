@@ -4,6 +4,7 @@ import { AppOpenEntity } from '../app-opens/entities/app-open.entity';
 import { BookEntity } from '../books/entities/book.entity';
 import { BookChapterEntity } from '../books/entities/book-chapter.entity';
 import { ReadingProgressEntity } from '../books/entities/reading-progress.entity';
+import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -17,4 +18,5 @@ export const ENTITIES = [
   BookEntity,
   BookChapterEntity,
   ReadingProgressEntity,
+  LexemeEntity,
 ];

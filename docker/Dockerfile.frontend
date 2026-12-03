@@ -28,6 +28,13 @@ WORKDIR /app
 COPY --from=deps /app ./
 COPY apps/frontend/ ./apps/frontend/
 
+# Офлайн-словарь читалки (StarDict en-ru, ~8 МБ) — статика public/dict/en-ru.
+# В git его нет (артефакт), поэтому качаем здесь: запиненный URL + sha256 внутри
+# скрипта. curl нужен, потому что Node 22 не читает http_proxy (см. скрипт).
+RUN apk add --no-cache curl
+COPY scripts/fetch-dict.mjs ./scripts/fetch-dict.mjs
+RUN node scripts/fetch-dict.mjs
+
 # Nuxt prepare генерирует .nuxt/ (типы, манифесты) — нужно до build.
 RUN cd apps/frontend && npx nuxi prepare && npx nuxi build
 

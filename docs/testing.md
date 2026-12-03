@@ -37,6 +37,7 @@ npm run dev            # пользователь: backend :3001 + frontend :300
 npm run test:e2e                                                          # все тесты
 npm run test:e2e -- e2e/tests/basic.spec.ts                               # один файл
 npm run test:e2e -- reading-library                                       # по подстроке пути (библиотека книг/читалка)
+npm run test:e2e -- reader-word-lookup                                    # словарь слов и поповер перевода
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
 ```
@@ -56,14 +57,22 @@ e2e/
     ├── basic.spec.ts            # вход в админку → создание пользователя → счётчик на публичной
     ├── app-opens.spec.ts        # счётчик открытий: запись и статистика
     ├── reading-library.spec.ts  # книги: загрузка EPUB/FB2/битого файла, главы, прогресс, удаление + UI библиотеки и читалки
+    ├── reader-word-lookup.spec.ts # словарь слов (lexemes API) + UI «клик по слову → перевод → в словарь»
     └── helpers/
-        └── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
+        ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
+        └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
 ```
 
 В `reading-library.spec.ts` API-часть (axios) идёт всегда, браузерная — только при
 `E2E_USE_BROWSER=true` (иначе `describe.skip`: фикстура `connectedPage` бросает
 исключение до проверки условий). Каждый прогон загружает свои книги с уникальным
 названием (`RUN_ID`) и удаляет только их — от библиотеки в dev-БД тест не зависит.
+
+`reader-word-lookup.spec.ts` устроен так же, но у него есть второй артефакт —
+словарь. API-часть (`lexemes`: идемпотентность, список, мягкое удаление,
+авторизация/валидация) работает всегда; UI-часть требует `npm run dict:fetch` и
+слово из фикстуры в словаре — иначе группа пропускается с пояснением
+(`test.skip`, а не падение). Словарь проверяется по `.idx`/`.syn` без распаковки.
 
 ## Два стиля
 

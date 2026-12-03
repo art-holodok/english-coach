@@ -28,6 +28,7 @@
     "db:reset": "npm run db:reset --workspace=apps/backend",
     "db:recreate": "npm run db:recreate --workspace=apps/backend",
     "create-admin": "npm run create-admin --workspace=apps/backend",
+    "dict:fetch": "node scripts/fetch-dict.mjs",
     "migration:generate": "npm run migration:generate --workspace=apps/backend",
     "migration:create": "npm run migration:create --workspace=apps/backend",
     "migration:run": "npm run migration:run --workspace=apps/backend",

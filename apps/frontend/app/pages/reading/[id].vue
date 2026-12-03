@@ -2,6 +2,15 @@
 import { useApi } from '~/composables/useApi';
 import { useReaderPrefs } from '~/composables/useReaderPrefs';
 import { chapterLabel, type BookDetail, type ChapterPayload } from '~/utils/reading';
+import { lexemeKey, type Lexeme, type LexemeList } from '~/utils/lexemes';
+import type { WordLookupState, WordPick } from '~/utils/lookup';
+import {
+  DICT_ATTRIBUTION,
+  DictError,
+  compactDictTranslation,
+  lookupWord,
+  resetDictionaryCache,
+} from '~/utils/stardict';
 
 /**
  * /reading/:id — читалка.
@@ -246,14 +255,260 @@ onBeforeUnmount(() => {
 });
 
 /**
- * Esc закрывает оглавление. Стрелки и PageDown не перехватываем — это штатная
- * прокрутка браузера, и ломать её своими обработчиками нельзя (`DESIGN.md` §3).
+ * Esc закрывает оглавление и поповер слова. Стрелки и PageDown не перехватываем —
+ * это штатная прокрутка браузера, и ломать её своими обработчиками нельзя (`DESIGN.md` §3).
  */
 defineShortcuts({
   escape: () => {
     tocOpen.value = false;
+    closeLookup(false);
   },
 });
+
+/* ───────────────────────── слово в контексте ───────────────────────── */
+
+/**
+ * Перевод слова из локального словаря + сохранение в `lexemes`.
+ *
+ * Никаких сетевых словарей: словарь читается из статики браузером
+ * (`utils/stardict.ts`), сервис-воркер держит его в кэше — после первого
+ * открытия читалки перевод работает офлайн. Сеть нужна только для сохранения
+ * слова (`POST /api/lexemes`).
+ */
+const toast = useToast();
+
+/** Слова, уже добавленные в этой сессии (свежие сверху) — чтобы статус менялся сразу. */
+const addedLexemes = ref<Lexeme[]>([]);
+
+const { data: lexemeList } = await useAsyncData<LexemeList>(
+  'reading-lexemes',
+  () => api.request<LexemeList>('/lexemes?limit=200'),
+  { default: () => ({ items: [], total: 0 }) },
+);
+
+/** Словарь по ключу слова: поповер по нему понимает, «уже есть» или «новое». */
+const savedByText = computed(() => {
+  const map = new Map<string, Lexeme>();
+  for (const item of [...addedLexemes.value, ...(lexemeList.value?.items ?? [])]) {
+    const key = lexemeKey(item.text);
+    if (!map.has(key)) map.set(key, item);
+  }
+  return map;
+});
+
+/** Телефон — поповер заменяется на выдвижную панель снизу (там же видно выделение). */
+const isPhone = ref(false);
+let phoneQuery: MediaQueryList | null = null;
+function onPhoneChange(event: MediaQueryListEvent): void {
+  isPhone.value = event.matches;
+}
+
+const popoverOpen = ref(false);
+const drawerOpen = ref(false);
+
+/** К чему привязывать поповер: снимок рамки выделения (virtual element для reka-ui). */
+const anchor = ref<{ getBoundingClientRect: () => DOMRect } | null>(null);
+
+/** Тело шита: сюда переносим фокус при открытии (см. `watch(drawerOpen)`). */
+const drawerBody = ref<HTMLElement | null>(null);
+
+/** Что выбрали: слово/фраза, предложение и смещение в тексте главы. */
+const picked = ref<WordPick | null>(null);
+
+const dictState = ref<WordLookupState>('loading');
+const dictArticle = ref<{ headword: string; html: string } | null>(null);
+const dictError = ref<string | null>(null);
+const adding = ref(false);
+
+/** Номер запроса: ответ устаревшего поиска не должен перебить свежий. */
+let lookupId = 0;
+
+/** Сохранённое слово для текущего выделения (null — ещё не добавляли). */
+const savedLexeme = computed<Lexeme | null>(() => {
+  if (!picked.value) return null;
+  return savedByText.value.get(lexemeKey(picked.value.word)) ?? null;
+});
+
+async function runLookup(word: string): Promise<void> {
+  const current = ++lookupId;
+  dictState.value = 'loading';
+  dictArticle.value = null;
+  dictError.value = null;
+
+  try {
+    const result = await lookupWord(word);
+    if (current !== lookupId) return;
+
+    if (result.status === 'found') {
+      dictArticle.value = { headword: result.headword, html: result.html };
+      dictState.value = 'found';
+    } else {
+      dictState.value = 'notfound';
+    }
+  } catch (error) {
+    if (current !== lookupId) return;
+    dictState.value = 'error';
+    dictError.value =
+      error instanceof DictError ? error.message : 'Словарь недоступен — проверьте соединение';
+  }
+}
+
+/**
+ * Последнее закрытое слово — чтобы отличить «повторный тап» от «новый тап».
+ *
+ * Тап вне поповера закрывает его ещё на `pointerdown`, а наше слово приходит
+ * на `pointerup`. Без этой памяти повторный тап по тому же слову выглядел бы
+ * как новый и поповер бы просто переоткрылся.
+ */
+let lastPick: { word: string; offset: number; at: number } | null = null;
+
+/** Закрыть поповер и снять выделение слова. */
+function closeLookup(remember = true): void {
+  if (remember && picked.value) {
+    lastPick = {
+      word: picked.value.word.toLowerCase(),
+      offset: picked.value.offset,
+      at: Date.now(),
+    };
+  } else {
+    lastPick = null;
+  }
+
+  popoverOpen.value = false;
+  drawerOpen.value = false;
+  picked.value = null;
+  anchor.value = null;
+}
+
+/**
+ * Пользователь ткнул в слово или выделил фразу.
+ *
+ * Повторный тап по тому же слову закрывает поповер (а не переоткрывает его на
+ * том же слове): «то же слово» — то же смещение в главе и тот же текст.
+ */
+function onPick(pick: WordPick): void {
+  const word = pick.word.toLowerCase();
+  const previous = lastPick;
+  lastPick = null;
+
+  const sameAsLast =
+    previous !== null && previous.offset === pick.offset && previous.word === word &&
+    Date.now() - previous.at < 700;
+
+  if (sameAsLast) {
+    closeLookup(false);
+    return;
+  }
+
+  picked.value = pick;
+  anchor.value = { getBoundingClientRect: () => pick.rect };
+
+  // Текст книги не фокусируемый, а шит/поповер при закрытии возвращают фокус
+  // туда, где он был до открытия (`FocusScope` в reka-ui). Ставим его на текст
+  // главы заранее — иначе после закрытия фокус улетает на `BODY`, и Tab
+  // начинает обход страницы с её начала.
+  if (import.meta.client) articleHost.value?.focus({ preventScroll: true });
+
+  if (isPhone.value) drawerOpen.value = true;
+  else popoverOpen.value = true;
+
+  void runLookup(pick.word);
+}
+
+/**
+ * Перенос фокуса в шит при открытии.
+ *
+ * `UDrawer` построен на `vaul-vue`, а тот намеренно отменяет автофокус reka-ui
+ * (`onOpenAutoFocus` с `prevent` — чтобы на телефоне не выезжала клавиатура).
+ * Без своего фокуса `activeElement` остаётся `BODY`, и Tab уводит в страницу за
+ * шитом. Поэтому фокусируем тело шита (`tabindex="-1"`): дальше Tab идёт по его
+ * кнопкам, а экранный диктор читает заголовок диалога.
+ *
+ * Контент шита живёт в портале и монтируется только при открытии — ждём тик
+ * и кадр, чтобы элемент уже был в DOM.
+ */
+watch(drawerOpen, async (open) => {
+  if (!open || !import.meta.client) return;
+  await nextTick();
+  requestAnimationFrame(() => drawerBody.value?.focus({ preventScroll: true }));
+});
+
+/** «Повторить» после ошибки загрузки словаря. */
+async function retryLookup(): Promise<void> {
+  resetDictionaryCache();
+  if (picked.value) await runLookup(picked.value.word);
+}
+
+/**
+ * Добавить слово в словарь (`POST /api/lexemes`).
+ *
+ * Перевод — компактный текст из статьи словаря (`compactDictTranslation`: русские
+ * значения без HTML, до 300 символов), а не статья целиком: в `lexemes` нужно
+ * слово с переводом, а не 1–5 КБ разметки, из-за которой в поповере состояние
+ * «В словаре ✓» снова вырастало на весь экран. Контекст — предложение, в котором
+ * встретилось слово, смещение — позиция выделения в тексте главы. Повторный тап и
+ * повторная отправка дубликат не создают: бэкенд отвечает 200.
+ */
+async function addToDictionary(): Promise<void> {
+  if (!picked.value || adding.value) return;
+
+  // Слово или короткая фраза: выделенный абзац в словарь не сохраняем.
+  if (picked.value.word.length > 255) {
+    toast.add({
+      title: 'Слишком длинный фрагмент',
+      description: 'Выделите слово или короткую фразу — остальное сохранить нельзя',
+      icon: 'i-lucide-circle-alert',
+      color: 'warning',
+    });
+    return;
+  }
+
+  adding.value = true;
+  try {
+    const item = await api.request<Lexeme>('/lexemes', {
+      method: 'POST',
+      body: {
+        text: picked.value.word,
+        translation: dictArticle.value ? compactDictTranslation(dictArticle.value.html) : null,
+        context: picked.value.sentence || picked.value.word,
+        sourceBookId: id,
+        sourceChapterIndex: chapterIndex.value,
+        sourceOffset: picked.value.offset,
+      },
+    });
+
+    addedLexemes.value = [item, ...addedLexemes.value];
+    toast.add({
+      title: 'Добавлено в словарь',
+      description: `«${item.text}» — повторим позже вместе с карточками`,
+      icon: 'i-lucide-book-plus',
+      color: 'success',
+    });
+  } catch {
+    toast.add({
+      title: 'Не удалось добавить слово',
+      description: 'Проверьте соединение и попробуйте ещё раз',
+      icon: 'i-lucide-circle-alert',
+      color: 'error',
+    });
+  } finally {
+    adding.value = false;
+  }
+}
+
+onMounted(() => {
+  phoneQuery = window.matchMedia('(max-width: 767px)');
+  isPhone.value = phoneQuery.matches;
+  phoneQuery.addEventListener('change', onPhoneChange);
+});
+
+onBeforeUnmount(() => {
+  phoneQuery?.removeEventListener('change', onPhoneChange);
+  lookupId += 1;
+});
+
+// Смена главы — поповер закрываем: смещение и контекст относились к прошлой главе.
+watch(chapterIndex, () => closeLookup(false));
 </script>
 
 <template>
@@ -296,7 +551,7 @@ defineShortcuts({
           <p class="truncate text-sm text-muted">{{ book.author || 'Автор не указан' }}</p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2">
           <!-- Десктоп: выбор главы; на телефоне его заменяет панель оглавления -->
           <USelect
             :model-value="chapterIndex"
@@ -369,9 +624,113 @@ defineShortcuts({
       <USkeleton class="h-4 w-2/3" />
     </div>
 
-    <div ref="articleHost">
-      <ReadingTextBody v-if="chapter" :html="chapter.html" :title="chapter.title" :prefs="prefs" />
+    <!-- Подсказка: без неё неочевидно, что по слову можно тапнуть -->
+    <p class="font-sans text-xs text-muted">
+      Нажмите на слово или выделите фразу — покажу перевод и предложу сохранить его в словарь.
+    </p>
+
+    <!-- `tabindex="-1"` — не для Tab, а чтобы можно было вернуть фокус на текст
+         после закрытия поповера/шита (reka-ui возвращает фокус туда, где он был). -->
+    <div ref="articleHost" tabindex="-1" class="focus:outline-none">
+      <ReadingTextBody
+        v-if="chapter"
+        :html="chapter.html"
+        :title="chapter.title"
+        :prefs="prefs"
+        @pick="onPick"
+      />
     </div>
+
+    <!--
+      Поповер слова: на десктопе у самого слова (reference — снимок его рамки),
+      на телефоне заменяется выдвижной панелью снизу (UDrawer), чтобы не
+      перекрывать текст и не вылезать за экран.
+    -->
+    <UPopover
+      v-if="!isPhone"
+      :open="popoverOpen"
+      :reference="anchor ?? undefined"
+      :content="{ side: 'top', align: 'center', collisionPadding: 8 }"
+      @update:open="(value) => (value ? (popoverOpen = true) : closeLookup())"
+    >
+      <template #content>
+        <!--
+          Высота поповера ограничена свободным местом окна: `reka-ui` кладёт его в
+          `--reka-popper-available-height` (с учётом `collisionPadding`). Иначе
+          длинная статья словаря уезжает за экран и кнопки с атрибуцией недоступны.
+          Колонка `flex` нужна, чтобы прокручивалась только статья, а футер
+          (`WordPopover`) оставался видимым.
+        -->
+        <div
+          class="flex max-h-(--reka-popper-available-height) flex-col overflow-hidden p-3 font-sans"
+        >
+          <ReadingWordPopover
+            v-if="picked"
+            :word="picked.word"
+            :phrase="picked.phrase"
+            :headword="dictArticle?.headword ?? ''"
+            :state="dictState"
+            :html="dictArticle?.html ?? null"
+            :error-message="dictError"
+            :saved="savedLexeme"
+            :adding="adding"
+            @add="addToDictionary"
+            @retry="retryLookup"
+          />
+        </div>
+      </template>
+    </UPopover>
+
+    <!--
+      Шит на телефоне: заголовок, кнопка закрытия (как в `USlideover` оглавления)
+      и тело, которое получает фокус при открытии. Кнопка закрытия — своим слотом,
+      чтобы подпись была русской (`aria-label`), а не дефолтной «Close».
+
+      Слоты шита переопределены стилевыми классами: `container` больше не
+      прокручивается, а `body` становится колонкой с `min-h-0`. Иначе при
+      длинной статье прокручивался бы весь шит вместе с кнопками и атрибуцией;
+      теперь прокручивается только статья (см. `WordPopover`), а футер виден.
+    -->
+    <UDrawer
+      v-model:open="drawerOpen"
+      title="Перевод"
+      :description="picked ? `«${picked.word}»` : undefined"
+      :ui="{ container: 'overflow-hidden', body: 'flex min-h-0 flex-col overflow-hidden' }"
+      @update:open="(value) => { if (!value) closeLookup(); }"
+    >
+      <template #close>
+        <UButton
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          size="lg"
+          aria-label="Закрыть перевод"
+          data-slot="close"
+        />
+      </template>
+
+      <template #body>
+        <div ref="drawerBody" tabindex="-1" class="flex min-h-0 flex-1 flex-col focus:outline-none">
+          <ReadingWordPopover
+            v-if="picked"
+            class="font-sans"
+            :word="picked.word"
+            :phrase="picked.phrase"
+            :headword="dictArticle?.headword ?? ''"
+            :state="dictState"
+            :html="dictArticle?.html ?? null"
+            :error-message="dictError"
+            :saved="savedLexeme"
+            :adding="adding"
+            @add="addToDictionary"
+            @retry="retryLookup"
+          />
+        </div>
+      </template>
+    </UDrawer>
+
+    <!-- Атрибуция словаря видна и без поповера: лицензия CC BY-SA 4.0 -->
+    <p class="font-sans text-xs text-muted">{{ DICT_ATTRIBUTION }}</p>
 
     <!-- Навигация по главам -->
     <div class="flex items-center justify-between gap-2 border-t border-default pt-4 font-sans">

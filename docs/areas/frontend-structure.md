@@ -7,7 +7,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 (через `useAsyncData` + `useHead`). Админка: `/admin` (CRUD пользователей) и
 `/admin/files` (управление файлами в S3), `/design` — витрина компонентов.
 Раздел «Чтение»: `/reading` (библиотека книг) и `/reading/:id` (читалка) —
-подробности в `docs/areas/books.md`.
+подробности в `docs/areas/books.md`; слово в контексте (словарь и поповер) —
+`docs/areas/lexemes.md`.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend
@@ -33,7 +34,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── preview.vue         # Макет оболочки + панель примерки вида (см. «Макет /preview»)
 │   │   ├── reading/
 │   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
-│   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс
+│   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс, поповер слова
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -44,7 +45,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
-│   │   └── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody
+│   │   └── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -54,6 +55,10 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
+│   │   ├── lexemes.ts          # Типы ответов /api/lexemes + lexemeKey()
+│   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
+│   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
+│   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
 │   │   └── app-nav.ts          # Разделы оболочки (7 пунктов; активны «Сегодня» и «Чтение») + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
@@ -68,8 +73,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   └── manifest.webmanifest.ts # PWA-манифест: имя из брендинга, иконки, display: standalone
 └── public/
     ├── favicon.svg             # Favicon (дефолт useBranding)
-    ├── sw.js                   # Service worker: офлайн-обёртка, /api не кэшируется
+    ├── sw.js                   # Service worker: офлайн-обёртка, /api не кэшируется, /dict/** в отдельном кэше
     ├── offline.html            # Офлайн-заглушка (инлайн-CSS)
+    ├── dict/en-ru/             # Офлайн-словарь StarDict (АРТЕФАКТ: npm run dict:fetch, в git нет)
     ├── mock/bg-photo.jpg       # Демо-фон для режима «Изображение» на /preview
     └── icons/*.png             # Иконки PWA 192/512/maskable/apple-touch (scripts/gen-pwa-icons.mjs)
 ```
@@ -82,7 +88,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Файл | Роль |
 |---|---|
 | `server/routes/manifest.webmanifest.ts` | манифест генерируется на сервере из `GET /api/branding` (имя = `BRAND_TITLE`) + иконки + `display: standalone` |
-| `public/sw.js` | service worker: навигация — network-first с фолбэком на `/offline.html`; статика (`/_nuxt/`, иконки) — stale-while-revalidate; `/api/**` **не кэшируется никогда** |
+| `public/sw.js` | service worker: навигация — network-first с фолбэком на `/offline.html`; статика (`/_nuxt/`, иконки) — stale-while-revalidate; `/api/**` **не кэшируется никогда**; `/dict/**` — отдельный кэш с версией словаря (`DICT_VERSION`), cache-first + тихое обновление (офлайн-перевод — `docs/areas/lexemes.md`) |
 | `public/offline.html` | офлайн-заглушка, всё инлайном |
 | `plugins/pwa.client.ts` | регистрация SW только в проде (`import.meta.dev` → выход); регистрирует сразу, если `document.readyState === 'complete'` |
 | `scripts/gen-pwa-icons.mjs` | PNG-иконки без внешних зависимостей (SDF + суперсэмплинг, PNG через zlib) |
@@ -160,7 +166,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   название раздела во всех его страницах (`to === '/'` сравнивается точно).
 - **Раздел «Чтение»:** страницы `/reading` (библиотека) и `/reading/:id` (читалка),
   компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie
-  `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`.
+  `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`,
+  словарь и поповер — `docs/areas/lexemes.md`.
 - **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
   администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
   в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.
@@ -373,6 +380,7 @@ URL backend (без правок кода).
 | Команда | Описание |
 |---|---|
 | `npm run dev:frontend` | `nuxt dev` (порт из `PORT`, fallback 3000) |
+| `npm run dict:fetch` | скачать офлайн-словарь читалки в `public/dict/en-ru` (пиненый zip + sha256; `-- --force` — перекачать); после этого работает поиск слова и e2e-часть `reader-word-lookup` |
 | `npm run build:frontend` | `nuxt build` → `.output/` (Nitro server) |
 | `npm run typecheck:frontend` | `nuxt typecheck` (vue-tsc --noEmit) |
 | `npm run design:check:local` | вид + доступность: 3 страницы × 3 ширины × 2 темы, axe-core, скриншоты |
