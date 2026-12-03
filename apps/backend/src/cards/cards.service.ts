@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { parseDbDate, toSqlDateTime } from '../database/datetime';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { SettingsService } from '../settings/settings.service';
 import { CreateReviewDto, ReviewRating } from './dto/create-review.dto';
@@ -275,6 +276,24 @@ export class CardsService implements OnModuleInit {
       .execute();
 
     return rows.length;
+  }
+
+  // ───────────────────────── удаление вместе с лексемой ─────────────────────────
+
+  /**
+   * Мягко удаляет карточки лексемы — вслед за словом из словаря.
+   *
+   * Очередь и счётчики и так джойнят `lexemes.deleted_at IS NULL`, но карточки
+   * удалённого слова не должны «всплывать» при восстановлении записи и не должны
+   * расходиться со словарём в статистике.
+   */
+  async removeForLexeme(lexemeId: number): Promise<void> {
+    await this.cardsRepo.softDelete({ lexemeId });
+  }
+
+  /** Возвращает карточки слова в работу (слово снова в словаре). */
+  async restoreForLexeme(lexemeId: number): Promise<void> {
+    await this.cardsRepo.restore({ lexemeId });
   }
 
   // ───────────────────────── очередь ─────────────────────────
@@ -592,34 +611,7 @@ export class CardsService implements OnModuleInit {
   }
 }
 
-/**
- * Дата из SQLite-строки (`YYYY-MM-DD HH:MM:SS`, локальная зона сервера).
- *
- * `new Date('YYYY-MM-DD HH:MM:SS')` разбирается как локальное время — так же,
- * как его писала TypeORM, поэтому момент восстанавливается без сдвига.
- */
-function parseDbDate(value: string | Date): Date {
-  if (value instanceof Date) return value;
-  return new Date(String(value).replace(' ', 'T'));
-}
-
-/**
- * Дата → строка в формате колонок `datetime` SQLite (локальная зона, с мс).
- *
- * Нужна для сравнений в SQL: TypeORM пишет `datetime` строками, поэтому
- * `due_at <= :now` и `reviewed_at >= :since` — сравнение строк. Миллисекунды
- * важны: без них карточка, назначенная на «сейчас + 0.054 с», считалась бы
- * ещё не наступившей.
- */
-function toSqlDateTime(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const millis = String(date.getMilliseconds()).padStart(3, '0');
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    ` ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${millis}`
-  );
-}
-
+/** Дата пригодна для арифметики (не `null` и не `Invalid Date`). */
 function isUsableDate(value: Date | null | undefined): value is Date {
   return Boolean(value) && !Number.isNaN((value as Date).getTime());
 }

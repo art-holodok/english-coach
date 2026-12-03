@@ -16,10 +16,11 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
-| `apps/backend/src/lexemes/` | Словарь слов из книг: идемпотентное добавление, список, мягкое удаление (JWT) |
+| `apps/backend/src/lexemes/` | Словарь: список с поиском/фильтрами/прогрессом, ручное добавление, правка, мягкое удаление (JWT) |
 | `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
 | `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`), сейчас дневной лимит новых карточек (JWT) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
+| `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
 ## API Endpoints
 
@@ -108,17 +109,29 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| POST | `/api/lexemes` | JWT | Добавить слово → **201** (новая строка) / **200** (уже была) |
-| GET | `/api/lexemes` | JWT | `{ items, total }`: без удалённых, свежие сверху, `limit` 1..200 (дефолт 50), `offset` |
-| DELETE | `/api/lexemes/:id` | JWT | Мягкое удаление → `{ ok: true }` |
+| GET | `/api/lexemes` | JWT | `{ items, total, counts }`: без удалённых, `query`/`status`/`source`/`sort`, `limit` 1..200 (дефолт 50), `offset` |
+| POST | `/api/lexemes` | JWT | Добавить слово → **201** (новая строка) / **200** (уже была, `existing: true`) |
+| PATCH | `/api/lexemes/:id` | JWT | Правка `translation`/`context` → элемент словаря |
+| DELETE | `/api/lexemes/:id` | JWT | Мягкое удаление (вместе с карточками) → `{ ok: true }` |
 
-**Create request**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
-**Lexeme response**: `{ id, text, translation, context, sourceBookId, sourceChapterIndex, sourceOffset, status, createdAt }`
+**Create request (из книги)**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
+**Create request (вручную)**: `{ text, translation, context? }` — без `sourceBookId`
+**Lexeme response**: `{ id, text, translation, context, source, sourceBookId, bookId, bookTitle, sourceChapterIndex, sourceOffset, status, createdAt, progress, recentReviews }`
 
-Идемпотентность — уникальный ключ `(sourceBookId, sourceChapterIndex, sourceOffset, text)`:
-повторный тап по тому же слову в том же месте не создаёт дубликат (200), мягко
-удалённая строка «оживляется». Ошибки — `{ code, message }`: `book_not_found` (404),
-`lexeme_not_found` (404), 400 — валидация DTO.
+`status` (`new | learning | mature`) и `progress` (`status`, `wordTrState`, `trWordState`,
+`nextDueAt`, `maxIntervalDays`, `reviews`, `lastReviewedAt`) считаются из карточек
+одним агрегатом — в `lexemes` статус не хранится. `recentReviews` — до 5 последних
+оценок (`{ reviewedAt, rating, direction, mode }`). `bookId`/`bookTitle` приходят только
+для неудалённой книги (ссылка «Открыть в книге»). `context` у ручных слов может быть пустым.
+
+Идемпотентность: книжное слово — уникальный ключ
+`(sourceBookId, sourceChapterIndex, sourceOffset, text)`; ручное — `LOWER(text)` среди
+строк с `source_book_id IS NULL` (частичный индекс `UQ_lexemes_manual_text`). Повтор
+не создаёт дубликат (200, `existing: true`), мягко удалённая строка «оживляется».
+`PATCH` не трогает `text` (400 на присланный `text`) и не сбрасывает FSRS: лицо и
+оборот карточек считаются из лексемы при выдаче. Ошибки — `{ code, message }`:
+`book_not_found` (404), `lexeme_not_found` (404), `invalid_lexeme` / `nothing_to_update`
+(400, пределы ручного ввода и правки), 400 — валидация DTO.
 
 ### Cards & Reviews
 
@@ -213,12 +226,14 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 ### LexemesModule
 
-- `lexemes.service.ts` — `create()` (идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка двух тапов отдаёт первую запись), `list()` (`findAndCount`, свежие сверху, `limit`/`offset`), `remove()` (мягкое удаление)
-- `lexemes.controller.ts` — `/api/lexemes` (JWT); статус ответа различает «создали сейчас» (201) и «уже было» (200)
-- `dto/` — `CreateLexemeDto` (text ≤ 255, context ≤ 1000, translation ≤ 4000), `ListLexemesQueryDto`
-- `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`)
-- `BookEntity` инжектится только для проверки источника (404 `book_not_found`)
-- Миграция: `migrations/1796290802339-AddLexemes.ts`
+- `lexemes.service.ts` — `create()` (книжное слово / ручное, идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка отдаёт первую запись), `list()` (один `LEFT JOIN cards` + `GROUP BY`: прогресс, статус, `min(due_at)`; поиск `LIKE ... ESCAPE` по `text`/`translation`, фильтры `status`/`source`, сортировка `created|alpha|due`; `counts` — отдельный агрегат по всему словарю), `getItem()`, `update()` (перевод и контекст, `text` неизменяем), `remove()` (мягкое удаление слова **и** его карточек через `CardsService.removeForLexeme`)
+- `lexemes.controller.ts` — `GET/POST/PATCH/DELETE /api/lexemes` (JWT); **201** — создали, **200** — уже было (`existing: true` в теле)
+- `dto/` — `CreateLexemeDto` (общий, книжный `text` ≤ 255; пределы ручного ввода — в сервисе: `text` ≤ 120, `translation` ≤ 400 обязателен, `context` ≤ 400), `UpdateLexemeDto` (`translation`/`context`, `text` запрещён), `ListLexemesQueryDto` (`query`, `status`, `source`, `sort`, `limit`, `offset`)
+- `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`; `source_book_id` nullable — ручные слова)
+- `BookEntity` инжектится только для проверки источника (404 `book_not_found`); `CardsService` — создание/удаление карточек
+- Миграции: `migrations/1796290802339-AddLexemes.ts` (таблица), `migrations/1796400000000-AddLexemeManualSource.ts` (nullable `source_book_id` + частичный уникальный индекс по `LOWER(text)` для ручных слов)
+- Даты `due` в списке и очереди сравниваются через `database/datetime.ts` (`toSqlDateTime`, с миллисекундами) — другого форматирования времени в модулях словаря/карточек нет
+- Порог «освоенного» слова (`MATURE_INTERVAL_DAYS` = 21 день) — константа сервиса
 
 ### CardsModule
 

@@ -15,8 +15,12 @@
 
 Никаких словарных API: перевод считается в браузере из статики, текст книги
 никуда не уходит. Перевода абзаца (LLM) в v1 нет — кнопка есть, но неактивна.
-Экран словаря — соседняя задача (`cards_intake_and_list.md`); карточки по словам
-уже создаются автоматически — `docs/areas/cards.md`.
+
+Раздел «Словарь» (`/dictionary`, задача `cards_intake_and_list`) — вторая дверь
+в тот же словарь: список слов и чанков со счётчиками, поиском, фильтрами,
+раскрытием строки, ручным добавлением, правкой перевода и удалением. Оба входа
+пишут в одну таблицу `lexemes`, карточки по словам создаются автоматически —
+`docs/areas/cards.md`.
 
 ## Ключевые файлы
 
@@ -32,8 +36,12 @@
 | `apps/frontend/app/pages/reading/[id].vue` | `UPopover` на десктопе / `UDrawer` снизу на телефоне, тост, фокус |
 | `apps/frontend/app/app.vue` | `<UApp>` — обёртка Nuxt UI для тостов (`useToast`) |
 | `apps/frontend/public/sw.js` | Кэш `/dict/**` (офлайн после первого слова) |
+| `apps/frontend/app/pages/dictionary/index.vue` | Экран «Словарь»: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление |
+| `apps/frontend/app/components/dictionary/` | `StatusBadge`, `LexemeRow`, `LexemeDetail`, `LexemeForm`, `FormDialog` (UDrawer/UModal) |
+| `apps/frontend/app/utils/dictionary.ts` | Подписи статусов и источников, пределы формы, пункты фильтров/сортировки |
 | `apps/backend/src/lexemes/` | `controller`, `service`, `dto/`, `entities/lexeme.entity.ts` |
 | `apps/backend/src/migrations/1796290802339-AddLexemes.ts` | Таблица `lexemes` + уникальный ключ источника |
+| `apps/backend/src/migrations/1796400000000-AddLexemeManualSource.ts` | `source_book_id` nullable + частичный уникальный индекс `LOWER(text)` для ручных слов |
 | `docker/Dockerfile.frontend` | Вызывает `node scripts/fetch-dict.mjs` перед `nuxi build` |
 | `e2e/tests/reader-word-lookup.spec.ts` | 3 кейса: API-CRUD, авторизация/валидация, UI «клик → перевод → в словарь» |
 | `e2e/tests/helpers/dict-fixtures.ts` | Проверка наличия словаря и нужных слов в `.idx`/`.syn` |
@@ -157,21 +165,57 @@ cache-first + тихое обновление в фоне. Сам словарь
 
 | Method | Endpoint | Описание |
 |--------|----------|----------|
-| POST | `/api/lexemes` | Добавить слово → **201** новая строка / **200** уже была |
-| GET | `/api/lexemes` | `{ items, total }`: без удалённых, свежие сверху, `limit` 1..200 (дефолт 50), `offset` |
-| DELETE | `/api/lexemes/:id` | Мягкое удаление → `{ ok: true }` |
+| GET | `/api/lexemes` | `{ items, total, counts }`: без удалённых, поиск/фильтры/сортировка, `limit` 1..200 (дефолт 50), `offset` |
+| POST | `/api/lexemes` | Добавить слово → **201** новая строка / **200** уже была (`existing: true`) |
+| PATCH | `/api/lexemes/:id` | Правка `translation`/`context` → обновлённый элемент словаря |
+| DELETE | `/api/lexemes/:id` | Мягкое удаление слова и его карточек → `{ ok: true }` |
 
-**POST request**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
+**GET query**: `query` (подстрока по `text`/`translation`, регистронезависимо,
+`%`/`_` экранируются через `ESCAPE '\'`), `status` = `new | learning | mature`,
+`source` = `book | manual`, `sort` = `created` (дефолт) `| alpha | due`, `limit`,
+`offset`. **Ответ**: `{ items, total, counts: { total, new, learning, mature } }`,
+где `counts` — по всему словарю (заголовочные счётчики), `total` — под фильтры.
+
+**POST request (из книги)**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
 (`text` ≤ 255, `context` ≤ 1000, `translation` ≤ 4000; `sourceBookId` проверяется
-на существование и неудалённость). **Ответ** — элемент словаря
-`{ id, text, translation, context, sourceBookId, sourceChapterIndex, sourceOffset, status, createdAt }`.
+на существование и неудалённость).
+**POST request (вручную)**: `{ text, translation, context? }` — без `sourceBookId`;
+`text` ≤ 120 (слово или чанк), `translation` обязателен и ≤ 400, `context` ≤ 400.
+Пределы ручного ввода проверяет сервис (`invalid_lexeme`, 400): они зависят от
+режима, а `class-validator` не умеет условные ограничения на одном поле.
 
-Идемпотентность: `(sourceBookId, sourceChapterIndex, sourceOffset, text)` уникальны
-в БД, поэтому повторный тап по тому же слову в том же месте не создаёт дубликат
-(200 с существующей записью; если `translation` пришёл и отличается — обновляем
-его вместе с `context`). Мягко удалённая строка с тем же ключом «оживляется»
-(`restore`), иначе упёрлись бы в уникальный индекс. Гонка двух быстрых тапов
-решается так: второй ловит конфликт и отдаёт первую запись, а не ошибку.
+**Элемент словаря**: `{ id, text, translation, context, source, sourceBookId,
+bookId, bookTitle, sourceChapterIndex, sourceOffset, status, createdAt, progress,
+recentReviews }`. `status` (`new | learning | mature`) и `progress`
+(`wordTrState`, `trWordState`, `nextDueAt`, `maxIntervalDays`, `reviews`,
+`lastReviewedAt`) считаются из карточек **одним** запросом (`LEFT JOIN cards` +
+`GROUP BY`, `json_extract` по `srs_json`), поэтому список не делает N+1.
+`recentReviews` — до 5 последних оценок (второй запрос по `IN (...)` на всю
+страницу). `bookId`/`bookTitle` заполняются только для неудалённой книги —
+по ним строится ссылка «Открыть в книге».
+
+Статус слова: `new` — ни одной оценки; `learning` — оценки есть, но интервал
+карточек короче 21 дня; `mature` — интервал дошёл до 21 дня (`MATURE_INTERVAL_DAYS`
+в сервисе). В `lexemes.status` он не хранится.
+
+Идемпотентность: книжное слово — `(sourceBookId, sourceChapterIndex, sourceOffset,
+text)` уникальны в БД; ручное — `LOWER(text)` среди строк с `source_book_id IS NULL`
+(частичный уникальный индекс; книжные и ручные слова не конфликтуют между собой).
+Повтор не создаёт дубликат: 200 с существующей записью и `existing: true`.
+Мягко удалённая строка с тем же ключом «оживляется» (`restore` + восстановление
+карточек), иначе упёрлись бы в уникальный индекс. Гонка двух быстрых отправок
+решается так: вторая ловит конфликт и отдаёт первую запись, а не ошибку. Повтор
+ручного ввода **не перезаписывает** перевод: правка — через `PATCH`.
+
+`PATCH` меняет только `translation` и `context` (присланный `text` — 400:
+`text` это identity записи). FSRS-состояние не сбрасывается: лицо и оборот
+карточек считаются из лексемы при каждой выдаче (`CardsService.buildQueueCards`),
+поэтому новый перевод сразу виден в повторении, а карточки не пересоздаются.
+
+Даты `nextDueAt`/`due` в SQL-сравнениях форматируются общим
+`apps/backend/src/database/datetime.ts` (`toSqlDateTime`, с миллисекундами; см.
+`docs/areas/database-structure.md`) — одно представление времени у словаря и
+карточек.
 
 ### Коды ошибок
 
@@ -179,7 +223,9 @@ cache-first + тихое обновление в фоне. Сам словарь
 |---|---|---|
 | `book_not_found` | 404 | книги-источника нет или она мягко удалена |
 | `lexeme_not_found` | 404 | слова нет или оно уже мягко удалено |
-| — | 400 | валидация DTO (пустой `text`/`context`, отрицательные числа, лимиты) |
+| `invalid_lexeme` | 400 | не прошли пределы ручного ввода (длина слова/перевода/контекста, пустой перевод) |
+| `nothing_to_update` | 400 | `PATCH` без `translation` и `context` |
+| — | 400 | валидация DTO (пустой `text`/`context` для книжного слова, отрицательные числа, лимиты, `text` в `PATCH`) |
 
 ## Данные
 
@@ -188,16 +234,46 @@ cache-first + тихое обновление в фоне. Сам словарь
 
 - `context` — **предложение**, в котором встретилось слово (его считает читалка,
   см. `sentenceAt`), а не абзац и не глава: по нему потом строятся упражнения.
-- `status` пока всегда `new` — FSRS-состояние живёт в `cards` (направление +
-  `srs_json`/`due_at`/`state`), схема `lexemes` от этого не зависит (D20: один
-  словарь на приложение). Карточки создаются автоматически при появлении слова
-  с переводом и добиваются бэкфиллом при старте — `docs/areas/cards.md`.
-- Удаление мягкое — история и статистика по словам остаются связными; бэкап
-  ловит таблицу вместе с SQLite (отдельных файлов у словаря нет).
+- `status` в таблице — историческая заглушка (`new`): FSRS-состояние живёт в
+  `cards` (направление + `srs_json`/`due_at`/`state`), а статус слова
+  (`new | learning | mature`) считается из карточек на чтении (D20: один словарь
+  на приложение). Карточки создаются автоматически при появлении слова с переводом
+  и добиваются бэкфиллом при старте — `docs/areas/cards.md`.
+- `source_book_id` nullable: `NULL` — слово добавлено вручную из раздела «Словарь».
+  Уникальность ручных слов держит частичный индекс по `LOWER(text)`.
+- Удаление мягкое и составное: слово (`lexemes.deleted_at`) и его карточки
+  (`cards.deleted_at` через `CardsService.removeForLexeme`) — очередь и счётчики
+  карточек перестают видеть слово; история `reviews` остаётся. Восстановления из
+  интерфейса нет. Бэкап ловит таблицу вместе с SQLite (отдельных файлов у словаря нет).
+
+## Экран «Словарь» (`/dictionary`)
+
+| Что | Где |
+|---|---|
+| Заголовок со счётчиками: всего / новые / в повторении / освоенные | `pages/dictionary/index.vue` |
+| Поиск (debounce 250 мс), фильтры по статусу и источнику, сортировка | там же; состояние в query-параметрах URL (`q`, `status`, `source`, `sort`) |
+| Строка слова: слово, перевод, контекст одной строкой, источник, статус, дата повторения | `components/dictionary/LexemeRow.vue` |
+| Деталь: контекст целиком, источник + «Открыть в книге», 5 последних оценок, правка/удаление | `components/dictionary/LexemeDetail.vue` |
+| Форма добавления/правки (`UDrawer` на телефоне, `UModal` на десктопе) | `LexemeForm.vue` + `FormDialog.vue` |
+| Бейдж статуса (тот же на витрине) | `components/dictionary/StatusBadge.vue` |
+| Витрина: строка, деталь, бейджи, форма в обеих темах | `pages/design.vue` |
+
+Состояния экрана: пустой словарь (приглашение добавить слово или пойти читать),
+пустой результат фильтра (сброс фильтров), ошибка загрузки (`UAlert` + «Повторить»),
+скелетон первой загрузки. Клик по строке раскрывает деталь на месте — на 390 нет
+горизонтального скролла. После добавления слово оказывается наверху списка
+(фильтры сбрасываются), повтор (`existing: true`) не создаёт дубликат: открывается
+существующая запись с подсветкой «Это слово уже есть в словаре».
+
+Клавиатура: `Esc` закрывает диалог формы — это страничный шорткат
+(`defineShortcuts` в `index.vue`), потому что в `layouts/app.vue` `escape`
+безусловный и иначе закрыл бы мобильный рейл; фокус после открытия ставится внутрь
+диалога (`tabindex="-1"` на теле `FormDialog`). Ошибки полей показываются только
+после `blur`/попытки сохранить, а не сразу при пустой форме.
 
 ## Чего здесь нет (осознанно)
 
-Перевод абзаца и любые LLM-вызовы (этап 2+, D27), экран списка слов и ручной
-ввод (соседняя задача `cards_intake_and_list.md`), озвучка, экспорт, внешние
-словарные API. Карточки и FSRS сделаны отдельно (`docs/areas/cards.md`).
-См. `tasks/todo/reader_word_lookup.md`.
+Перевод абзаца и любые LLM-вызовы (этап 2+, D27), озвучка, экспорт/импорт CSV,
+теги, колоды, массовые операции, офлайн-кэш списка, внешние словарные API.
+Карточки и FSRS сделаны отдельно (`docs/areas/cards.md`).
+См. `tasks/todo/cards_intake_and_list.md`.

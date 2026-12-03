@@ -17,8 +17,9 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/database.module.ts` | TypeORM config (режимы via `DB_SYNCHRONIZE`; диалект via `DB_TYPE`, дефолт sqlite) |
 | `apps/backend/src/database/ensure-database.ts` | Унаследовано из шаблона: автосоздание БД при старте через maintenance-базу `postgres`. Для sqlite — no-op, в проекте не используется |
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
+| `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddCards`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -116,7 +117,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | text | varchar(255) | not null — слово/фраза в нормализованном виде |
 | translation | text | nullable — компактный перевод (~300 символов, без HTML) |
 | context | text | not null — предложение, в котором встретилось слово |
-| source_book_id | integer | not null — книга-источник (проверяется в сервисе) |
+| source_book_id | integer | nullable — книга-источник (проверяется в сервисе); `NULL` — слово добавлено вручную |
 | source_chapter_index | integer | default 0 |
 | source_offset | integer | default 0 — смещение выделения в тексте главы, в символах |
 | status | varchar(16) | default `new` (FSRS-состояние живёт в `cards`, см. `docs/areas/cards.md`) |
@@ -126,6 +127,17 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 Уникальный ключ `UQ_lexemes_source` по `(source_book_id, source_chapter_index,
 source_offset, text)`: повторный тап по тому же слову в том же месте не создаёт
 дубликат (API отдаёт 200 с существующей записью).
+
+Ручные слова (`source_book_id IS NULL`) в этом ключе не сталкиваются — в SQLite и
+PostgreSQL `NULL` не равен `NULL`, поэтому их уникальность держит **частичный
+уникальный индекс** `UQ_lexemes_manual_text` по `LOWER(text) WHERE source_book_id IS
+NULL` (миграция `1796400000000-AddLexemeManualSource.ts`): повторная отправка формы
+«Добавить слово» не создаёт дубликат. То же слово из книги и из ручного ввода —
+разные записи (у них разный контекст).
+
+Статус изучения (`new | learning | mature`) в таблице не хранится: колонка `status` —
+историческая заглушка, а реальный статус считается из `cards`/`reviews` в
+`LexemesService` (один агрегат на список).
 
 ### Card
 
@@ -212,6 +224,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796192077384-AddAppOpens.ts` — таблица `app_opens` (+ индекс по `occurred_at`).
 - `1796283536439-AddBooks.ts` — `books`, `book_chapters`, `reading_progress` (+ `IDX_book_chapters_book_id`).
 - `1796290802339-AddLexemes.ts` — `lexemes` (+ `UQ_lexemes_source`).
+- `1796400000000-AddLexemeManualSource.ts` — `lexemes.source_book_id` → nullable + частичный уникальный индекс `UQ_lexemes_manual_text` по `LOWER(text) WHERE source_book_id IS NULL` (ручные слова из раздела «Словарь»).
 - `1796300000000-AddCards.ts` — `cards`, `reviews`, `settings` (+ `UQ_cards_lexeme_direction`, `IDX_cards_lexeme_id`, `IDX_cards_due_at`, `IDX_reviews_lexeme_id`, `IDX_reviews_card_id`, `IDX_reviews_reviewed_at`, `UQ_settings_key`).
 
 ## Seeding

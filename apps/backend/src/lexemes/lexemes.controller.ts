@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -15,20 +16,23 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { LexemesService } from './lexemes.service';
 import { CreateLexemeDto } from './dto/create-lexeme.dto';
+import { UpdateLexemeDto } from './dto/update-lexeme.dto';
 import { ListLexemesQueryDto } from './dto/list-lexemes-query.dto';
 
 /**
- * Словарь слов из книг. Префикс `lexemes` → итоговый путь `/api/lexemes/...`.
+ * Словарь: список слов и чанков, ручное добавление, правка, удаление.
+ * Префикс `lexemes` → итоговый путь `/api/lexemes/...`.
  *
  * Все эндпоинты под JWT (`JwtAuthGuard` на контроллере, как в books/users):
  * словарь — личные данные. Формат ошибок — `{ code, message }`.
  *
- *   POST   /api/lexemes        слово из книги → 201 (новая строка) / 200 (уже была)
- *   GET    /api/lexemes        список без удалённых, свежие сверху, limit/offset
- *   DELETE /api/lexemes/:id    мягкое удаление
+ *   GET    /api/lexemes       список: поиск, фильтры, сортировка, limit/offset
+ *   POST   /api/lexemes       слово из книги → 201 / 200 (уже было);
+ *                             ручное слово (без `sourceBookId`) — так же
+ *   PATCH  /api/lexemes/:id   правка перевода и контекста (`text` неизменяем)
+ *   DELETE /api/lexemes/:id   мягкое удаление (карточки уходят из очереди)
  *
- * Экрана словаря в этой задаче нет: он появится вместе с карточками (этап 3),
- * но данные уже полные.
+ * Экран раздела — `/dictionary` (`apps/frontend/app/pages/dictionary/`).
  */
 @Controller('lexemes')
 @UseGuards(JwtAuthGuard)
@@ -37,7 +41,8 @@ export class LexemesController {
 
   /**
    * Добавить слово. Статус ответа различает «создали» и «уже было»:
-   * 201 — новая строка, 200 — существующая (тот же тап по тому же слову).
+   * 201 — новая строка, 200 — существующая (повторная отправка той же формы).
+   * В теле есть `existing` — клиенту не нужно смотреть на код ответа.
    */
   @Post()
   async create(
@@ -46,12 +51,18 @@ export class LexemesController {
   ): Promise<unknown> {
     const result = await this.lexemesService.create(dto);
     response.status(result.created ? 201 : 200);
-    return result.item;
+    return { ...result.item, existing: !result.created };
   }
 
   @Get()
   list(@Query() query: ListLexemesQueryDto) {
     return this.lexemesService.list(query);
+  }
+
+  /** Правка: только перевод и контекст (см. `UpdateLexemeDto`). */
+  @Patch(':id')
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateLexemeDto) {
+    return this.lexemesService.update(id, dto);
   }
 
   @Delete(':id')

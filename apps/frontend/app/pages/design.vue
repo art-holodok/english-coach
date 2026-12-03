@@ -11,7 +11,7 @@
  */
 import { READER_DEFAULT_PREFS, type ReaderPrefs } from '~/composables/useReaderPrefs';
 import type { BookListItem, ChapterRef } from '~/utils/reading';
-import type { Lexeme } from '~/utils/lexemes';
+import type { Lexeme, LexemeProgress, LexemeStatus } from '~/utils/lexemes';
 import type { CardOption, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
@@ -111,33 +111,144 @@ const demoDictHtml =
   '<div>/wiːld/</div><div><i>v.</i> '
   + '<b>владе́ть, ору́довать</b> <span>— To handle with skill and ease.</span></div>';
 
-const demoLexeme: Lexeme = {
+/** Слово без единой оценки: прогресс нулевой, карточки ещё не спрашивали. */
+const NEW_PROGRESS: LexemeProgress = {
+  status: 'new',
+  wordTrState: 'new',
+  trWordState: 'new',
+  nextDueAt: null,
+  maxIntervalDays: 0,
+  reviews: 0,
+  lastReviewedAt: null,
+};
+
+/**
+ * Образец слова: поля, которых нет в конкретном примере, получают безопасные
+ * значения. Так витрина не разъезжается с типом `Lexeme`, когда в API добавляется
+ * поле: правится одна фабрика, а не каждая карточка раздела.
+ */
+function demoLexemeOf(patch: Partial<Lexeme> & { id: number; text: string }): Lexeme {
+  return {
+    translation: null,
+    context: '',
+    source: 'book',
+    sourceBookId: null,
+    bookId: null,
+    bookTitle: null,
+    sourceChapterIndex: 0,
+    sourceOffset: 0,
+    status: 'new',
+    createdAt: '2026-12-02T09:00:00.000Z',
+    progress: { ...NEW_PROGRESS },
+    recentReviews: [],
+    ...patch,
+  };
+}
+
+const demoLexeme: Lexeme = demoLexemeOf({
   id: 1,
   text: 'wielded',
   translation: 'владе́ть, ору́довать; вла́ствовать, облада́ть',
   context: 'He wielded the axe with skill.',
   sourceBookId: 1,
-  sourceChapterIndex: 0,
+  bookId: 1,
+  bookTitle: 'The Old Man and the Sea',
   sourceOffset: 42,
-  status: 'new',
-  createdAt: '2026-12-02T09:00:00.000Z',
-};
+});
 
 /** Многозначное слово: в переводе больше трёх строк — видно обрезку и раскрытие. */
-const demoLongLexeme: Lexeme = {
+const demoLongLexeme: Lexeme = demoLexemeOf({
   id: 2,
   text: 'right',
   translation:
     'пра́во; пра́во, права́; пра́вый; исправля́ть, испра́вить, поправля́ть, попра́вить; '
     + 'выпрямля́ть, вы́прямить; выровниться; пра́вильный, пра́вый, прямо́й; подходя́щий; '
-    + 'здоро́вый; перпендикуля́рный, прямо́й; спра́ва',
+    + 'здо́ро́вый; перпендикуля́рный, прямо́й; спра́ва',
   context: 'He had every right to be angry.',
   sourceBookId: 1,
-  sourceChapterIndex: 0,
+  bookId: 1,
+  bookTitle: 'The Old Man and the Sea',
   sourceOffset: 120,
-  status: 'new',
   createdAt: '2026-12-02T09:05:00.000Z',
-};
+});
+
+/* ── Словарь: образцы строки слова, бейджей статусов и формы ───────────────
+   Строка словаря — новый элемент дизайн-системы (задача `cards_intake_and_list`).
+   Статус слова считает сервер из карточек, поэтому в образцах он задан явно:
+   «новое» — ни одной оценки, «в повторении» — оценки есть, интервал короче
+   21 дня, «освоено» — интервал дошёл до зрелого. Раскрытая строка — тот же
+   элемент в состоянии детали: контекст целиком, источник со ссылкой на книгу,
+   история оценок и действия. */
+const demoNewWord: Lexeme = demoLexemeOf({
+  id: 3,
+  text: 'look forward to',
+  translation: 'ждать с нетерпением',
+  context: 'I look forward to hearing from you.',
+  source: 'manual',
+  createdAt: '2026-12-03T08:00:00.000Z',
+});
+
+const demoLearningWord: Lexeme = demoLexemeOf({
+  id: 4,
+  text: 'the gist of the story',
+  translation: 'суть истории',
+  context: 'The gist of the story is that the old man never gave up.',
+  source: 'manual',
+  status: 'learning',
+  createdAt: '2026-11-28T08:00:00.000Z',
+  progress: {
+    status: 'learning',
+    wordTrState: 'review',
+    trWordState: 'learning',
+    nextDueAt: '2026-12-06T09:00:00.000Z',
+    maxIntervalDays: 3,
+    reviews: 4,
+    lastReviewedAt: '2026-12-03T18:20:00.000Z',
+  },
+  recentReviews: [
+    { reviewedAt: '2026-12-03T18:20:00.000Z', rating: 'good', direction: 'word_tr', mode: 'self' },
+    { reviewedAt: '2026-12-01T09:10:00.000Z', rating: 'hard', direction: 'tr_word', mode: 'choice' },
+    { reviewedAt: '2026-11-29T20:05:00.000Z', rating: 'again', direction: 'word_tr', mode: 'self' },
+  ],
+});
+
+const demoMatureWord: Lexeme = demoLexemeOf({
+  id: 5,
+  text: 'gist',
+  translation: 'суть, смысл',
+  context: 'I got the gist of it.',
+  sourceBookId: 1,
+  bookId: 1,
+  bookTitle: 'The Old Man and the Sea',
+  sourceChapterIndex: 2,
+  sourceOffset: 318,
+  status: 'mature',
+  createdAt: '2026-11-02T08:00:00.000Z',
+  progress: {
+    status: 'mature',
+    wordTrState: 'review',
+    trWordState: 'review',
+    nextDueAt: '2027-01-05T09:00:00.000Z',
+    maxIntervalDays: 34,
+    reviews: 9,
+    lastReviewedAt: '2026-12-02T09:00:00.000Z',
+  },
+  recentReviews: [
+    { reviewedAt: '2026-12-02T09:00:00.000Z', rating: 'good', direction: 'tr_word', mode: 'self' },
+    { reviewedAt: '2026-11-20T09:00:00.000Z', rating: 'easy', direction: 'word_tr', mode: 'self' },
+  ],
+});
+
+/** Порядок бейджей статусов на витрине — от нового к зрелому. */
+const demoStatuses: LexemeStatus[] = ['new', 'learning', 'mature'];
+
+/** Счётчики словаря для образца заголовка `/dictionary`. */
+const demoDictionaryCounts = [
+  { label: 'Всего', value: 24 },
+  { label: 'Новые', value: 11 },
+  { label: 'В повторении', value: 9 },
+  { label: 'Освоенные', value: 4 },
+];
 
 /* ── Карточки повторения: образцы для экрана /cards ────────────────────────
    Одна и та же карточка в двух видах: лицо (вопрос) и оборот (ответ +
@@ -634,6 +745,111 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <span>46%</span>
         </div>
         <UProgress :model-value="46" size="sm" aria-label="Прогресс дня (образец)" />
+      </div>
+    </section>
+
+
+    <!-- Словарь: строка слова, бейджи статусов, форма добавления -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Словарь</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Словарь»: строка слова в списке и в раскрытом виде, бейджи
+        статусов и форма добавления. Статус слова считает сервер из карточек
+        (ни одной оценки — «Новое», интервал дошёл до 21 дня — «Освоено»), поэтому
+        здесь он задан явно. Нажимать ничего не нужно: витрина показывает вид и не
+        делает запросов.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Бейджи статусов</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <DictionaryStatusBadge
+              v-for="status in demoStatuses"
+              :key="status"
+              :status="status"
+            />
+          </div>
+          <p class="text-xs text-muted">
+            Цвет — роль (`info`/`warning`/`success`), а не акцент экрана: единственный
+            `primary` на странице остаётся у кнопки «Добавить слово».
+          </p>
+        </div>
+
+        <div class="@container space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Счётчики словаря</p>
+          <!--
+            Колонки считаются по ширине блока, а не окна: витрина стоит в двухколоночной
+            раскладке, и `sm:grid-cols-4` срабатывал по вьюпорту, когда самому блоку было
+            350 px — карточки сжимались до 82 px, «В повторении» ломалось на две строки,
+            а «Освоенные» (66 px текста) не влезали в 56 px. Порог `@md` (28rem) — тот, с
+            которого в карточке 121 px и подпись влезает в одну строку; всё уже — две
+            колонки, как на /dictionary на телефоне.
+          -->
+          <div class="grid grid-cols-2 gap-3 @md:grid-cols-4">
+            <div
+              v-for="counter in demoDictionaryCounts"
+              :key="counter.label"
+              class="rounded-xl border border-default bg-elevated/60 p-3"
+            >
+              <p class="text-xs text-muted">{{ counter.label }}</p>
+              <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counter.value }}</p>
+            </div>
+          </div>
+          <p class="text-xs text-muted">
+            Карточки те же, что на /dictionary (78 px высотой, подпись в одну строку,
+            число — под ней). Колонок меньше, чем на экране, потому что блок витрины
+            уже: в две колонки карточка ~169 px, в четыре — 82 px и подписи ломаются.
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Строка слова (список)</p>
+        <ul class="space-y-2">
+          <DictionaryLexemeRow :lexeme="demoNewWord" />
+          <DictionaryLexemeRow :lexeme="demoLearningWord" />
+          <DictionaryLexemeRow :lexeme="demoMatureWord" />
+        </ul>
+        <p class="text-xs text-muted">
+          Слово крупно, перевод — вторично, контекст — одной строкой с обрезкой,
+          источник и дата повторения — подписью. Клик по строке раскрывает деталь.
+        </p>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">
+          Строка слова — деталь раскрыта
+        </p>
+        <ul class="space-y-2">
+          <DictionaryLexemeRow :lexeme="demoLearningWord" open duplicate />
+        </ul>
+        <p class="text-xs text-muted">
+          В детали: контекст целиком, источник со ссылкой «Открыть в книге», история
+          последних оценок и действия. Подсветка «Это слово уже есть в словаре»
+          появляется после повторного добавления — дубликат не создаётся.
+        </p>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Форма: новое слово</p>
+          <DictionaryLexemeForm />
+          <p class="text-xs text-muted">
+            Та же форма живёт в `UDrawer` снизу на телефоне и в `UModal` на десктопе.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">
+            Форма: правка (слово неизменяемо)
+          </p>
+          <DictionaryLexemeForm mode="edit" :lexeme="demoMatureWord" />
+          <p class="text-xs text-muted">
+            В правке слово показано текстом: `text` — identity записи, смена слова это
+            «удалить и добавить». Меняются перевод и контекст.
+          </p>
+        </div>
       </div>
     </section>
 

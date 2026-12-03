@@ -9,7 +9,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 Раздел «Чтение»: `/reading` (библиотека книг) и `/reading/:id` (читалка) —
 подробности в `docs/areas/books.md`; слово в контексте (словарь и поповер) —
 `docs/areas/lexemes.md`. Раздел «Карточки»: `/cards` (экран повторения) —
-`docs/areas/cards.md`.
+`docs/areas/cards.md`; раздел «Словарь»: `/dictionary` (список слов, ручное
+добавление, правка, удаление) — `docs/areas/lexemes.md`.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend
@@ -36,8 +37,10 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/
 │   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
 │   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс, поповер слова
-│   │   └── cards/
-│   │       └── index.vue       # Экран повторения: счётчики дня, карточка, оценки/варианты, лимит
+│   │   ├── cards/
+│   │   │   └── index.vue       # Экран повторения: счётчики дня, карточка, оценки/варианты, лимит
+│   │   └── dictionary/
+│   │       └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -49,7 +52,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
-│   │   └── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
+│   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
+│   │   └── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -60,12 +64,13 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
-│   │   ├── lexemes.ts          # Типы ответов /api/lexemes + lexemeKey()
+│   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики) + lexemeKey()
+│   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
-│   │   └── app-nav.ts          # Разделы оболочки (7 пунктов; активны «Сегодня», «Чтение» и «Карточки») + типы палитры команд
+│   │   └── app-nav.ts          # Разделы оболочки (8 пунктов; активны «Сегодня», «Чтение», «Карточки», «Словарь») + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
 │   │   ├── shell.ts            # /, /design, /reading: вошедшему — оболочка (app), гостю — прежний вид
@@ -159,14 +164,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл, шапка, контент, вызов палитры |
 | `middleware/shell.ts` | на `/`, `/design` и `/reading/**`: вошедшему ставит лейаут `app`, гостю оставляет `default` |
-| `utils/app-nav.ts` | Разделы (`Сегодня`, `Чтение` и `Карточки` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
+| `utils/app-nav.ts` | Разделы (`Сегодня`, `Чтение`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR) |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 
-- **Разделов продукта пока мало:** в рейле 7 пунктов. Активны «Сегодня» (`/`),
-  «Чтение» (`/reading`, иконка `i-lucide-book-open`) и «Карточки» (`/cards`,
-  `i-lucide-layers`); остальные выключены и помечены «скоро». Когда появляется
+- **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Сегодня» (`/`),
+  «Чтение» (`/reading`, иконка `i-lucide-book-open`), «Карточки» (`/cards`,
+  `i-lucide-layers`) и «Словарь» (`/dictionary`, `i-lucide-library-big`, сразу после
+  «Карточек»); остальные выключены и помечены «скоро». Когда появляется
   раздел — в `utils/app-nav.ts` у пункта снимается `soon` и добавляется `to`;
   рейл и палитра подхватывают сами.
 - **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
@@ -180,6 +186,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   счётчики дня, лимит новых в слайд-овере. Данные — `useAsyncData('cards-queue')`,
   режим — cookie `cards-mode` (`useCardsMode`), интервалы FSRS и счётчики приходят
   готовыми с сервера. API, модель и состояния экрана — `docs/areas/cards.md`.
+- **Раздел «Словарь»:** `/dictionary` — счётчики (всего/новые/в повторении/освоенные),
+  поиск с debounce 250 мс, фильтры по статусу и источнику, сортировка; состояние —
+  в query-параметрах URL (`q`, `status`, `source`, `sort`), данные — один
+  `useAsyncData` с ключом от них. Строка слова раскрывает деталь (контекст целиком,
+  источник со ссылкой «Открыть в книге», последние 5 оценок, правка/удаление);
+  форма — `UDrawer` на телефоне и `UModal` на десктопе (`Esc` закрывает —
+  страничный шорткат, фокус — внутрь диалога). Компоненты —
+  `components/dictionary/`, типы — `utils/lexemes.ts`, подписи и пределы —
+  `utils/dictionary.ts`, API — `docs/areas/lexemes.md`.
 - **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
   администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
   в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.

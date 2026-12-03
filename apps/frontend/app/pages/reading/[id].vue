@@ -2,7 +2,7 @@
 import { useApi } from '~/composables/useApi';
 import { useReaderPrefs } from '~/composables/useReaderPrefs';
 import { chapterLabel, type BookDetail, type ChapterPayload } from '~/utils/reading';
-import { lexemeKey, type Lexeme, type LexemeList } from '~/utils/lexemes';
+import { emptyLexemeList, lexemeKey, type Lexeme, type LexemeList } from '~/utils/lexemes';
 import type { WordLookupState, WordPick } from '~/utils/lookup';
 import {
   DICT_ATTRIBUTION,
@@ -283,7 +283,7 @@ const addedLexemes = ref<Lexeme[]>([]);
 const { data: lexemeList } = await useAsyncData<LexemeList>(
   'reading-lexemes',
   () => api.request<LexemeList>('/lexemes?limit=200'),
-  { default: () => ({ items: [], total: 0 }) },
+  { default: emptyLexemeList },
 );
 
 /** Словарь по ключу слова: поповер по нему понимает, «уже есть» или «новое». */

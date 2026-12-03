@@ -34,7 +34,7 @@
 | `apps/backend/src/settings/settings.service.ts` | Настройки `cards.newPerDay` (дефолты, границы, чтение битого значения) |
 | `apps/backend/src/settings/settings.controller.ts` | `GET/PATCH /api/settings` (JWT) |
 | `apps/backend/src/migrations/1796300000000-AddCards.ts` | Таблицы `cards`, `reviews`, `settings` |
-| `apps/backend/src/lexemes/lexemes.service.ts` | Зовёт `CardsService.ensureForLexeme` при появлении слова/перевода |
+| `apps/backend/src/lexemes/lexemes.service.ts` | Зовёт `CardsService.ensureForLexeme` при появлении слова/перевода и `removeForLexeme`/`restoreForLexeme` при удалении/возврате слова |
 | `apps/frontend/app/pages/cards/index.vue` | Экран повторения: счётчики, карточка, оценки/варианты, настройки, клавиатура |
 | `apps/frontend/app/components/cards/` | `ReviewCard`, `RatingButtons`, `ChoiceOptions`, `SettingsPanel` |
 | `apps/frontend/app/composables/useCardsMode.ts` | Режим в cookie `cards-mode` (`self` / `choice`) |
@@ -225,6 +225,12 @@ context }, choices, options }`.
 - Читалка грузит 200 последних лексем только для отметки «В словаре»
   (`docs/areas/lexemes.md`); на создание карточек и бэкфилл это не влияет —
   они идут по всей таблице `lexemes`.
+- Карточки не хранят текст: лицо и оборот считаются из лексемы при выдаче
+  (`buildQueueCards`), поэтому правка перевода в словаре (`PATCH /api/lexemes/:id`,
+  раздел `/dictionary`) сразу видна в повторении и не сбрасывает FSRS.
+- Удаление слова из словаря (`DELETE /api/lexemes/:id`) мягко удаляет и его
+  карточки (`CardsService.removeForLexeme`) — очередь и счётчики дня их больше не
+  видят, история `reviews` остаётся.
 
 ## Тесты
 

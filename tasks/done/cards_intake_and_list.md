@@ -50,3 +50,17 @@
 - `npx tsc --noEmit` (backend), `npx vue-tsc --noEmit` (frontend) — без ошибок.
 - Ручной сценарий: добавить «look forward to» с переводом и контекстом → слово в списке, в `/cards` появились две карточки; повторить добавление того же слова → 200, дубликата нет; изменить перевод → в карточке новый back, FSRS-состояние сохранено; удалить слово → исчезает из `/cards`; поиск по русскому переводу и по части английского слова находит запись; фильтр «освоенные» пуст, пока нет зрелых карточек.
 - `npm run ui:check:*`, `npm run design:check:*` — без новых ошибок; проверка на 390 и 768.
+
+---
+
+## Реализация (batch, 2026-12-03)
+
+- **Что сделано**: раздел «Словарь» целиком — `GET/POST/PATCH/DELETE /api/lexemes` под JWT (поиск с экранированием `%`/`_`, фильтры `status`/`source`, сортировки `created|alpha|due`, счётчики и `progress`/`recentReviews` одним агрегатом без N+1, дедупликация ручных по `LOWER(text)` → 200 + `existing: true`, `PATCH` только `translation`/`context` без сброса FSRS, soft delete лексемы вместе с её карточками); миграция `AddLexemeManualSource`; экран `/dictionary` (счётчики, поиск с debounce 250 мс, фильтры и сортировка в query-параметрах URL, раскрытие детали, форма `UDrawer` ≤1023 / `UModal`, правка, удаление с подтверждением, Escape и перенос фокуса в диалог, ошибки полей после touch/submit, состояния пусто/пустой фильтр/ошибка/скелетон); пункт «Словарь» в рейле; секция «Словарь» на витрине `/design`.
+- **Файлы**: `apps/backend/src/lexemes/**`, `apps/backend/src/cards/cards.service.ts`, `apps/backend/src/database/datetime.ts`, `apps/backend/src/migrations/1796400000000-AddLexemeManualSource.ts`, `apps/frontend/app/pages/dictionary/index.vue`, `apps/frontend/app/components/dictionary/{StatusBadge,LexemeRow,LexemeDetail,LexemeForm,FormDialog}.vue`, `apps/frontend/app/utils/{dictionary,lexemes,app-nav}.ts`, `apps/frontend/app/pages/design.vue`, `apps/frontend/app/pages/reading/[id].vue`.
+- **E2E**: `e2e/tests/dictionary.spec.ts` — 5 тестов (3 API + 2 UI) зелёно.
+- **Вид**: PASS (итерация 2), уровень средний: 390/768/1440, обе темы, axe 0 critical/serious, горизонтального скролла 0, тап-таргеты новых элементов ≥36×36.
+- **Docs**: обновлены (`docs/areas/lexemes.md`, `backend-api-structure.md`, `database-structure.md`, `frontend-structure.md`, `cards.md`, `docs/testing.md`, `docs/tutor/90-state.md`, `docs/context-index.md`).
+- **Коммит**: `3ac8fae`.
+- **Проверка**: `npx tsc --noEmit` (backend), `npx vue-tsc --noEmit` (frontend), `npx nest build`, `npx nuxt build` — OK; миграция проверена накатом с нуля и апгрейдом существующей БД; e2e зелёно.
+- **Находки приёмки, исправленные на итерации 1**: Escape не закрывал диалоги (обход безусловного `escape` в лейауте), фокус не уходил в `UDrawer`, форма открывалась в состоянии ошибки, три тап-таргета 32px, сжатые счётчики на витрине.
+- **Остаточные риски**: `sort=due` ставит новые слова первыми (их `due_at` = момент создания); повторный ручной `POST` не перезаписывает перевод (правка — через `PATCH`); `LOWER()` в SQLite не складывает кириллицу в поиске (переводы хранятся в нижнем регистре).
