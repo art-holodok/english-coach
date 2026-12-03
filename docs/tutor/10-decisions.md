@@ -140,6 +140,23 @@ progress_snapshots(недельные агрегаты: тема → часто�
 **Следствие:** дистилляция D21 больше не требует подтверждения для ошибок/уровня; запись «только после
 предпросмотра» остаётся правилом для целей, методики и любых текстов от LLM.
 
+Реализация (2026-12-03, `error_tracking_core.md`, ядро без экрана): модуль
+`apps/backend/src/errors/` — справочник `error_topics` (12 тем, идемпотентный
+сид), журнал `error_events` (идемпотентность по `(sourceId, source, topicCode,
+excerptHash)`), «очередь» `distill_jobs` + воркер `setInterval` 15 с (LlmService
+`purpose: 'distill'`, 3 попытки → `failed`, requeue на старте), витрины
+`GET /api/progress*` (окно 30 дней, полураспад 30, нормировка на 100 слов по
+`distill_jobs.word_count`, фокус — топ-2 при ≥3 уверенных событиях), `LevelService`
+с гистерезисом 3 сигнала и историей в `level_history_json`, недельные
+`progress_snapshots` (только дописываются). Хуки: после ответа чата
+(`source='chat'`), после продуктивной оценки (`review`, в DTO оценки добавлен
+`answer`), `POST /api/progress/essay` (`essay`, 202 — таблицы сочинений ещё нет).
+`PATCH /api/profile` `level` **больше не принимает** (тихо игнорируется), на форме
+селект `disabled`. Проверки: `e2e/tests/error-tracking.spec.ts` (7 кейсов),
+`chat-sessions-profile.spec.ts` обновлена под read-only уровень. Не вошло:
+экран прогресса, мини-отработки, вставка «тем в фокусе» в промпт чата —
+`tasks/todo/progress_and_error_drills.md`. Устройство модуля — `../areas/errors.md`.
+
 ## Рассмотрено и отклонено
 
 | Вариант | Почему нет |

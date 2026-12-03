@@ -108,7 +108,7 @@ apps/backend/src/
 
 | Таблица | Ключевые поля | Примечание |
 |---|---|---|
-| `learner_profile` | level, level_history_json, goals_json, method_json | одна строка; уровень вычисляется по свидетельствам с гистерезисом (D29) |
+| `learner_profile` | level, level_history_json, level_signals_json, goals_json, method_json | одна строка; уровень вычисляется по свидетельствам с гистерезисом (D29) |
 | `sessions` | id, kind (chat/essay/speaking), title, summary_json, occurred_at | занятие целиком |
 | `session_messages` | id, session_id, role, content, tokens_in/out | история чата |
 | `lexemes` | id, text, context, source (session_id / manual), status, created_at | **первичный объект** (D20) |
@@ -118,6 +118,7 @@ apps/backend/src/
 | `error_topics` | code, label_ru, weight, drill_recipe_json | **справочник-данные**; закрытый список тем (D29) |
 | `error_events` | id, topic, excerpt, correction, confidence, source, source_id, created_at | append-only журнал ошибок; источник — chat / review / essay / drill (D29) |
 | `progress_snapshots` | period_start, level_json, errors_json | недельные агрегаты: частота на 100 слов, тренд, уровень по навыкам (D29) |
+| `distill_jobs` | source, source_id, status, attempts, last_error, word_count, text | «очередь без брокера»: фоновый разбор ошибок, идемпотентен по `(source, source_id)` (D29) |
 | `exercise_types` | id, name, recipe_json, prompt_template, renderer_key | data-driven (D22) |
 | `exercise_attempts` | id, type_id, session_id, input_json, result_json | |
 | `planner_items` | id, kind, due_at, done_at, note | план занятий |

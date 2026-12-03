@@ -91,7 +91,7 @@ output (Zod): {
 Фоновый шаг **после** ответа репетитора/сочинения/порции продуктивных повторений — пользователь ничего не подтверждает (D29).
 
 ```ts
-// вход: source (session|essay|review), source_id, текст владельца, профиль (компактно)
+// вход: source ('chat' | 'review' | 'essay' | 'drill'), source_id, текст владельца, профиль (компактно)
 // выход (Zod, строгий):
 {
   errors: [{ topic: 'articles' | 'prepositions' | … ,   // только коды из error_topics
@@ -102,6 +102,14 @@ output (Zod): {
   lexicon_notes?: [{ lexeme: string, verdict: 'using' | 'shaky' | 'new' }]
 }
 ```
+
+Реализация — `apps/backend/src/errors/` (`docs/areas/errors.md`): вызов
+`LlmService.json({ purpose: 'distill', maxTokens: 600, temperature: 0 })`, воркер
+`setInterval` 15 с без брокера, очередь в `distill_jobs`, повтор — при старте
+сервера (`requeueFailed`). Схема мягкая по форме (free-модели отвечают частично),
+чистка — пост-обработкой: неизвестная тема/пустой `excerpt` отбрасываются, дубли
+схлопываются, ≤5 событий, обрезка 200. В логах — только `source`, `sourceId`,
+число событий и `ms` (без текстов владельца).
 
 | Правило | Зачем |
 |---|---|

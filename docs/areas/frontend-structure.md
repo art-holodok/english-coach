@@ -12,7 +12,7 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 `docs/areas/cards.md`; раздел «Словарь»: `/dictionary` (список слов, ручное
 добавление, правка, удаление) — `docs/areas/lexemes.md`; раздел «Занятия»:
 `/chat` (список занятий) и `/chat/:id` (чат с репетитором, стриминг ответа,
-панель профиля) — `docs/areas/chat.md`.
+панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика) — `docs/areas/chat.md`.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend

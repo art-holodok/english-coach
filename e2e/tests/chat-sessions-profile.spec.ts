@@ -5,8 +5,10 @@ import axios from 'axios';
 // Чат с репетитором: профиль ученика и занятия (`tasks/todo/chat_sessions_profile.md`).
 //
 // Стиль — преимущественно API (axios + fetch), браузер нужен только двум UI-тестам:
-//   * API (axios) — `profile`: идемпотентный `GET`, частичный `PATCH`, дописывание
-//     истории уровней, границы валидации (400) и закрытость без JWT;
+//   * API (axios) — `profile`: идемпотентный `GET`, частичный `PATCH` целей,
+//     ошибок и методики, границы валидации (400), read-only `level` (D29:
+//     уровень считает сервер, история — только на чтение через `/api/progress`)
+//     и закрытость без JWT;
 //   * API (axios) — `sessions`: создание с заголовком и без («Занятие <дата>»),
 //     список с `limit`/`offset` и числом реплик, `PATCH title`, `GET :id` с
 //     сообщениями по порядку, мягкое удаление (404 после);
@@ -38,9 +40,9 @@ import axios from 'axios';
 //   * абсолютные числа (`total` в списке) не проверяются — только наши id и их
 //     относительный порядок;
 //   * профиль восстанавливается в исходное состояние тем же `PATCH` (снимок
-//     берётся до правок). История уровней при восстановлении остаётся: сервис
-//     её только дописывает (`PATCH` с `level: null` историю не чистит) — это
-//     документированное поведение, а не побочный эффект теста.
+//     берётся до правок). `level` в `PATCH` больше не уходит (D29): это поле
+//     только для чтения, сервер его игнорирует, а история уровней живёт в
+//     `GET /api/progress` и тестом не переписывается.
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
@@ -73,10 +75,13 @@ const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'] as const;
 
 /* ───────────────────────── типы ответов API ───────────────────────── */
 
-/** Запись истории уровней (только дописывается сервисом). */
+/** Запись истории уровней (только дописывается сервером по сигналам, D29). */
 interface LevelHistoryEntry {
   level: string;
   confirmedAt: string;
+  /** Причина смены по сигналам («3 сигнала «выше» подряд»). */
+  reason?: string;
+  /** Пометка старых записей, поставленных вручную до D29. */
   note?: string;
 }
 
@@ -193,9 +198,9 @@ function profileSnapshot(profile: LearnerProfile) {
 /**
  * Вернуть профиль к состоянию снимка.
  *
- * `level` восстанавливаем последним и только если он реально отличается: сброс в
- * `null` историю не трогает, а возврат к прежнему уровню дописывает одну запись
- * (так работает сервис — история только дополняется).
+ * `level` здесь больше нет: поле только для чтения (D29) — сервер уровень не
+ * принимает, поэтому и восстанавливать нечего. История уровней тестом не
+ * переписывается вообще (она живёт в прогрессе).
  */
 async function restoreProfile(token: string, original: LearnerProfile): Promise<void> {
   await patchProfile(token, {
@@ -206,8 +211,29 @@ async function restoreProfile(token: string, original: LearnerProfile): Promise<
       lastSeen: error.lastSeen,
     })),
     method: original.method,
-    level: original.level,
   });
+}
+
+/* ── прогресс (уровень и ошибки считает сервер, D29) ── */
+
+/** Ответ `GET /api/progress` в объёме, который нужен тесту. */
+interface ProgressOverview {
+  level: {
+    overall: string | null;
+    grammar: number;
+    vocabulary: number;
+    writing: number;
+    history: LevelHistoryEntry[];
+  };
+  focus: Array<{ code: string; labelRu: string; per100Words: number; events: number; trend: string }>;
+  weekly: Array<{ periodStart: string; per100Words: number; delta: number }>;
+  totals: { events: number; sessions: number; words: number };
+}
+
+async function getProgress(token: string): Promise<ProgressOverview> {
+  const res = await axios.get('/progress', { ...API, headers: authHeaders(token) });
+  expect(res.status, 'GET /progress').toBe(200);
+  return res.data as ProgressOverview;
 }
 
 /* ── занятия ── */
@@ -504,16 +530,14 @@ test.describe('Профиль ученика (API)', () => {
     }
   });
 
-  test('PATCH сохраняет поля, level дописывает историю, сброс в null её не чистит, невалидные значения — 400', async () => {
+  test('PATCH сохраняет goals/errors/method, level — только для чтения, невалидные значения — 400', async () => {
     const token = await getAdminToken();
     const original = await getProfile(token);
 
-    // Уровни для смены берём заведомо отличные от текущего: сервис дописывает
-    // историю только при фактической смене значения.
-    const levels = (CEFR_LEVELS as readonly string[]).filter((level) => level !== original.level);
-    const firstLevel = levels[0];
-    const secondLevel = levels[1];
-    const historyBase = original.levelHistory.length;
+    // Валидный, но заведомо другой уровень: `PATCH` его всё равно проигнорирует
+    // (D29 — уровень вычисляет сервер по свидетельствам, поле только для чтения).
+    const otherLevel =
+      (CEFR_LEVELS as readonly string[]).find((level) => level !== original.level) ?? 'B2';
 
     try {
       // ── Частичная правка: goals, errors, method (level не прислан — не меняется) ──
@@ -550,38 +574,45 @@ test.describe('Профиль ученика (API)', () => {
       expect(afterFields.errors).toHaveLength(1);
       expect(afterFields.method.notes).toBe(methodNotes);
 
-      // ── Смена уровня дописывает историю, а не перезаписывает её ──
-      const first = await patchProfile(token, { level: firstLevel });
-      expect(first.status).toBe(200);
-      expect(first.data.level).toBe(firstLevel);
-      expect(first.data.levelHistory).toHaveLength(historyBase + 1);
-      expect(first.data.levelHistory[historyBase].level).toBe(firstLevel);
-      // Старые записи на месте — история не перезаписана.
-      expect(first.data.levelHistory.slice(0, historyBase)).toEqual(original.levelHistory);
+      // ── Уровень больше не принимается (D29) ──
+      // Глобальный ValidationPipe работает с `whitelist: true`, поэтому поле
+      // `level` отбрасывается ещё до валидации: запрос успешен (200), но
+      // уровень и его история не меняются — поле в профиле только для чтения.
+      // Проверяем и валидные значения, и мусор: 400 тут быть не должно, иначе
+      // старые клиенты (форма, отправляющая `level`) перестали бы сохранять
+      // цели и методику.
+      for (const levelBody of [{ level: otherLevel }, { level: null }, { level: 'Z9' }, { level: '' }]) {
+        const res = await patchProfile(token, levelBody);
+        expect(
+          res.status,
+          `PATCH с level=${JSON.stringify(levelBody.level)} — запрос проходит, поле игнорируется`,
+        ).toBe(200);
+        expect(res.data.level).toBe(original.level);
+        expect(res.data.levelHistory).toEqual(original.levelHistory);
+        // Остальные поля при этом на месте.
+        expect(res.data.goals).toEqual(goals);
+      }
 
-      const second = await patchProfile(token, { level: secondLevel });
-      expect(second.status).toBe(200);
-      expect(second.data.level).toBe(secondLevel);
-      expect(second.data.levelHistory).toHaveLength(historyBase + 2);
-      // Порядок: свежие записи в конце, предыдущая не потеряна.
-      expect(
-        (second.data.levelHistory as LevelHistoryEntry[])
-          .map((entry) => entry.level)
-          .slice(historyBase),
-      ).toEqual([firstLevel, secondLevel]);
-
-      // ── Сброс уровня в null: «неизвестен» — не подтверждение, историю не чистит ──
-      const reset = await patchProfile(token, { level: null });
-      expect(reset.status).toBe(200);
-      expect(reset.data.level).toBeNull();
-      expect(reset.data.levelHistory).toHaveLength(historyBase + 2);
-      expect(reset.data.goals).toEqual(goals);
+      // ── История уровня: только чтение, через прогресс (`GET /api/progress`) ──
+      const progress = await getProgress(token);
+      expect(Array.isArray(progress.level.history)).toBe(true);
+      // Записи, которые были до теста, не переписаны и не потеряны.
+      expect(progress.level.history.slice(0, original.levelHistory.length)).toEqual(
+        original.levelHistory,
+      );
+      for (const entry of progress.level.history) {
+        expect(typeof entry.level).toBe('string');
+        expect(Number.isNaN(Date.parse(entry.confirmedAt)), 'confirmedAt — ISO-дата').toBe(false);
+        if (entry.reason !== undefined) expect(typeof entry.reason).toBe('string');
+      }
+      expect(progress.level.overall).toBe(original.level);
+      expect(typeof progress.level.grammar).toBe('number');
+      expect(typeof progress.level.vocabulary).toBe('number');
+      expect(typeof progress.level.writing).toBe('number');
 
       // ── Границы валидации: всё это 400, а не «тихо подрезано» ──
       const beforeInvalid = profileSnapshot(await getProfile(token));
       const invalidBodies: Array<{ name: string; body: Record<string, unknown> }> = [
-        { name: 'level вне CEFR', body: { level: 'Z9' } },
-        { name: 'level пустой строкой', body: { level: '' } },
         { name: `errors.kind длиннее ${ERROR_KIND_MAX}`, body: { errors: [{ kind: 'k'.repeat(ERROR_KIND_MAX + 1), example: 'ok' }] } },
         { name: `errors.example длиннее ${ERROR_EXAMPLE_MAX}`, body: { errors: [{ kind: 'ok', example: 'e'.repeat(ERROR_EXAMPLE_MAX + 1) }] } },
         { name: 'errors.kind пустой', body: { errors: [{ kind: '', example: 'ok' }] } },
@@ -597,8 +628,8 @@ test.describe('Профиль ученика (API)', () => {
       // Невалидный запрос ничего не сохранил: последнее валидное состояние на месте.
       expect(profileSnapshot(await getProfile(token))).toEqual(beforeInvalid);
     } finally {
-      // Профиль возвращаем к снимку до теста. История уровней останется длиннее:
-      // сервис её только дописывает, и это документированное поведение.
+      // Профиль возвращаем к снимку до теста. Уровень и историю не трогаем: они
+      // только для чтения (D29), тест их не менял.
       await restoreProfile(token, original);
     }
 

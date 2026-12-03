@@ -53,7 +53,7 @@ layout: admin на общий шелл».
 | Что | Зачем |
 |---|---|
 | `docs/tutor/README.md` → `docs/tutor/90-state.md` | **Где мы сейчас.** Читать первым, обновлять в конце сессии |
-| `docs/tutor/10-decisions.md` | Решения D1–D27. Не противоречить; менять — только новым решением |
+| `docs/tutor/10-decisions.md` | Решения D1–D29. Не противоречить; менять — только новым решением |
 | `DESIGN.md` | Правила интерфейса (токены, роли, состояния, проверки) |
 | `docs/areas/` | Устройство конкретной области кода (см. таблицу ниже) |
 | `docs/context-index.md` | Полная карта документации |
@@ -77,11 +77,14 @@ DESIGN.md              правила интерфейса
 | Тема | Документ |
 |---|---|
 | Переменные окружения (backend / frontend / e2e / прод) | `docs/areas/env-vars.md` |
-| API-эндпоинты, модули, guard'ы | `docs/areas/backend-api-structure.md` |
+| API-эндпоинты, guard'ы, seeding | `docs/areas/backend-api-structure.md` |
+| Структура Nest-модулей (сервисы, DTO, миграции) | `docs/areas/backend-modules.md` |
 | Схема БД, режимы (synchronize / миграции) | `docs/areas/database-structure.md` |
+| Таблицы и колонки (все сущности) | `docs/areas/database-entities.md` |
 | Библиотека чтения: API книг, парсеры EPUB/FB2, `/reading` | `docs/areas/books.md` |
 | Карточки повторения: FSRS (`ts-fsrs`), очередь и оценки, `/cards`, настройки | `docs/areas/cards.md` |
 | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), `llm_calls`, дневной лимит, `/api/llm/health` | `docs/areas/llm.md` |
+| Учёт ошибок и уровень (D29): `error_topics`/`error_events`, фоновая дистилляция, `GET /api/progress*`, гистерезис | `docs/areas/errors.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |

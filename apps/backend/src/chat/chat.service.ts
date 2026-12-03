@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Repository } from 'typeorm';
 import { LlmService } from '../llm/llm.service';
 import type { LlmStreamEvent } from '../llm/llm.types';
+import { DistillService } from '../errors/distill.service';
 import { ProfileService } from '../profile/profile.service';
 import { SessionEntity } from './entities/session.entity';
 import { SessionMessageEntity } from './entities/session-message.entity';
@@ -147,6 +148,7 @@ export class ChatService {
     private readonly llm: LlmService,
     private readonly prompts: PromptService,
     private readonly profile: ProfileService,
+    private readonly distill: DistillService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -310,6 +312,16 @@ export class ChatService {
             tokensOut: event.usage.tokensOut,
             interrupted: false,
           });
+
+          // Фоновый разбор ошибок этой реплики (D29). Именно `void`: дистилляция
+          // не должна задерживать ответ и тем более ломать его ошибкой модели —
+          // задача живёт в `distill_jobs`, воркер разберёт её после ответа.
+          void this.distill.enqueue({
+            source: 'chat',
+            sourceId: userMessage.id,
+            text: userMessage.content,
+          });
+
           writeSse(res, 'done', {
             messageId: saved?.id ?? null,
             tokensIn: event.usage.tokensIn,

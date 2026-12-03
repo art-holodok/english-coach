@@ -12,6 +12,10 @@ import { LlmCallEntity } from '../llm/entities/llm-call.entity';
 import { LearnerProfileEntity } from '../profile/entities/learner-profile.entity';
 import { SessionEntity } from '../chat/entities/session.entity';
 import { SessionMessageEntity } from '../chat/entities/session-message.entity';
+import { ErrorTopicEntity } from '../errors/entities/error-topic.entity';
+import { ErrorEventEntity } from '../errors/entities/error-event.entity';
+import { ProgressSnapshotEntity } from '../errors/entities/progress-snapshot.entity';
+import { DistillJobEntity } from '../errors/entities/distill-job.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -33,4 +37,10 @@ export const ENTITIES = [
   LearnerProfileEntity,
   SessionEntity,
   SessionMessageEntity,
+  // Ошибки и прогресс (D29): справочник тем, журнал событий, недельные срезы и
+  // «очередь» фонового разбора.
+  ErrorTopicEntity,
+  ErrorEventEntity,
+  ProgressSnapshotEntity,
+  DistillJobEntity,
 ];

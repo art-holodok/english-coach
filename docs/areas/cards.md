@@ -14,7 +14,7 @@
   `apps/backend/src/settings/` (`SettingsModule`).
 - Фронтенд — `app/pages/cards/index.vue`, `app/components/cards/`,
   `composables/useCardsMode.ts`, `utils/cards.ts`.
-- Колонки таблиц — `docs/areas/database-structure.md`; эндпоинты в общей карте —
+- Колонки таблиц — `docs/areas/database-entities.md`; эндпоинты в общей карте —
   `docs/areas/backend-api-structure.md`; тесты — `docs/testing.md`.
 
 Решения: **D20** (лексема первична, карточка производная и перегенерируемая,

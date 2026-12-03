@@ -4,6 +4,7 @@ import { In, Repository } from 'typeorm';
 import { parseDbDate, toSqlDateTime } from '../database/datetime';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { SettingsService } from '../settings/settings.service';
+import { DistillService } from '../errors/distill.service';
 import { CreateReviewDto, ReviewRating } from './dto/create-review.dto';
 import { CardEntity } from './entities/card.entity';
 import { ReviewEntity } from './entities/review.entity';
@@ -153,6 +154,7 @@ export class CardsService implements OnModuleInit {
     @InjectRepository(LexemeEntity)
     private readonly lexemesRepo: Repository<LexemeEntity>,
     private readonly settingsService: SettingsService,
+    private readonly distill: DistillService,
   ) {}
 
   /**
@@ -575,6 +577,14 @@ export class CardsService implements OnModuleInit {
 
       return saved;
     });
+
+    // Продуктивный ответ — текст владельца: после сохранения оценки он уходит
+    // в фоновый разбор ошибок (`source = 'review'`, D26 → D29). `void`, а не
+    // `await`: экран повторения не должен ждать модель.
+    const answer = String(dto.answer ?? '').trim();
+    if (dto.mode === 'production' && answer) {
+      void this.distill.enqueue({ source: 'review', sourceId: review.id, text: answer });
+    }
 
     return {
       card: {

@@ -10,7 +10,7 @@
 - Бэкенд — модуль `apps/backend/src/lexemes/` (`LexemesModule`, все ручки под JWT).
 - Фронтенд — словарь и поповер: `app/utils/stardict*.ts`, `lookup.ts`,
   `components/reading/WordPopover.vue`, страница `/reading/:id`.
-- Колонки таблицы — `docs/areas/database-structure.md`; эндпоинты в общей карте —
+- Колонки таблицы — `docs/areas/database-entities.md`; эндпоинты в общей карте —
   `docs/areas/backend-api-structure.md`; тесты — `docs/testing.md`.
 
 Никаких словарных API: перевод считается в браузере из статики, текст книги
@@ -230,7 +230,7 @@ text)` уникальны в БД; ручное — `LOWER(text)` среди с�
 ## Данные
 
 Таблица `lexemes` (колонки, индексы, миграция `1796290802339-AddLexemes.ts`) —
-`docs/areas/database-structure.md`. Смысловые решения:
+`docs/areas/database-entities.md`. Смысловые решения:
 
 - `context` — **предложение**, в котором встретилось слово (его считает читалка,
   см. `sentenceAt`), а не абзац и не глава: по нему потом строятся упражнения.

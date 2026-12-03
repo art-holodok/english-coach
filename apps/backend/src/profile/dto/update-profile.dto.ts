@@ -2,7 +2,6 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
-  IsIn,
   IsObject,
   IsOptional,
   IsString,
@@ -13,7 +12,11 @@ import {
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
-/** Допустимые уровни CEFR. `B1+` — промежуточная ступень, её владелец тоже выбирает. */
+/**
+ * Допустимые уровни CEFR (`A1`..`C2`). Уровень — **только для чтения** (D29):
+ * его вычисляет `LevelService` по свидетельствам, а не выбирает владелец.
+ * Константа остаётся справочной (лестница для расчёта и проверок).
+ */
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'] as const;
 export type CefrLevel = (typeof CEFR_LEVELS)[number];
 
@@ -68,17 +71,16 @@ export class ProfileMethodDto {
 /**
  * Тело `PATCH /api/profile` — частичная правка профиля.
  *
- * Не присланное поле не меняется (`undefined`), присланное `null` у `level` —
- * «уровень неизвестен». `levelHistory` правкой не трогаем: история дописывается
- * сервисом при смене уровня, иначе она перестала бы быть историей.
+ * Присланное поле меняется, не присланное — нет. **`level` здесь больше нет**
+ * (D29): уровень вычисляется по свидетельствам с гистерезисом, а не вводится
+ * владельцем. Глобальный `ValidationPipe` работает с `whitelist: true`, поэтому
+ * старое поле `level` в теле просто отбрасывается (запрос остаётся успешным) и
+ * уровень не меняет — поле в ответе существует только для чтения.
+ *
+ * Ручными остаются `goals`, `errors` и `method`: это данные владельца, а не
+ * производные величины.
  */
 export class UpdateProfileDto {
-  @IsOptional()
-  @IsIn(CEFR_LEVELS, {
-    message: `level должен быть одним из: ${CEFR_LEVELS.join(', ')} или null`,
-  })
-  level?: CefrLevel | null;
-
   @IsOptional()
   @IsArray({ message: 'goals должен быть массивом строк' })
   @ArrayMaxSize(PROFILE_GOALS_MAX, { message: `целей не может быть больше ${PROFILE_GOALS_MAX}` })

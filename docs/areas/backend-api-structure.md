@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -22,6 +22,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
+| `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`, фоновый воркер дистилляции, `GET /api/progress*`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -165,8 +166,12 @@ FSRS-детали, счётчики дня, идемпотентность и э
 `scheduledDays`; `choices` — правильный перевод + 3 дистрактора (или `null`, если
 дистракторов не хватило).
 
-**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' }`
+**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' | 'production', answer?: string }`
 **Response**: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode, reviewedAt, elapsedDays }, duplicate, counters }`.
+
+`answer` (≤2000) — письменный ответ в `mode = 'production'`; после записи оценки он
+уходит в фоновый разбор ошибок (`source = 'review'`, D29) — `void enqueue(...)`,
+ответ экрана модель не ждёт. См. `docs/areas/errors.md`.
 
 Ошибки — `{ code, message }`: `card_not_found` (404 — нет карточки или лексема
 удалена), 400 — валидация DTO. Создавать карточки руками не нужно: они
@@ -192,7 +197,7 @@ FSRS-детали, счётчики дня, идемпотентность и э
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | GET | `/api/profile` | JWT | Профиль; если строки нет — создаёт пустую (идемпотентно) |
-| PATCH | `/api/profile` | JWT | Частичная правка `level`/`goals`/`errors`/`method`; смена `level` дописывает историю |
+| PATCH | `/api/profile` | JWT | Частичная правка `goals`/`errors`/`method`; `level` — **только чтение**, тихо игнорируется (200, D29) |
 | POST | `/api/sessions` | JWT | Новое занятие `{ title? }`, без заголовка — «Занятие <дата>» |
 | GET | `/api/sessions?limit&offset` | JWT | `{ items: [{ id, title, occurredAt, messageCount, lastMessageAt }], total }` |
 | GET | `/api/sessions/:id` | JWT | Занятие + `messages` по порядку |
@@ -204,6 +209,26 @@ FSRS-детали, счётчики дня, идемпотентность и э
 обычным JSON; внутри потока — событие `error { code, message }` с кодами шлюза
 (`llm_unavailable`, `llm_budget_exceeded`, ...). Пределы: сообщение 1..8000,
 `title` ≤ 200, цели ≤ 20×200, ошибок ≤ 50 (`kind` 1..40, `example` ≤ 200), методика ≤ 2000.
+
+### Progress & Errors
+
+Учёт ошибок и вычисляемый уровень (`ErrorsModule`, D29). Все ручки под JWT:
+личные данные владельца. Статистика — производная: считается из журнала
+`error_events`, руками не редактируется. Детали (окно, затухание, правило
+«фокуса», гистерезис уровня) — **`docs/areas/errors.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/progress` | JWT | Уровень (`overall`, `grammar`/`vocabulary`/`writing`, `history`), `focus`, `weekly`, `totals`, `windowDays` |
+| GET | `/api/progress/focus` | JWT | «Темы в фокусе» (≤2) — то же подмножество, что в витрине |
+| GET | `/api/progress/errors?topic&limit&offset` | JWT | Журнал: примеры «как было → как надо», источник, дата (limit 1..100, дефолт 20) |
+| GET | `/api/progress/topics` | JWT | Справочник тем: `{ code, labelRu, weight, active }` |
+| POST | `/api/progress/essay` | JWT | `{ text }` → **202** `{ ok, source, sourceId }`: разбор сочинения фоном |
+
+Фоновый воркер (`setInterval` 15 с, in-process) разбирает `distill_jobs` через
+`LlmService.json({ purpose: 'distill' })`; хуки постановки — после ответа чата,
+после продуктивной оценки и из `POST /api/progress/essay`. Нигде нет `await`
+дистилляции в HTTP-хендлере.
 
 ### Files
 
@@ -226,82 +251,7 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 ## Структура модулей
 
-### AuthModule
-
-- `auth.service.ts` — `validateLogin()`, `validateJwtPayload()`, `changePassword()`
-- `auth.controller.ts` — `/login`, `/me`, `/password`
-- `jwt.strategy.ts` — Passport JWT strategy (reads `sub` from token)
-- `jwt-auth.guard.ts` — Guard for protected routes, respects `@Public()`
-- `public.decorator.ts` — `@Public()` decorator to skip auth guard
-
-### UsersModule
-
-- `users.service.ts` — `findAll()`, `findOne()`, `create()`, `update()`, `remove()`, `count()`, `changePassword()`
-- `users.controller.ts` — CRUD endpoints + `GET /users/count` (public)
-- `entities/user.entity.ts` — User table (login, passwordHash, role, createdAt, updatedAt)
-
-### FilesModule
-
-- `file.service.ts` — `uploadFileWithRandomName()`, `uploadFile()`, `getFileStream()`, `deleteFile()`, `getSignedDownloadUrl()` (presigned GET), `getPresignedUploadUrl()` (presigned PUT без объекта-маркера), `updateFileMeta()`, `getFileSize()`, `getFileInfo()`, `listFiles()`
-- `files.controller.ts` — все эндпоинты `/api/files/*` (JWT)
-- `entities/file.entity.ts` — таблица `file` (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
-- `s3.config.ts` — `loadS3ConfigFromEnv()` (читает `S3_*` env, `useFactory` в модуле)
-- `file.utils.ts` — `buildContentDisposition()` (RFC 5987 кодирование имён)
-- `dto/` — `ListFilesQueryDto`, `PresignedUploadRequestDto`, `PresignedDownloadQueryDto`, `UpdateFileMetaRequestDto`
-- AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), без sharp/ресайза
-
-### BooksModule
-
-- `books.service.ts` — `importBook()`, `list()`, `getDetail()`, `getChapter()`, `getProgress()`, `saveProgress()`, `remove()` (мягкое удаление); `MAX_BOOK_BYTES` = 25 МБ
-- `books.controller.ts` — все эндпоинты `/api/books/*` (JWT)
-- `books.storage.ts` — `booksDir()`, `saveBookFile()`, `removeBookFile()`; файл книги `<id>.<ext>`
-- `parsing/` — `epub.parser.ts` (container → OPF → spine), `fb2.parser.ts` (sections, кодировки), `html.util.ts` (санитайз до белого списка тегов), `types.ts` (`BookParseError` с `code`)
-- `entities/` — `books`, `book_chapters`, `reading_progress`
-- Миграция: `migrations/1796283536439-AddBooks.ts`
-- Зависимости: `fflate`, `fast-xml-parser`, `sanitize-html`, `iconv-lite`
-
-### LexemesModule
-
-- `lexemes.service.ts` — `create()` (книжное слово / ручное, идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка отдаёт первую запись), `list()` (один `LEFT JOIN cards` + `GROUP BY`: прогресс, статус, `min(due_at)`; поиск `LIKE ... ESCAPE` по `text`/`translation`, фильтры `status`/`source`, сортировка `created|alpha|due`; `counts` — отдельный агрегат по всему словарю), `getItem()`, `update()` (перевод и контекст, `text` неизменяем), `remove()` (мягкое удаление слова **и** его карточек через `CardsService.removeForLexeme`)
-- `lexemes.controller.ts` — `GET/POST/PATCH/DELETE /api/lexemes` (JWT); **201** — создали, **200** — уже было (`existing: true` в теле)
-- `dto/` — `CreateLexemeDto` (общий, книжный `text` ≤ 255; пределы ручного ввода — в сервисе: `text` ≤ 120, `translation` ≤ 400 обязателен, `context` ≤ 400), `UpdateLexemeDto` (`translation`/`context`, `text` запрещён), `ListLexemesQueryDto` (`query`, `status`, `source`, `sort`, `limit`, `offset`)
-- `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`; `source_book_id` nullable — ручные слова)
-- `BookEntity` инжектится только для проверки источника (404 `book_not_found`); `CardsService` — создание/удаление карточек
-- Миграции: `migrations/1796290802339-AddLexemes.ts` (таблица), `migrations/1796400000000-AddLexemeManualSource.ts` (nullable `source_book_id` + частичный уникальный индекс по `LOWER(text)` для ручных слов)
-- Даты `due` в списке и очереди сравниваются через `database/datetime.ts` (`toSqlDateTime`, с миллисекундами) — другого форматирования времени в модулях словаря/карточек нет
-- Порог «освоенного» слова (`MATURE_INTERVAL_DAYS` = 21 день) — константа сервиса
-
-### CardsModule
-
-- `cards.service.ts` — `ensureForLexeme()` (идемпотентное создание двух карточек, зовётся из `LexemesService`), `backfill()` (`OnModuleInit`, пачками по 200), `queue()` (due + новые в пределах лимита, максимум 50), `createReview()` (FSRS в транзакции, `elapsedDays`, окно идемпотентности 5 с), `counters()` (один SQL-агрегат), дистракторы для режима выбора
-- `cards.controller.ts` — `GET /api/cards/queue` и `POST /api/reviews` (JWT); оценка живёт здесь же — она относится к карточке
-- `srs.ts` — обёртка над `ts-fsrs@6.0.1`: `DefaultScheduler` (`desiredRetention: 0.9`, `enableFuzz: false`), сериализация состояния в `srs_json`/обратно (даты — `Date`), `rating` → `Rating`, интервалы для кнопок через `preview()`
-- `dto/create-review.dto.ts` — `cardId`, `rating`, `mode?`
-- `entities/card.entity.ts` / `entities/review.entity.ts` — таблицы `cards` / `reviews`
-- `LexemeEntity` инжектится только на чтение (очередь, бэкфилл) — обратной зависимости от `LexemesModule` нет
-- Миграция: `migrations/1796300000000-AddCards.ts` (`cards`, `reviews`, `settings`)
-- Зависимость: `ts-fsrs@6.0.1` (объявляет Node ≥ 24; в Docker/dev Node 22 — работает с предупреждением, см. `docs/areas/cards.md`)
-
-### SettingsModule
-
-- `settings.service.ts` — `get()`/`getCards()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200)
-- `settings.controller.ts` — `/api/settings` (JWT)
-- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number } }`
-- `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
-- Сервис экспортируется: его читает `CardsModule` (дневной лимит), дальше прочитает методика
-
-### ProfileModule / ChatModule
-
-- `profile/` — `GET/PATCH /api/profile`: `get()` создаёт строку `id = 1`, если её нет; `update()` частичный (смена `level` дописывает `level_history_json`). Уровни и пределы — `dto/update-profile.dto.ts`, таблица — `entities/learner-profile.entity.ts`
-- `chat/` — `chat.service.ts` (создание/список/детали/переименование/мягкое удаление + `streamReply()`), `prompt.service.ts` (`HISTORY_WINDOW` = 20), `sse.ts` (заголовки и запись событий), `chat.controller.ts` (`POST :id/messages` — `@Res()`), `dto/session.dto.ts` (`MESSAGE_MAX` = 8000, `SESSION_TITLE_MAX` = 200, `retry?`)
-- Миграция: `migrations/1796500000000-AddChatSessionsProfile.ts` (`learner_profile`, `sessions`, `session_messages`)
-
-### AppOpensModule
-
-- `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
-- `app-opens.controller.ts` — `POST /api/app-opens` (public, тело не читается) и `GET /api/app-opens/stats` (public)
-- `entities/app-open.entity.ts` — таблица `app_opens` (`id`, `occurred_at` + индекс по нему, `source` varchar(16) default `web`)
-- Миграция: `migrations/1796192077384-AddAppOpens.ts` (таблица + `IDX_app_opens_occurred_at`)
+Модули изнутри (сервисы, DTO, миграции, сущности) — **`backend-modules.md`**.
 
 ## Auth Guard
 
@@ -316,7 +266,8 @@ FSRS-детали, счётчики дня, идемпотентность и э
 SQLite везде (D7: `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`), режимы
 `DB_SYNCHRONIZE=true` (dev, `synchronize`) / `false` (prod, `migrationsRun`);
 PostgreSQL — опциональность шаблона, в проекте не используется. **Владелец фактов
-о схеме** — `docs/areas/database-structure.md` (сущности, `ENTITIES`, миграции).
+о схеме** — `docs/areas/database-structure.md` (режимы, `ENTITIES`, миграции) и
+`docs/areas/database-entities.md` (таблицы и колонки).
 
 ## Env / .env.local
 

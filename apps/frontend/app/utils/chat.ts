@@ -8,7 +8,7 @@
 
 /* ───────────────────────── профиль ученика ───────────────────────── */
 
-/** Уровни CEFR — те же, что проверяет `UpdateProfileDto` на сервере. */
+/** Уровни CEFR — та же лестница, что на сервере (`CEFR_LADDER` в `errors/level.service.ts`). */
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'] as const;
 
 /**
@@ -16,10 +16,11 @@ export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'] as const;
  *
  * Пункта «не задан» с пустым `value` здесь быть не может: `USelect` (reka-ui
  * `SelectItem`) запрещает пустую строку как значение — пустая строка занята
- * сбросом выбора, поэтому на таком пункте падал рендер (витрина `/design` и
- * панель «Настройки профиля»: `A <SelectItem /> must have a value prop that is
- * not an empty string`). «Уровень не выбран» — это `undefined` модели: селект
- * показывает `LEVEL_PLACEHOLDER`, а в `PATCH /api/profile` уходит `level: null`.
+ * сбросом выбора, поэтому на таком пункте падал рендер. «Уровень не выбран» —
+ * это `undefined` модели, селект показывает `LEVEL_PLACEHOLDER`.
+ *
+ * Сам селект в форме профиля **только для чтения** (D29): уровень вычисляет
+ * сервер, владелец его не выбирает и не подтверждает.
  */
 export const LEVEL_ITEMS: { label: string; value: string }[] = CEFR_LEVELS.map(
   (level) => ({ label: level, value: level }),
@@ -65,7 +66,10 @@ export interface LearnerProfile {
 
 /** Тело `PATCH /api/profile` — перечисленные поля и есть правка. */
 export interface ProfilePatch {
-  level?: string | null;
+  /**
+   * Уровня здесь нет: он только для чтения (D29), его считает сервер по
+   * свидетельствам. Сервер поле игнорирует, поэтому и отправлять его не нужно.
+   */
   goals?: string[];
   errors?: ProfileError[];
   method?: { notes?: string };

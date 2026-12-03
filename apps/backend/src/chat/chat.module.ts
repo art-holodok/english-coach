@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { LlmModule } from '../llm/llm.module';
 import { ProfileModule } from '../profile/profile.module';
+import { ErrorsModule } from '../errors/errors.module';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { PromptService } from './prompt.service';
@@ -13,13 +14,15 @@ import { SessionEntity } from './entities/session.entity';
  *
  * Профиль берётся через `ProfileService` (модуль экспортирует его), модель —
  * только через `LlmService`: прямых обращений к провайдеру в коде быть не
- * должно (ключ живёт на сервере, D27).
+ * должно (ключ живёт на сервере, D27). `ErrorsModule` даёт `DistillService`:
+ * после ответа репетитора реплика ученика уходит в фоновый разбор ошибок (D29).
  */
 @Module({
   imports: [
     TypeOrmModule.forFeature([SessionEntity, SessionMessageEntity]),
     LlmModule,
     ProfileModule,
+    ErrorsModule,
   ],
   controllers: [ChatController],
   providers: [ChatService, PromptService],

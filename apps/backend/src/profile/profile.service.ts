@@ -28,8 +28,10 @@ export interface LevelHistoryEntry {
   level: string;
   /** Когда поставлен (ISO, UTC). */
   confirmedAt: string;
-  /** Пометка: «задано вручную», позже — «по сигналам» (D29). */
+  /** Пометка (старые записи, поставленные вручную). */
   note?: string;
+  /** Причина смены по сигналам (D29): «3 сигнала «выше» подряд». */
+  reason?: string;
 }
 
 /** Профиль в ответах API (`GET/PATCH /api/profile`). */
@@ -64,9 +66,10 @@ const SINGLE_PROFILE_ID = 1;
  * создаётся с пустыми значениями, поэтому экран настроек и промпт работают с
  * первого запуска.
  *
- * `update()` — частичная правка: не присланное поле не меняется. Смена `level`
- * **дописывает** запись в историю (старые не перезаписываются), сброс в `null`
- * историю не трогает: «уровень неизвестен» — это не подтверждение.
+ * `update()` — частичная правка: не присланное поле не меняется. **Уровня здесь
+ * нет** (D29): его вычисляет `LevelService` по сигналам с гистерезисом —
+ * пользователь уровень не вводит и не подтверждает, а история (`levelHistory`)
+ * пополняется только сервисом уровня.
  *
  * Чтение всегда возвращает корректный объект: битый JSON или значение вне
  * границ заменяются пустым/обрезанным, поэтому ручная правка БД не может
@@ -89,28 +92,9 @@ export class ProfileService {
 
   /** Частичная правка профиля. Возвращает профиль целиком (как `GET`). */
   async update(dto: UpdateProfileDto): Promise<LearnerProfile> {
-    const row = await this.ensureRow();
-    const current = this.toProfile(row);
+    // Строка профиля создаётся до правки: `update` не вставляет запись сам.
+    await this.ensureRow();
     const patch: Partial<LearnerProfileEntity> = {};
-
-    if (dto.level !== undefined) {
-      const level = dto.level ?? null;
-      if (level !== current.level) {
-        patch.level = level;
-        if (level) {
-          patch.levelHistoryJson = JSON.stringify(
-            [
-              ...current.levelHistory,
-              {
-                level,
-                confirmedAt: new Date().toISOString(),
-                note: 'задано вручную',
-              },
-            ].slice(-LEVEL_HISTORY_MAX),
-          );
-        }
-      }
-    }
 
     if (dto.goals !== undefined) {
       patch.goalsJson = JSON.stringify(
@@ -162,6 +146,7 @@ export class ProfileService {
         id: SINGLE_PROFILE_ID,
         level: null,
         levelHistoryJson: '[]',
+        levelSignalsJson: '[]',
         goalsJson: '[]',
         errorsJson: '[]',
         methodJson: '{}',
@@ -183,6 +168,7 @@ export class ProfileService {
     row.id = SINGLE_PROFILE_ID;
     row.level = null;
     row.levelHistoryJson = '[]';
+    row.levelSignalsJson = '[]';
     row.goalsJson = '[]';
     row.errorsJson = '[]';
     row.methodJson = '{}';
@@ -232,7 +218,17 @@ export class ProfileService {
       if (!level) continue;
       const confirmedAt = this.toIso((item as any)?.confirmedAt);
       const note = String((item as any)?.note ?? '').trim();
-      entries.push(note ? { level, confirmedAt, note } : { level, confirmedAt });
+      const reason = String((item as any)?.reason ?? '').trim();
+      if (!note && !reason) {
+        entries.push({ level, confirmedAt });
+        continue;
+      }
+      entries.push({
+        level,
+        confirmedAt,
+        ...(note ? { note } : {}),
+        ...(reason ? { reason } : {}),
+      });
     }
     return entries;
   }

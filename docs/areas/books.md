@@ -11,7 +11,7 @@
   `apps/backend/src/lexemes/` (`LexemesModule`), все ручки под JWT.
 - Словарь, поповер и `lexemes` — отдельный файл `docs/areas/lexemes.md`.
 - Фронтенд — страницы `/reading` (библиотека) и `/reading/:id` (читалка).
-- Колонки таблиц и миграция — `docs/areas/database-structure.md`; переменные
+- Колонки таблиц и миграция — `docs/areas/database-entities.md`; переменные
   окружения — `docs/areas/env-vars.md`; тесты — `docs/testing.md`.
 
 ## Ключевые файлы

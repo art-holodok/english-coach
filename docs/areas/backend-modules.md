@@ -1,0 +1,94 @@
+# Backend modules — структура модулей
+
+Из чего состоит каждый Nest-модуль: сервисы, DTO, сущности, миграции.
+Эндпоинты, guard'ы, seeding и env — **`backend-api-structure.md`**;
+семантика домена — `docs/areas/<area>.md` (например, ошибки — `errors.md`).
+
+## Структура модулей
+
+### AuthModule
+
+- `auth.service.ts` — `validateLogin()`, `validateJwtPayload()`, `changePassword()`
+- `auth.controller.ts` — `/login`, `/me`, `/password`
+- `jwt.strategy.ts` — Passport JWT strategy (reads `sub` from token)
+- `jwt-auth.guard.ts` — Guard for protected routes, respects `@Public()`
+- `public.decorator.ts` — `@Public()` decorator to skip auth guard
+
+### UsersModule
+
+- `users.service.ts` — `findAll()`, `findOne()`, `create()`, `update()`, `remove()`, `count()`, `changePassword()`
+- `users.controller.ts` — CRUD endpoints + `GET /users/count` (public)
+- `entities/user.entity.ts` — User table (login, passwordHash, role, createdAt, updatedAt)
+
+### FilesModule
+
+- `file.service.ts` — `uploadFileWithRandomName()`, `uploadFile()`, `getFileStream()`, `deleteFile()`, `getSignedDownloadUrl()` (presigned GET), `getPresignedUploadUrl()` (presigned PUT без объекта-маркера), `updateFileMeta()`, `getFileSize()`, `getFileInfo()`, `listFiles()`
+- `files.controller.ts` — все эндпоинты `/api/files/*` (JWT)
+- `entities/file.entity.ts` — таблица `file` (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
+- `s3.config.ts` — `loadS3ConfigFromEnv()` (читает `S3_*` env, `useFactory` в модуле)
+- `file.utils.ts` — `buildContentDisposition()` (RFC 5987 кодирование имён)
+- `dto/` — `ListFilesQueryDto`, `PresignedUploadRequestDto`, `PresignedDownloadQueryDto`, `UpdateFileMetaRequestDto`
+- AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), без sharp/ресайза
+
+### BooksModule
+
+- `books.service.ts` — `importBook()`, `list()`, `getDetail()`, `getChapter()`, `getProgress()`, `saveProgress()`, `remove()` (мягкое удаление); `MAX_BOOK_BYTES` = 25 МБ
+- `books.controller.ts` — все эндпоинты `/api/books/*` (JWT)
+- `books.storage.ts` — `booksDir()`, `saveBookFile()`, `removeBookFile()`; файл книги `<id>.<ext>`
+- `parsing/` — `epub.parser.ts` (container → OPF → spine), `fb2.parser.ts` (sections, кодировки), `html.util.ts` (санитайз до белого списка тегов), `types.ts` (`BookParseError` с `code`)
+- `entities/` — `books`, `book_chapters`, `reading_progress`
+- Миграция: `migrations/1796283536439-AddBooks.ts`
+- Зависимости: `fflate`, `fast-xml-parser`, `sanitize-html`, `iconv-lite`
+
+### LexemesModule
+
+- `lexemes.service.ts` — `create()` (книжное слово / ручное, идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка отдаёт первую запись), `list()` (один `LEFT JOIN cards` + `GROUP BY`: прогресс, статус, `min(due_at)`; поиск `LIKE ... ESCAPE` по `text`/`translation`, фильтры `status`/`source`, сортировка `created|alpha|due`; `counts` — отдельный агрегат по всему словарю), `getItem()`, `update()` (перевод и контекст, `text` неизменяем), `remove()` (мягкое удаление слова **и** его карточек через `CardsService.removeForLexeme`)
+- `lexemes.controller.ts` — `GET/POST/PATCH/DELETE /api/lexemes` (JWT); **201** — создали, **200** — уже было (`existing: true` в теле)
+- `dto/` — `CreateLexemeDto` (общий, книжный `text` ≤ 255; пределы ручного ввода — в сервисе: `text` ≤ 120, `translation` ≤ 400 обязателен, `context` ≤ 400), `UpdateLexemeDto` (`translation`/`context`, `text` запрещён), `ListLexemesQueryDto` (`query`, `status`, `source`, `sort`, `limit`, `offset`)
+- `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`; `source_book_id` nullable — ручные слова)
+- `BookEntity` инжектится только для проверки источника (404 `book_not_found`); `CardsService` — создание/удаление карточек
+- Миграции: `migrations/1796290802339-AddLexemes.ts` (таблица), `migrations/1796400000000-AddLexemeManualSource.ts` (nullable `source_book_id` + частичный уникальный индекс по `LOWER(text)` для ручных слов)
+- Даты `due` в списке и очереди сравниваются через `database/datetime.ts` (`toSqlDateTime`, с миллисекундами) — другого форматирования времени в модулях словаря/карточек нет
+- Порог «освоенного» слова (`MATURE_INTERVAL_DAYS` = 21 день) — константа сервиса
+
+### CardsModule
+
+- `cards.service.ts` — `ensureForLexeme()` (идемпотентное создание двух карточек, зовётся из `LexemesService`), `backfill()` (`OnModuleInit`, пачками по 200), `queue()` (due + новые в пределах лимита, максимум 50), `createReview()` (FSRS в транзакции, `elapsedDays`, окно идемпотентности 5 с), `counters()` (один SQL-агрегат), дистракторы для режима выбора
+- `cards.controller.ts` — `GET /api/cards/queue` и `POST /api/reviews` (JWT); оценка живёт здесь же — она относится к карточке
+- `srs.ts` — обёртка над `ts-fsrs@6.0.1`: `DefaultScheduler` (`desiredRetention: 0.9`, `enableFuzz: false`), сериализация состояния в `srs_json`/обратно (даты — `Date`), `rating` → `Rating`, интервалы для кнопок через `preview()`
+- `dto/create-review.dto.ts` — `cardId`, `rating`, `mode?`
+- `entities/card.entity.ts` / `entities/review.entity.ts` — таблицы `cards` / `reviews`
+- `LexemeEntity` инжектится только на чтение (очередь, бэкфилл) — обратной зависимости от `LexemesModule` нет
+- Миграция: `migrations/1796300000000-AddCards.ts` (`cards`, `reviews`, `settings`)
+- Зависимость: `ts-fsrs@6.0.1` (объявляет Node ≥ 24; в Docker/dev Node 22 — работает с предупреждением, см. `docs/areas/cards.md`)
+
+### SettingsModule
+
+- `settings.service.ts` — `get()`/`getCards()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200)
+- `settings.controller.ts` — `/api/settings` (JWT)
+- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number } }`
+- `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
+- Сервис экспортируется: его читает `CardsModule` (дневной лимит), дальше прочитает методика
+
+### ProfileModule / ChatModule
+
+- `profile/` — `GET/PATCH /api/profile`: `get()` создаёт строку `id = 1`, если её нет; `update()` частичный и **без `level`** (поле только для чтения, D29: присланное тихо отбрасывается `whitelist`). История уровней и `level_signals_json` пополняются `LevelService` (`errors/level.service.ts`). Пределы — `dto/update-profile.dto.ts`, таблица — `entities/learner-profile.entity.ts`
+- `chat/` — `chat.service.ts` (создание/список/детали/переименование/мягкое удаление + `streamReply()`, после ответа ассистента — `void distill.enqueue({ source: 'chat', sourceId: userMessage.id, ... })`), `prompt.service.ts` (`HISTORY_WINDOW` = 20), `sse.ts` (заголовки и запись событий), `chat.controller.ts` (`POST :id/messages` — `@Res()`), `dto/session.dto.ts` (`MESSAGE_MAX` = 8000, `SESSION_TITLE_MAX` = 200, `retry?`)
+- Миграция: `migrations/1796500000000-AddChatSessionsProfile.ts` (`learner_profile`, `sessions`, `session_messages`)
+
+### ErrorsModule
+
+- `distill.service.ts` — `enqueue()`/`enqueueEssay()` (идемпотентно по `(source, sourceId)`, `wordCount` считается сразу), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), ретраи 1→3 → `failed`, `requeueFailed()` на старте; в логах нет текстов владельца
+- `error-topics.service.ts` — идемпотентный сид 12 тем (`ON CONFLICT(code) DO UPDATE`, `drill_recipe_json` не затирается), `active()`/`weights()`/`labels()`
+- `progress.service.ts` — SQL-агрегаты (тема × день) + затухание в JS (`0.5^(age/30)`), нормировка по `distill_jobs.word_count`, тренд 7 vs 7, недели (8 точек), снапшоты только дописываются
+- `level.service.ts` — `signalFromErrorRate()`, `combineLevelSignals()`, гистерезис 3 подряд, `stepLevel()` по `CEFR_LADDER`, `skillScores()` 0..100
+- `progress.controller.ts` — `/api/progress*` (JWT); `POST /api/progress/essay` отвечает `202` без `await` модели
+- `dto/progress.dto.ts` — `ListErrorsQueryDto`, `CreateEssayDistillDto` (`text` ≤8000)
+- Миграция: `migrations/1796600000000-AddErrorTracking.ts` (4 таблицы + `learner_profile.level_signals_json`)
+
+### AppOpensModule
+
+- `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
+- `app-opens.controller.ts` — `POST /api/app-opens` (public, тело не читается) и `GET /api/app-opens/stats` (public)
+- `entities/app-open.entity.ts` — таблица `app_opens` (`id`, `occurred_at` + индекс по нему, `source` varchar(16) default `web`)
+- Миграция: `migrations/1796192077384-AddAppOpens.ts` (таблица + `IDX_app_opens_occurred_at`)

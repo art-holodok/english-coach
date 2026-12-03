@@ -18,7 +18,7 @@
 | `llm.controller.ts` | `GET /api/llm/health` под `JwtAuthGuard` |
 | `llm.module.ts` | Провайдер конфига + сервис/контроллер, регистрация в `app.module.ts` |
 | `dto/llm-health.dto.ts` | Форма ответа health |
-| `entities/llm-call.entity.ts` | `llm_calls` — журнал вызовов (схема — `database-structure.md`) |
+| `entities/llm-call.entity.ts` | `llm_calls` — журнал вызовов (схема — `database-entities.md`) |
 | `apps/backend/src/cli/llm-ping.ts` | CLI-проверка связи с сервера, без Nest и БД |
 
 Переменные (`OPENROUTER_API_KEY`, `LLM_PROXY_URL`, `LLM_MODELS`,

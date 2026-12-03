@@ -13,7 +13,7 @@
 | `design-ideas.md` | Backlog идей по виду (не задачи): шум на фоне, дрейф, пресеты вида | Когда ищешь, что улучшить в виде |
 | `tutor/README.md` | Обзор проекта, как продолжить | Точка входа в проектную часть |
 | `tutor/00-context.md` | Владелец, боли, устройства, ограничения | Понять «почему так» |
-| `tutor/10-decisions.md` | Журнал решений D1–D28 (D13 заменено D28) | Перед изменением архитектуры |
+| `tutor/10-decisions.md` | Журнал решений D1–D29 (D13 заменено D28) | Перед изменением архитектуры |
 | `tutor/20-architecture.md` | Топология, модули, данные, офлайн-механика | Проектирование модулей |
 | `tutor/30-ai-and-agents.md` | LLM, learner profile, pi-worker, инструменты | Работа с AI-частью |
 | `tutor/40-scope.md` | Этапы v1, приёмка, вне скоупа | Планирование задач |
@@ -24,14 +24,17 @@
 | `testing.md` | Тесты: e2e (Playwright), ui-check, design-check, грабли окружения | Перед сдачей кода |
 | `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
 | `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API | Работа с UI |
-| `areas/backend-api-structure.md` | NestJS: модули, эндпоинты, guard'ы, seeding | Работа с API |
+| `areas/backend-api-structure.md` | NestJS: эндпоинты, guard'ы, seeding, env | Работа с API |
+| `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
-| `areas/database-structure.md` | TypeORM-сущности, режимы БД, миграции, скрипты | Изменения схемы |
+| `areas/database-structure.md` | TypeORM: режимы БД, миграции, seeding, скрипты | Изменения схемы |
+| `areas/database-entities.md` | Все таблицы (колонки, ограничения, индексы) | Добавление/правка сущности |
 | `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
 | `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление) | Перевод слова и работа со словарём |
 | `areas/cards.md` | Карточки повторения: модель, FSRS (`ts-fsrs`), очередь дня, оценки, настройки, `/cards` | Работа с карточками/повторением |
 | `areas/chat.md` | Занятия с репетитором: `learner_profile`, `sessions`, `session_messages`, `POST /api/sessions/:id/messages` (SSE), промпт из профиля, экраны `/chat` и `/chat/:id` | Работа с чатом и профилем |
+| `areas/errors.md` | Учёт ошибок и уровень (D29): справочник `error_topics`, журнал `error_events`, очередь `distill_jobs` и фоновый воркер, `GET /api/progress*`, гистерезис `LevelService` | Сбор ошибок, прогресс, автоматический уровень |
 | `areas/admin-panel.md` | Админ-панель: layout, роуты, навигация | Правки админки |
 
 Правило: у каждого факта один владелец. Инфраструктура — `tutor/70-runbook.md`,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ErrorsModule } from '../errors/errors.module';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { CardsController } from './cards.controller';
@@ -13,10 +14,15 @@ import { ReviewEntity } from './entities/review.entity';
  * `LexemeEntity` нужен только на чтение (очередь, бэкфилл) — поэтому здесь
  * репозиторий, а не сервис лексем: обратной зависимости нет, цикла модулей тоже.
  * `CardsService` экспортируется: сервис лексем зовёт `ensureForLexeme`, когда
- * слово появилось или у него появился перевод.
+ * слово появилось или у него появился перевод. `ErrorsModule` — для хука
+ * продуктивной оценки: письменный ответ уходит в фоновый разбор (D29).
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([CardEntity, ReviewEntity, LexemeEntity]), SettingsModule],
+  imports: [
+    TypeOrmModule.forFeature([CardEntity, ReviewEntity, LexemeEntity]),
+    SettingsModule,
+    ErrorsModule,
+  ],
   controllers: [CardsController],
   providers: [CardsService],
   exports: [CardsService],
