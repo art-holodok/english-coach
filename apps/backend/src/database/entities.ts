@@ -9,6 +9,9 @@ import { CardEntity } from '../cards/entities/card.entity';
 import { ReviewEntity } from '../cards/entities/review.entity';
 import { SettingEntity } from '../settings/entities/setting.entity';
 import { LlmCallEntity } from '../llm/entities/llm-call.entity';
+import { LearnerProfileEntity } from '../profile/entities/learner-profile.entity';
+import { SessionEntity } from '../chat/entities/session.entity';
+import { SessionMessageEntity } from '../chat/entities/session-message.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -27,4 +30,7 @@ export const ENTITIES = [
   ReviewEntity,
   SettingEntity,
   LlmCallEntity,
+  LearnerProfileEntity,
+  SessionEntity,
+  SessionMessageEntity,
 ];

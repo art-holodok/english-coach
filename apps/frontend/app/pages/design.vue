@@ -14,6 +14,7 @@ import type { BookListItem, ChapterRef } from '~/utils/reading';
 import type { Lexeme, LexemeProgress, LexemeStatus } from '~/utils/lexemes';
 import type { CardOption, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
+import type { LearnerProfile } from '~/utils/chat';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
@@ -277,6 +278,51 @@ const demoQueueCard: QueueCard = {
 
 const demoChoiceChosen = ref<string | null>(null);
 
+/* ── Занятия с репетитором: образцы ленты, композера и профиля ─────────────
+   Новые элементы раздела «Занятия» (задача `chat_sessions_profile`). Витрина
+   показывает вид, а не поведение: стрима здесь нет, `demoChatDraft` — локальная
+   строка, форма профиля ничего не сохраняет (её события не обрабатываются). */
+const demoChatDraft = ref('');
+
+const demoChatUserMessage = 'I want to discuss my progress. Last week I read a book in English.';
+
+const demoChatAnswer = [
+  'Хороший прогресс: **вы прочитали книгу целиком** — это уже уверенный B1.',
+  '',
+  'Что поправить в этой фразе:',
+  '',
+  '- *I read a book* — верно, если книга закончена; точнее будет `I finished a book`;',
+  '- артикль не нужен: «in English» — так и есть.',
+  '',
+  'Давайте попробуем: *What was the hardest chapter, and why?*',
+].join('\n');
+
+const demoChatInterrupted = [
+  'Сначала разберём первое предложение: **I want to discuss my progress** — здесь',
+  'всё верно, только «progress» лучше не считать исчисляемым: *my progress*, без',
+  'артикля. Дальше посмотрим на время: *last week I read* — правильно, но если',
+  'хотите подчеркнуть результат, скажите `I have read`.',
+].join('\n');
+
+const demoProfile: LearnerProfile = {
+  id: 1,
+  level: 'B1',
+  levelHistory: [
+    { level: 'B1', confirmedAt: '2026-12-02T09:00:00.000Z', note: 'задано вручную' },
+  ],
+  goals: ['сдать IELTS 6.5', 'свободно говорить на встречах'],
+  errors: [
+    { kind: 'артикли', example: 'I go to the school', lastSeen: '2026-12-02T09:00:00.000Z' },
+    {
+      kind: 'Present Perfect',
+      example: 'I live here since 2019',
+      lastSeen: '2026-12-01T18:00:00.000Z',
+    },
+  ],
+  method: { notes: 'Меньше грамматики, больше разговора; 3–5 новых слов за сообщение' },
+  updatedAt: '2026-12-02T09:00:00.000Z',
+};
+
 const demoWordStates: { label: string; state: WordLookupState; note: string }[] = [
   { label: 'Загрузка', state: 'loading', note: 'скелетон той же формы, что и статья' },
   { label: 'Перевод найден', state: 'found', note: 'headword + часть речи + русский перевод' },
@@ -484,15 +530,27 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
             <UButton icon="i-lucide-book-open" color="neutral" variant="ghost" class="justify-start" block>
               Чтение (не активен)
             </UButton>
-            <UButton icon="i-lucide-message-circle" disabled color="neutral" variant="ghost" class="justify-start" block>
+            <UButton
+              to="/chat"
+              icon="i-lucide-message-circle"
+              color="neutral"
+              variant="soft"
+              class="justify-start text-primary"
+              block
+            >
               Занятия
+            </UButton>
+            <UButton icon="i-lucide-pen-line" disabled color="neutral" variant="ghost" class="justify-start" block>
+              Упражнения
               <template #trailing>
                 <UBadge class="ml-auto" color="neutral" variant="subtle" size="sm">скоро</UBadge>
               </template>
             </UButton>
           </div>
           <p class="text-xs text-muted">
-            Активный пункт — `variant="soft"` и цвет `primary`; выключенный раздел — бейдж «скоро».
+            Активный пункт — `variant="soft"` и цвет `primary`; выключенный раздел — бейдж
+            «скоро». «Занятия» — тоже активный раздел (чат с репетитором), поэтому ссылка
+            ведёт на <code class="font-mono text-xs">/chat</code>.
           </p>
         </div>
 
@@ -850,6 +908,61 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
             «удалить и добавить». Меняются перевод и контекст.
           </p>
         </div>
+      </div>
+    </section>
+
+    <!-- Занятия: сообщения, индикатор печати, композер, форма профиля -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Занятия с репетитором</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Занятия»: реплики (своя и ответ репетитора), оборванный ответ,
+        индикатор «печатает», поле ввода в двух состояниях и форма профиля из панели
+        «Настройки профиля». Ответ репетитора — markdown-минимум (**жирный**, *курсив*,
+        `code`, списки) и <strong>без HTML</strong>: текст модели рисуется Vue-интерполяцией,
+        поэтому разметка из ответа не выполняется. Нажимать ничего не нужно: стрима здесь
+        нет, форма ничего не сохраняет.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-4 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Лента сообщений</p>
+          <ChatMessage role="user" :content="demoChatUserMessage" />
+          <ChatMessage role="assistant" :content="demoChatAnswer" />
+          <ChatMessage role="assistant" :content="demoChatInterrupted" interrupted />
+          <ChatTypingIndicator />
+          <p class="text-xs text-muted">
+            Ученик — справа, репетитор — слева. Пометка «ответ оборвался» появляется, когда
+            стрим прервался (сеть, «Стоп», ошибка модели): частичный текст нельзя выдавать
+            за готовый. Индикатор «печатает» виден до первого токена.
+          </p>
+        </div>
+
+        <div class="space-y-4 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Поле ввода</p>
+          <ChatComposer v-model="demoChatDraft" />
+          <p class="text-xs text-muted">
+            Enter — отправить, Shift+Enter — новая строка. Поле растёт под текст до 8 строк.
+          </p>
+
+          <p class="text-xs uppercase tracking-wider text-muted">Поле ввода: идёт ответ</p>
+          <ChatComposer v-model="demoChatDraft" streaming />
+          <p class="text-xs text-muted">
+            Во время стрима на месте «Отправить» появляется «Стоп» — отмена на том же месте,
+            где было действие. Esc останавливает ответ с клавиатуры.
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">
+          Форма профиля (панель «Настройки профиля»)
+        </p>
+        <ChatProfileForm :profile="demoProfile" />
+        <p class="text-xs text-muted">
+          Уровень — стартовая калибровка с подписью «дальше система уточнит сама»; цели —
+          по одной в строке; ошибки — тема и пример, добавляются и удаляются; методика —
+          свободный текст. Всё это уходит в системный промпт репетитора.
+        </p>
       </div>
     </section>
 

@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`).
 
 ## Ключевые файлы
 
@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -29,6 +29,8 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/cards/entities/` | Card / Review entity (карточки и журнал оценок FSRS) |
 | `apps/backend/src/settings/entities/setting.entity.ts` | Setting entity (настройки `key → value_json`) |
 | `apps/backend/src/llm/entities/llm-call.entity.ts` | LlmCall entity (журнал вызовов LLM: модель, назначение, токены, статус) |
+| `apps/backend/src/profile/entities/learner-profile.entity.ts` | LearnerProfile entity (одна строка: уровень, история, цели, частые ошибки, методика) |
+| `apps/backend/src/chat/entities/` | Session / SessionMessage entity (занятия и реплики диалога) |
 
 ## Сущности
 
@@ -213,6 +215,58 @@ NULL` (миграция `1796400000000-AddLexemeManualSource.ts`): повтор�
 
 Смысл полей, коды ошибок, health и журналирование — `docs/areas/llm.md`.
 
+### LearnerProfile
+
+Таблица `learner_profile` — ровно одна строка (`id = 1`): профиль владельца.
+Из неё собирается системный промпт репетитора (`docs/areas/chat.md`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | integer (PK) | всегда `1` |
+| level | varchar(4) | nullable — стартовый уровень CEFR (`A1`…`C2`, `B1+`); начальная калибровка |
+| level_history_json | text | default `[]` — `[{ level, confirmedAt, note? }]`, только дописывается |
+| goals_json | text | default `[]` — массив целей (строки) |
+| errors_json | text | default `[]` — `[{ kind, example, lastSeen }]`, до 50 записей |
+| method_json | text | default `{}` — методика (`{ notes }`) |
+| updated_at | datetime | обновляется при правке |
+
+JSON-поля хранятся текстом (как `settings.value_json`): состав свободный, а при
+чтении битое значение заменяется пустым, поэтому ручная правка БД не ломает ни
+экран, ни промпт.
+
+### Session
+
+Таблица `sessions` — занятие (разговор с репетитором).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| kind | varchar(16) | default `chat` (позже `essay` / `speaking-text`) |
+| title | varchar(200) | заголовок из первого сообщения (~60 символов) либо «Занятие <дата>» |
+| summary_json | text | nullable — резюме занятия (пишется позже) |
+| occurred_at | datetime | когда занятие было; обновляется каждой репликой, индекс `IDX_sessions_occurred_at` |
+| created_at | datetime | default `datetime('now')` |
+| deleted_at | datetime | nullable — мягкое удаление |
+
+### SessionMessage
+
+Таблица `session_messages` — реплики занятия.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| session_id | integer | not null, индекс `IDX_session_messages_session_id` |
+| role | varchar(16) | `user` / `assistant` / `system` |
+| content | text | текст реплики (markdown-минимум разбирает клиент) |
+| tokens_in | integer | nullable — `NULL`, если провайдер не прислал `usage` |
+| tokens_out | integer | nullable — то же |
+| interrupted | boolean | default `false` — ответ оборвался, текст частичный |
+| created_at | datetime | default `datetime('now')` |
+
+Порядок записи: реплика ученика — **до** вызова модели, ответ — по завершении;
+обрыв сохраняет частичный текст с `interrupted = true` (иначе вопрос остался бы
+без ответа, а потраченные токены — без следа).
+
 ## Режимы и миграции
 
 | Режим | `DB_SYNCHRONIZE` | Поведение | Где |
@@ -253,6 +307,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796400000000-AddLexemeManualSource.ts` — `lexemes.source_book_id` → nullable + частичный уникальный индекс `UQ_lexemes_manual_text` по `LOWER(text) WHERE source_book_id IS NULL` (ручные слова из раздела «Словарь»).
 - `1796300000000-AddCards.ts` — `cards`, `reviews`, `settings` (+ `UQ_cards_lexeme_direction`, `IDX_cards_lexeme_id`, `IDX_cards_due_at`, `IDX_reviews_lexeme_id`, `IDX_reviews_card_id`, `IDX_reviews_reviewed_at`, `UQ_settings_key`).
 - `1796321838373-AddLlmCalls.ts` — `llm_calls` (+ `IDX_llm_calls_created_at`) — журнал вызовов LLM и дневной лимит токенов.
+- `1796500000000-AddChatSessionsProfile.ts` — `learner_profile`, `sessions`, `session_messages` (+ `IDX_sessions_occurred_at`, `IDX_session_messages_session_id`) — профиль ученика и занятия с репетитором.
 
 ## Seeding
 

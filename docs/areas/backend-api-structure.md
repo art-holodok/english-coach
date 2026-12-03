@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -20,6 +20,8 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
 | `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`), сейчас дневной лимит новых карточек (JWT) |
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
+| `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
+| `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -181,6 +183,28 @@ FSRS-детали, счётчики дня, идемпотентность и э
 отбрасываются (`whitelist` в `ValidationPipe`); битое значение в БД при чтении
 заменяется дефолтом.
 
+### Chat & Profile
+
+Занятия с репетитором (`ChatModule`) и профиль ученика (`ProfileModule`). Все
+ручки под JWT: это личные данные, а отправка реплики тратит дневной лимит
+токенов. События SSE, промпт, пределы полей и экраны — **`docs/areas/chat.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/profile` | JWT | Профиль; если строки нет — создаёт пустую (идемпотентно) |
+| PATCH | `/api/profile` | JWT | Частичная правка `level`/`goals`/`errors`/`method`; смена `level` дописывает историю |
+| POST | `/api/sessions` | JWT | Новое занятие `{ title? }`, без заголовка — «Занятие <дата>» |
+| GET | `/api/sessions?limit&offset` | JWT | `{ items: [{ id, title, occurredAt, messageCount, lastMessageAt }], total }` |
+| GET | `/api/sessions/:id` | JWT | Занятие + `messages` по порядку |
+| PATCH | `/api/sessions/:id` | JWT | Только `title` |
+| DELETE | `/api/sessions/:id` | JWT | Мягкое удаление → `{ ok, id }` |
+| POST | `/api/sessions/:id/messages` | JWT | Реплика `{ content, retry? }` → **поток SSE** (`start`/`delta`/`done`/`error`) |
+
+Ошибки **до** открытия потока (404 на чужое занятие, 400 на тело) приходят
+обычным JSON; внутри потока — событие `error { code, message }` с кодами шлюза
+(`llm_unavailable`, `llm_budget_exceeded`, ...). Пределы: сообщение 1..8000,
+`title` ≤ 200, цели ≤ 20×200, ошибок ≤ 50 (`kind` 1..40, `example` ≤ 200), методика ≤ 2000.
+
 ### Files
 
 Все эндпоинты под JWT. `fileKey` передаётся через query (`?fileKey=...`) для поддержки ключей со слэшами (напр. `uploads/abc_.png`). Прямая загрузка — multipart-поле `file`.
@@ -265,6 +289,12 @@ FSRS-детали, счётчики дня, идемпотентность и э
 - `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number } }`
 - `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
 - Сервис экспортируется: его читает `CardsModule` (дневной лимит), дальше прочитает методика
+
+### ProfileModule / ChatModule
+
+- `profile/` — `GET/PATCH /api/profile`: `get()` создаёт строку `id = 1`, если её нет; `update()` частичный (смена `level` дописывает `level_history_json`). Уровни и пределы — `dto/update-profile.dto.ts`, таблица — `entities/learner-profile.entity.ts`
+- `chat/` — `chat.service.ts` (создание/список/детали/переименование/мягкое удаление + `streamReply()`), `prompt.service.ts` (`HISTORY_WINDOW` = 20), `sse.ts` (заголовки и запись событий), `chat.controller.ts` (`POST :id/messages` — `@Res()`), `dto/session.dto.ts` (`MESSAGE_MAX` = 8000, `SESSION_TITLE_MAX` = 200, `retry?`)
+- Миграция: `migrations/1796500000000-AddChatSessionsProfile.ts` (`learner_profile`, `sessions`, `session_messages`)
 
 ### AppOpensModule
 
