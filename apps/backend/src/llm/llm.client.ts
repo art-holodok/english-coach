@@ -1,0 +1,837 @@
+import { Agent, Dispatcher, ProxyAgent, request } from 'undici';
+import type { ZodError, ZodType } from 'zod';
+import { isFreeModel, type LlmConfig } from './llm.config';
+import type {
+  LlmChatOptions,
+  LlmChatResponse,
+  LlmError,
+  LlmErrorCode,
+  LlmJsonOptions,
+  LlmJsonResponse,
+  LlmMessage,
+  LlmStreamEvent,
+  LlmTimeouts,
+  LlmUsage,
+} from './llm.types';
+
+/**
+ * HTTP-клиент к OpenAI-совместимому API (OpenRouter) — без Nest-зависимостей.
+ *
+ * Отдельный класс, а не всё в `LlmService`, по двум причинам:
+ *   1) его можно запустить из CLI (`npm run llm:ping`) без поднятия Nest и БД;
+ *   2) транспорт (прокси/ретраи/таймауты/SSE) проверяется временными скриптами.
+ *
+ * Правила (задача «шлюз к LLM», D27):
+ *   - трафик идёт ТОЛЬКО через `ProxyAgent(LLM_PROXY_URL)`; пустой прокси —
+ *     предупреждение в лог, но запрос делается (на проде это 403 — ожидаемо);
+ *   - модели — только `:free`, иначе `llm_paid_model_forbidden`;
+ *   - ретраи 429/5xx и сетевых ошибок: 3 повтора, пауза 0.5 → 1 → 2 с,
+ *     `Retry-After` уважается (но не больше 30 с);
+ *   - таймауты: соединение 15 с, первый токен 30 с, ответ целиком 120 с;
+ *   - ключ не попадает ни в логи, ни в сообщения ошибок (`maskSecret`).
+ */
+
+/** Минимальный логгер: подходит и Nest `Logger`, и `console`. */
+export interface LlmLogger {
+  log(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+  debug(message: string): void;
+}
+
+const consoleLogger: LlmLogger = {
+  log: (message) => console.log(message),
+  warn: (message) => console.warn(message),
+  error: (message) => console.error(message),
+  debug: (message) => console.debug(message),
+};
+
+/** Таймауты по умолчанию (мс): 15 с соединение, 30 с первый токен, 120 с ответ. */
+export const DEFAULT_LLM_TIMEOUTS: LlmTimeouts = {
+  connectMs: 15_000,
+  firstTokenMs: 30_000,
+  totalMs: 120_000,
+};
+
+/** Сколько раз повторяем запрос после первой неудачи. */
+const MAX_RETRIES = 3;
+/** Паузы между попытками: 0.5 с, 1 с, 2 с. */
+const RETRY_DELAYS_MS = [500, 1_000, 2_000];
+/** Потолок паузы из `Retry-After`: провайдер не должен вешать запрос на минуты. */
+const MAX_RETRY_AFTER_MS = 30_000;
+/** Сколько символов тела писать в debug-лог (`LLM_DEBUG=true`). */
+const DEBUG_BODY_LIMIT = 2_000;
+
+/** Текст ошибки, из которого вычищен ключ и всё, что похоже на ключ OpenRouter. */
+export function maskSecret(text: unknown, secret?: string): string {
+  let out = String(text ?? '');
+  if (secret) out = out.split(secret).join('***');
+  // Ключи OpenRouter: sk-or-v1-..., sk-or-...
+  return out.replace(/sk-or-[A-Za-z0-9._-]+/gi, '***');
+}
+
+function truncate(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * `Retry-After` — либо секунды, либо HTTP-дата. Возвращает мс или `null`.
+ */
+export function parseRetryAfterMs(value: string | string[] | undefined): number | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+
+  if (/^\d+(\.\d+)?$/.test(text)) {
+    return Math.max(0, Math.round(parseFloat(text) * 1000));
+  }
+
+  const date = Date.parse(text);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, date - Date.now());
+}
+
+/**
+ * Парсер SSE-строк `data: {...}` / `data: [DONE]`.
+ *
+ * Чанки приходят произвольными кусками: строка может быть разрезана по границе
+ * (`{"cho` + `ices":...}`), а в одном чанке может быть несколько строк.
+ * Поэтому копим буфер и отдаём только целые строки; `flush()` — хвост без
+ * завершающего перевода строки.
+ */
+export class SseParser {
+  private buffer = '';
+
+  push(chunk: string): string[] {
+    this.buffer += chunk;
+    const payloads: string[] = [];
+    let index = this.buffer.indexOf('\n');
+    while (index >= 0) {
+      const line = this.buffer.slice(0, index).replace(/\r$/, '');
+      this.buffer = this.buffer.slice(index + 1);
+      const payload = SseParser.parseLine(line);
+      if (payload !== null) payloads.push(payload);
+      index = this.buffer.indexOf('\n');
+    }
+    return payloads;
+  }
+
+  flush(): string[] {
+    const rest = this.buffer.replace(/\r$/, '');
+    this.buffer = '';
+    const payload = SseParser.parseLine(rest);
+    return payload === null ? [] : [payload];
+  }
+
+  /** Одна строка SSE → payload, либо `null` (комментарий, пустая строка, другое поле). */
+  private static parseLine(line: string): string | null {
+    if (!line) return null;
+    // `: OPENROUTER PROCESSING` — keep-alive комментарий OpenRouter.
+    if (line.startsWith(':')) return null;
+    if (!line.startsWith('data:')) return null;
+    const payload = line.slice('data:'.length);
+    // После `data:` по спеке один необязательный пробел.
+    return payload.startsWith(' ') ? payload.slice(1) : payload;
+  }
+}
+
+/**
+ * Достаёт JSON из ответа модели: чистый JSON, ```json-обёртка или текст с
+ * JSON внутри (модели любят добавлять «Вот результат:»).
+ * Возвращает `undefined`, если разобрать нечего.
+ */
+export function extractJsonPayload(raw: string): unknown {
+  const text = String(raw ?? '').trim();
+  if (!text) return undefined;
+
+  const direct = tryParseJson(text);
+  if (direct !== undefined) return direct;
+
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) {
+    const fromFence = tryParseJson(fence[1].trim());
+    if (fromFence !== undefined) return fromFence;
+  }
+
+  const start = text.search(/[[{]/);
+  const lastBrace = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+  if (start >= 0 && lastBrace > start) {
+    return tryParseJson(text.slice(start, lastBrace + 1));
+  }
+
+  return undefined;
+}
+
+function tryParseJson(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Короткое описание ошибки Zod — без всего дампа, только первые 3 проблемы. */
+export function describeZodError(error: ZodError): string {
+  return error.issues
+    .slice(0, 3)
+    .map((issue) => `${issue.path.join('.') || '(корень)'}: ${issue.message}`)
+    .join('; ');
+}
+
+function numberOrZero(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function extractUsage(payload: any): LlmUsage {
+  const usage = payload?.usage ?? {};
+  return {
+    tokensIn: numberOrZero(usage.prompt_tokens ?? usage.input_tokens),
+    tokensOut: numberOrZero(usage.completion_tokens ?? usage.output_tokens),
+  };
+}
+
+function extractContent(payload: any): string {
+  const content = payload?.choices?.[0]?.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part === 'string' ? part : String(part?.text ?? '')))
+      .join('');
+  }
+  return '';
+}
+
+/** Коды undici «сеть не в порядке» — их повторяем (прокси/соединение моргнуло). */
+const RETRYABLE_TRANSPORT_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_CLOSED',
+]);
+
+function errorCodeOf(error: any): string {
+  return String(error?.code ?? error?.cause?.code ?? '');
+}
+
+function isAbortError(error: any): boolean {
+  return (
+    error?.name === 'AbortError' ||
+    error?.code === 'UND_ERR_ABORTED' ||
+    /aborted/i.test(String(error?.message ?? ''))
+  );
+}
+
+/** Итог одной попытки отправки: успешный ответ или ошибка (уже с маской). */
+type SendResult =
+  | {
+      ok: true;
+      response: Dispatcher.ResponseData;
+      /** Остановить таймеры и освободить тело, если его не дочитали. */
+      cleanup: () => void;
+    }
+  | { ok: false; error: LlmError };
+
+/** Нормализованные параметры одного вызова (модель уже выбрана). */
+interface CallOptions {
+  messages: LlmMessage[];
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+  timeouts: LlmTimeouts;
+  /** Просить JSON-объект (`response_format`). */
+  json?: boolean;
+}
+
+export class LlmClient {
+  private dispatcher: Dispatcher | null = null;
+
+  constructor(
+    private readonly config: LlmConfig,
+    private readonly logger: LlmLogger = consoleLogger,
+  ) {}
+
+  /** Одна попытка без стриминга. */
+  async complete(opts: LlmChatOptions): Promise<LlmChatResponse> {
+    return this.completeWithFallback(this.normalize(opts), opts.model);
+  }
+
+  /** Стрим: дельты текста, затем `done` либо `error` (наружу не отдаём — задача чата). */
+  stream(opts: LlmChatOptions): AsyncGenerator<LlmStreamEvent> {
+    return this.streamWithFallback(this.normalize(opts), opts.model);
+  }
+
+  /** JSON + Zod: ответ модели парсится и валидируется схемой вызывающего кода. */
+  async json<T>(opts: LlmJsonOptions<T>): Promise<LlmJsonResponse<T>> {
+    const result = await this.completeWithFallback(
+      this.normalize({ ...opts, json: true }),
+      opts.model,
+    );
+    if (result.ok === false) return result;
+
+    const payload = extractJsonPayload(result.text);
+    if (payload === undefined) {
+      return {
+        ok: false,
+        code: 'llm_invalid_json',
+        message: 'Ответ модели — не JSON',
+        model: result.model,
+        usage: result.usage,
+        ms: result.ms,
+      };
+    }
+
+    const validated = opts.schema.safeParse(payload);
+    if (!validated.success) {
+      return {
+        ok: false,
+        code: 'llm_invalid_json',
+        message: `Ответ модели не прошёл схему: ${describeZodError(validated.error)}`,
+        model: result.model,
+        usage: result.usage,
+        ms: result.ms,
+      };
+    }
+
+    return { ok: true, data: validated.data, model: result.model, usage: result.usage, ms: result.ms };
+  }
+
+  /** Закрыть соединения (в Nest — на `onModuleDestroy`, в CLI — перед выходом). */
+  async close(): Promise<void> {
+    const dispatcher = this.dispatcher;
+    this.dispatcher = null;
+    if (dispatcher) await dispatcher.close().catch(() => undefined);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Модели
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Список моделей для вызова: переданная явно (одна) либо `LLM_MODELS`
+   * в порядке приоритета. Платная модель — отказ, а не «попробуем всё равно».
+   */
+  private resolveModels(requested?: string): string[] | LlmError {
+    if (requested) {
+      if (!isFreeModel(requested)) {
+        return {
+          ok: false,
+          code: 'llm_paid_model_forbidden',
+          message: `Модель ${requested} не бесплатная: разрешены только модели с суффиксом :free`,
+          model: requested,
+        };
+      }
+      return [requested];
+    }
+
+    if (this.config.models.length === 0) {
+      return {
+        ok: false,
+        code: 'llm_unavailable',
+        message: 'Не задан список моделей (LLM_MODELS) — вызывать нечего',
+      };
+    }
+
+    return this.config.models;
+  }
+
+  private normalize(opts: LlmChatOptions & { json?: boolean }): CallOptions {
+    return {
+      messages: opts.messages,
+      temperature: opts.temperature,
+      maxTokens: opts.maxTokens,
+      signal: opts.signal,
+      timeouts: { ...DEFAULT_LLM_TIMEOUTS, ...(opts.timeouts ?? {}) },
+      json: opts.json,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Отправка с ретраями и таймаутами
+  // ---------------------------------------------------------------------------
+
+  private headers(): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.config.apiKey}`,
+      'Content-Type': 'application/json',
+      // OpenRouter любит эти два заголовка для атрибуции; ключ/приватность не трогают.
+      'HTTP-Referer': 'https://en-coach.duckdns.org',
+      'X-Title': 'English Coach',
+      Accept: 'application/json',
+    };
+  }
+
+  private getDispatcher(): Dispatcher {
+    if (this.dispatcher) return this.dispatcher;
+
+    const connect = { timeout: DEFAULT_LLM_TIMEOUTS.connectMs };
+    if (this.config.proxyUrl) {
+      this.dispatcher = new ProxyAgent({
+        uri: this.config.proxyUrl,
+        connect,
+        requestTls: connect,
+      });
+    } else {
+      this.logger.warn('LLM: LLM_PROXY_URL пуст — запрос пойдёт напрямую (на проде это 403)');
+      this.dispatcher = new Agent({ connect });
+    }
+    return this.dispatcher;
+  }
+
+  /**
+   * POST /chat/completions с ретраями 429/5xx/сетевых ошибок.
+   *
+   * Таймеры: общий (120 с) живёт до конца чтения тела, `headersTimeout`
+   * (30 с) — до первого токена, `connect.timeout` (15 с) — на соединение.
+   */
+  private async send(payload: Record<string, unknown>, opts: CallOptions): Promise<SendResult> {
+    const url = `${this.config.baseUrl}/chat/completions`;
+    const body = JSON.stringify(payload);
+    if (this.config.debug) {
+      this.logger.debug(`LLM debug: POST ${url} body=${truncate(body, DEBUG_BODY_LIMIT)}`);
+    }
+
+    let lastError: LlmError = {
+      ok: false,
+      code: 'llm_unavailable',
+      message: 'Провайдер LLM недоступен',
+    };
+    let retryAfterMs: number | null = null;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+      if (attempt > 0) {
+        const delay =
+          retryAfterMs ??
+          RETRY_DELAYS_MS[attempt - 1] ??
+          RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1];
+        await sleep(Math.min(delay, MAX_RETRY_AFTER_MS));
+      }
+
+      if (opts.signal?.aborted) {
+        return { ok: false, error: { ok: false, code: 'llm_aborted', message: 'Запрос отменён' } };
+      }
+
+      const controller = new AbortController();
+      let timedOut = false;
+      const totalTimer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, opts.timeouts.totalMs);
+      const onExternalAbort = () => controller.abort();
+      opts.signal?.addEventListener('abort', onExternalAbort, { once: true });
+      const stopTimers = () => {
+        clearTimeout(totalTimer);
+        opts.signal?.removeEventListener('abort', onExternalAbort);
+      };
+
+      try {
+        const response = await request(url, {
+          method: 'POST',
+          headers: this.headers(),
+          body,
+          dispatcher: this.getDispatcher(),
+          headersTimeout: opts.timeouts.firstTokenMs,
+          bodyTimeout: opts.timeouts.firstTokenMs,
+          signal: controller.signal,
+        });
+
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          const cleanup = () => {
+            stopTimers();
+            // Тело не дочитали (ошибка парсинга / ранний выход из стрима) — закрываем.
+            if (!response.body.readableEnded) {
+              try {
+                response.body.destroy();
+              } catch {
+                /* тело уже закрыто */
+              }
+            }
+          };
+          return { ok: true, response, cleanup };
+        }
+
+        const rawBody = await response.body.text().catch(() => '');
+        const masked = truncate(maskSecret(rawBody, this.config.apiKey), 300);
+        const mapped = this.describeHttpError(response.statusCode, masked);
+        lastError = mapped.error;
+        retryAfterMs = parseRetryAfterMs((response.headers as Record<string, string>)['retry-after']);
+        stopTimers();
+
+        if (!mapped.retryable || attempt === MAX_RETRIES) return { ok: false, error: lastError };
+        this.logger.warn(
+          `LLM: ${mapped.error.code} (HTTP ${response.statusCode}) — повтор ${attempt + 1}/${MAX_RETRIES}`,
+        );
+        continue;
+      } catch (error: any) {
+        stopTimers();
+
+        if (opts.signal?.aborted) {
+          return { ok: false, error: { ok: false, code: 'llm_aborted', message: 'Запрос отменён' } };
+        }
+
+        if (timedOut) {
+          // Общий таймаут не повторяем: 4 × 120 с — это не ретрай, а зависание.
+          return {
+            ok: false,
+            error: {
+              ok: false,
+              code: 'llm_unavailable',
+              message: `Таймаут ответа LLM (${opts.timeouts.totalMs} мс)`,
+            },
+          };
+        }
+
+        const code = errorCodeOf(error);
+        const retryable = RETRYABLE_TRANSPORT_CODES.has(code) || !code;
+        const message = maskSecret(error?.message ?? String(error), this.config.apiKey);
+        lastError = {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Ошибка связи с LLM${code ? ` (${code})` : ''}: ${message}`,
+        };
+        retryAfterMs = null;
+
+        if (!retryable || attempt === MAX_RETRIES || isAbortError(error)) {
+          return { ok: false, error: lastError };
+        }
+        this.logger.warn(
+          `LLM: ${lastError.code} — повтор ${attempt + 1}/${MAX_RETRIES}: ${lastError.message}`,
+        );
+      }
+    }
+
+    return { ok: false, error: lastError };
+  }
+
+  /** HTTP-статус провайдера → код шлюза + понятное сообщение (без ключа и стектрейса). */
+  private describeHttpError(
+    status: number,
+    providerMessage: string,
+  ): { error: LlmError; retryable: boolean } {
+    const tail = providerMessage ? `: ${providerMessage}` : '';
+
+    if (status === 429) {
+      return {
+        error: {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Провайдер LLM ограничил частоту запросов (429)${tail}`,
+        },
+        retryable: true,
+      };
+    }
+    if (status >= 500) {
+      return {
+        error: {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Провайдер LLM ответил ошибкой ${status}${tail}`,
+        },
+        retryable: true,
+      };
+    }
+    if (status === 404) {
+      return {
+        error: {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Модель недоступна (404) — обнови LLM_MODELS${tail}`,
+        },
+        retryable: false,
+      };
+    }
+    if (status === 401 || status === 403) {
+      return {
+        error: {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Провайдер отклонил запрос (${status}) — проверь OPENROUTER_API_KEY и LLM_PROXY_URL${tail}`,
+        },
+        retryable: false,
+      };
+    }
+
+    return {
+      error: {
+        ok: false,
+        code: 'llm_unavailable',
+        message: `Провайдер LLM ответил ошибкой ${status}${tail}`,
+      },
+      // 400/402/422 повторять бессмысленно: запрос не станет валидным сам.
+      retryable: false,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Нестриминговый вызов с перебором моделей
+  // ---------------------------------------------------------------------------
+
+  private async completeWithFallback(
+    opts: CallOptions,
+    requested?: string,
+  ): Promise<LlmChatResponse> {
+    const models = this.resolveModels(requested);
+    if (!Array.isArray(models)) return models;
+
+    let lastError: LlmError | null = null;
+    for (const model of models) {
+      const result = await this.completeModel(model, opts);
+      if (result.ok === true) return result;
+
+      lastError = result;
+      this.logger.warn(`LLM: модель ${model} не ответила (${result.code}): ${result.message}`);
+    }
+
+    return lastError ?? {
+      ok: false,
+      code: 'llm_unavailable',
+      message: 'Все модели из LLM_MODELS отказали',
+    };
+  }
+
+  private async completeModel(model: string, opts: CallOptions): Promise<LlmChatResponse> {
+    const startedAt = Date.now();
+    const payload: Record<string, unknown> = {
+      model,
+      messages: opts.messages,
+      stream: false,
+      temperature: opts.temperature ?? 0.7,
+      usage: { include: true },
+    };
+    if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
+    if (opts.json) payload.response_format = { type: 'json_object' };
+
+    const sent = await this.send(payload, opts);
+    if (sent.ok === false) return { ...sent.error, model };
+
+    try {
+      const raw = await sent.response.body.text();
+      const parsed = tryParseJson(raw);
+      if (parsed === undefined) {
+        return {
+          ok: false,
+          code: 'llm_unavailable',
+          message: 'Провайдер вернул не-JSON ответ',
+          model,
+          ms: Date.now() - startedAt,
+        };
+      }
+
+      const providerError = parsed?.error;
+      if (providerError) {
+        const message = maskSecret(
+          typeof providerError === 'string' ? providerError : providerError.message ?? 'ошибка провайдера',
+          this.config.apiKey,
+        );
+        return {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Провайдер LLM вернул ошибку: ${message}`,
+          model,
+          usage: extractUsage(parsed),
+          ms: Date.now() - startedAt,
+        };
+      }
+
+      return {
+        ok: true,
+        text: extractContent(parsed),
+        model: typeof parsed?.model === 'string' && parsed.model ? parsed.model : model,
+        usage: extractUsage(parsed),
+        ms: Date.now() - startedAt,
+      };
+    } catch (error: any) {
+      return {
+        ok: false,
+        code: 'llm_unavailable',
+        message: `Не удалось прочитать ответ LLM: ${maskSecret(error?.message ?? error, this.config.apiKey)}`,
+        model,
+        ms: Date.now() - startedAt,
+      };
+    } finally {
+      sent.cleanup();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Стрим (SSE)
+  // ---------------------------------------------------------------------------
+
+  private async *streamWithFallback(
+    opts: CallOptions,
+    requested?: string,
+  ): AsyncGenerator<LlmStreamEvent> {
+    const models = this.resolveModels(requested);
+    if (!Array.isArray(models)) {
+      yield { type: 'error', code: models.code, message: models.message, model: models.model };
+      return;
+    }
+
+    const startedAt = Date.now();
+    let lastError: LlmError | null = null;
+
+    for (const model of models) {
+      const payload: Record<string, unknown> = {
+        model,
+        messages: opts.messages,
+        stream: true,
+        temperature: opts.temperature ?? 0.7,
+        usage: { include: true },
+        stream_options: { include_usage: true },
+      };
+      if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
+
+      const sent = await this.send(payload, opts);
+      if (sent.ok === false) {
+        lastError = { ...sent.error, model };
+        this.logger.warn(`LLM: модель ${model} не открыла стрим (${lastError.code}): ${lastError.message}`);
+        continue;
+      }
+
+      const parser = new SseParser();
+      const usage: LlmUsage = { tokensIn: 0, tokensOut: 0 };
+      let emitted = false;
+      let finished = false;
+      let firstChunkSeen = false;
+      const iterator = (sent.response.body as any)[Symbol.asyncIterator]();
+
+      // «Первый токен 30 с»: заголовки уже пришли, но данные могут не идти.
+      let firstTokenTimer: NodeJS.Timeout | null = null;
+      const stopFirstTokenTimer = () => {
+        if (firstTokenTimer) {
+          clearTimeout(firstTokenTimer);
+          firstTokenTimer = null;
+        }
+      };
+
+      try {
+        firstTokenTimer = setTimeout(() => {
+          try {
+            sent.response.body.destroy(new Error('first_token_timeout'));
+          } catch {
+            /* тело уже закрыто */
+          }
+        }, opts.timeouts.firstTokenMs);
+
+        while (true) {
+          const next = await iterator.next();
+          if (next.done) break;
+
+          if (!firstChunkSeen) {
+            firstChunkSeen = true;
+            stopFirstTokenTimer();
+          }
+
+          const chunk = next.value;
+          const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+          for (const data of parser.push(text)) {
+            if (data === '[DONE]') {
+              finished = true;
+              break;
+            }
+
+            const event = tryParseJson(data);
+            if (event === undefined) continue;
+
+            const chunkUsage = extractUsage(event);
+            if (chunkUsage.tokensIn || chunkUsage.tokensOut) {
+              usage.tokensIn = chunkUsage.tokensIn || usage.tokensIn;
+              usage.tokensOut = chunkUsage.tokensOut || usage.tokensOut;
+            }
+
+            if (event?.error) {
+              const message = maskSecret(
+                event.error?.message ?? event.error ?? 'ошибка провайдера',
+                this.config.apiKey,
+              );
+              lastError = {
+                ok: false,
+                code: 'llm_unavailable',
+                message: `Провайдер LLM прервал стрим: ${message}`,
+                model,
+                usage,
+              };
+              // Текст уже ушёл вызывающему — менять модель поздно.
+              yield { type: 'error', code: lastError.code, message: lastError.message, model };
+              return;
+            }
+
+            const delta = event?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              emitted = true;
+              yield { type: 'delta', text: delta };
+            }
+          }
+
+          if (finished) break;
+        }
+
+        stopFirstTokenTimer();
+
+        if (!finished && !emitted) {
+          lastError = {
+            ok: false,
+            code: 'llm_unavailable',
+            message: 'Стрим закрылся без текста',
+            model,
+            usage,
+          };
+          continue;
+        }
+
+        yield { type: 'done', model, usage, ms: Date.now() - startedAt };
+        return;
+      } catch (error: any) {
+        stopFirstTokenTimer();
+
+        if (opts.signal?.aborted) {
+          yield { type: 'error', code: 'llm_aborted', message: 'Запрос отменён', model };
+          return;
+        }
+
+        const message = maskSecret(error?.message ?? error, this.config.apiKey);
+        if (emitted) {
+          // Часть ответа уже отдана — начинать заново с другой модели нельзя.
+          yield {
+            type: 'error',
+            code: 'llm_unavailable',
+            message: `Стрим прерван: ${message}`,
+            model,
+          };
+          return;
+        }
+
+        lastError = {
+          ok: false,
+          code: 'llm_unavailable',
+          message: `Стрим не открылся: ${message}`,
+          model,
+          usage,
+        };
+        this.logger.warn(`LLM: модель ${model} не открыла стрим: ${lastError.message}`);
+        continue;
+      } finally {
+        stopFirstTokenTimer();
+        sent.cleanup();
+      }
+    }
+
+    yield {
+      type: 'error',
+      code: lastError?.code ?? 'llm_unavailable',
+      message: lastError?.message ?? 'Все модели из LLM_MODELS отказали',
+      model: lastError?.model,
+    };
+  }
+}

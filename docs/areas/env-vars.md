@@ -34,6 +34,15 @@ compose читает его через `--env-file env`.
 | `S3_KEY_PREFIX` | пусто | Префикс для генерируемых имён |
 | `S3_UPLOAD_EXPIRES` / `S3_DOWNLOAD_EXPIRES` | `600` / `86400` | Срок жизни presigned PUT/GET, сек |
 | `S3_FORCE_PATH_STYLE` | `true` | `true` для MinIO/самохоста |
+| `OPENROUTER_API_KEY` | пусто | Ключ LLM-провайдера (OpenRouter). Только на сервере: наружу маска, в логи/ответы не попадает |
+| `LLM_PROXY_URL` | пусто | HTTP CONNECT-прокси для LLM-трафика — VPN-gateway (D27). Пусто = напрямую (на проде провайдеры ответят 403) |
+| `LLM_MODELS` | `meta-llama/llama-3.3-70b-instruct:free, ...` | Модели через запятую, **порядок = приоритет**. Разрешены только `:free`: платные игнорируются на старте. free-модели депрекейтятся — список меняется здесь, а не в коде |
+| `LLM_DAILY_TOKEN_LIMIT` | `200000` | Дневной лимит токенов (вход + выход) на все вызовы LLM; превышение → `llm_budget_exceeded` без запроса к провайдеру. `0` = без лимита |
+| `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | База OpenAI-совместимого API — только для отладки и временных тестов на локальном сервере |
+| `LLM_DEBUG` | пусто | `true` — писать усечённое тело запроса в `debug`-лог (по умолчанию промпты не логируются) |
+
+Смысл LLM-переменных (приоритет моделей, журнал `llm_calls`, дневной лимит,
+коды ошибок, `/api/llm/health`) — `docs/areas/llm.md`.
 
 ## Frontend (`apps/frontend/.env`)
 
@@ -70,7 +79,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `JWT_SECRET`, `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Доступ и первый админ |
 | `APP_ENCRYPTION_KEY` | Шифрование чувствительных полей (задел) |
 | `BRAND_TITLE`, `BRAND_SUBTITLE` | Название в интерфейсе, PWA и заголовке вкладки |
-| `LLM_PROXY_URL`, `OPENROUTER_API_KEY` | Доступ к LLM через прокси (D27), на этапе 1 не используется |
+| `OPENROUTER_API_KEY`, `LLM_PROXY_URL`, `LLM_MODELS`, `LLM_DAILY_TOKEN_LIMIT` | Доступ к LLM через прокси (D27), список бесплатных моделей и дневной лимит токенов. Ключ живёт только в env — экрана настроек провайдера нет |
 | `BOOKS_DIR` | **Не требуется:** пусто → `/data/books` в том же томе `./volumes/data:/data`, что и SQLite (бэкап и переезд — одной папкой). Задавать, только если файлы книг надо вынести из этого тома |
 
 Список и значения на сервере: `ssh tutor 'sudo cat /srv/tutor/docker/env'`

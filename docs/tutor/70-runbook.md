@@ -11,7 +11,7 @@
 | `DUCKDNS_TOKEN` | личный кабинет DuckDNS |
 | ZeroTier-IP LXC | `zerotier-cli listnetworks` внутри LXC |
 | Файлы этапа 1 | `docker/compose.tutor.yml`, `docker/caddy/`, `scripts/backup-sqlite.sh` |
-| Прокси для LLM (этапы 2+) | `http://192.168.9.50:10809` — HTTP CONNECT на VPN-gateway (D27); на этапе 1 не используется |
+| Прокси для LLM (этап 2) | `http://192.168.9.50:10809` — HTTP CONNECT на VPN-gateway (D27); используется модулем `llm` бэкенда |
 
 ## 0.1. Стенд: фактические параметры (проверено 2026-11-26…29)
 
@@ -36,7 +36,7 @@
 
 Отличие от исходного плана: контейнер стоит в сегменте агента `192.168.9.0/24`, а не в домашней лабе `192.168.100.0/24`. Принято осознанно: интернет есть (ACME/apt работают), агент подключается напрямую без `ProxyJump`, устройства владельца всё равно ходят через ZeroTier. Цена: с домашнего Wi-Fi доступ идёт через ZT, а не по LAN. Переезд на бридж — `pct set 108 -net0 ...` + reboot, репозиторий и compose от этого не зависят.
 
-LLM-egress (D27, этапы 2+): провайдеры геоблокируют РФ (`api.openai.com`/`openrouter.ai` → `403`), поэтому LLM-трафик — только через HTTP CONNECT-прокси VPN-gateway `http://192.168.9.50:10809` (`LLM_PROXY_URL`). Прокси — только для LLM-клиента, не глобальный `HTTPS_PROXY`; ZeroTier и ACME идут напрямую. На этапе 1 переменная не используется.
+LLM-egress (D27, этап 2): провайдеры геоблокируют РФ (`api.openai.com`/`openrouter.ai` → `403`), поэтому LLM-трафик — только через HTTP CONNECT-прокси VPN-gateway `http://192.168.9.50:10809` (`LLM_PROXY_URL`). Прокси — только для LLM-клиента, не глобальный `HTTPS_PROXY`; ZeroTier и ACME идут напрямую. Проверка связи после выкладки: `GET /api/llm/health` под JWT (кэш 60 с); в `prod`-образе едут только `dist/` и prod-зависимости, поэтому `npm run llm:ping --workspace=apps/backend` (ts-node) — для стенда разработки, не для контейнера; в логах бэкенда при старте — `LLM: proxy=<есть/нет>, models=..., budget=.../день`. `403`/`llm_unavailable` — прежде всего проверять `LLM_PROXY_URL` и доступность VPN-gateway, а не ключ.
 
 ## 1. Проверка LXC (закрывает Q4/Q5)
 

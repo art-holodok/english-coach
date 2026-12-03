@@ -59,3 +59,15 @@
 - На стенде: `docker compose up -d backend` → в логах строка `LLM: proxy=есть, models=..., budget=...`; `npm run llm:ping --workspace=apps/backend` внутри контейнера/локально — `ok=true`, < 30 с; `GET /api/llm/health` под JWT — `ok: true`, те же модели.
 - Отрицательные проверки: `LLM_PROXY_URL` пустой → health `ok:false` с понятной причиной (403), вызов возвращает `llm_unavailable`; запрос модели без `:free` → `llm_paid_model_forbidden`; исчерпанный лимит (временно `LLM_DAILY_TOKEN_LIMIT=1`) → `llm_budget_exceeded`.
 - Утечка: `grep -r "sk-or" apps/` и `docker compose logs backend | grep -c sk-or` → `0`.
+
+---
+
+## Реализация (batch, 2026-12-03)
+
+- **Что сделано**: шлюз к OpenRouter. `LlmClient` (undici + явный `ProxyAgent(LLM_PROXY_URL)`, ретраи 429/5xx 0.5→1→2 с с `Retry-After` ≤30 с, таймауты 15/30/120 с, отмена по `AbortSignal`, SSE-парсер стрима, `json()` с Zod-валидацией, `maskSecret`), `LlmService` (перебор `LLM_MODELS`, `llm_paid_model_forbidden` для моделей без `:free`, `llm_unavailable`, `llm_budget_exceeded`, `llm_invalid_json`, журнал каждого вызова в `llm_calls`, дневной лимит по `date(..., 'localtime')`, кэш health 60 с, строка лога при старте без ключа), `GET /api/llm/health` под JWT, CLI `npm run llm:ping`, env `LLM_PROXY_URL`/`LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT`.
+- **Файлы**: `apps/backend/src/llm/**`, `apps/backend/src/cli/llm-ping.ts`, `apps/backend/src/migrations/1796321838373-AddLlmCalls.ts`, `apps/backend/src/database/entities.ts`, `apps/backend/src/app.module.ts`, `apps/backend/package.json`, `docker/env.tutor.example`, `apps/backend/.env`.
+- **E2E**: `e2e/tests/llm-health.spec.ts` — 5 API-тестов зелёно (401 без JWT и с мусорным токеном, форма ответа + суффикс `:free`, кэш 60 с по идентичному телу, отсутствие утечки ключа).
+- **Docs**: обновлены (`docs/areas/llm.md` — новый, `backend-api-structure.md`, `database-structure.md`, `env-vars.md`, `docs/testing.md`, `docs/context-index.md`, `agents.md`, `docs/tutor/{10-decisions,70-runbook,90-state}.md`).
+- **Коммит**: `2c71736`.
+- **Проверка**: `npx tsc --noEmit` + `npx nest build` — OK; миграция накатана на временной SQLite с нуля, повторный прогон — 0 pending; ретраи/перебор моделей/SSE на разрезанных чанках/`AbortSignal`/`json()`-ошибки/бюджет/кэш health проверены временными скриптами (удалены); DI-проверка через `NestFactory.createApplicationContext`; `grep -rn "sk-or" apps/` — только регулярка маскирования.
+- **Остаточные риски**: живой вызов с реальным ключом локально не проверялся (нет ключа/прокси — на стенде `tutor` нужен деплой + env); `llm:ping` требует `ts-node` (в прод-образе devDependencies вычищены — запускать из чекаута на хосте); `llm_invalid_json` пишется в журнал (токены потрачены — лимит должен их видеть); health-пинги тоже пишутся в `llm_calls` (purpose `health`, единицы токенов в сутки).

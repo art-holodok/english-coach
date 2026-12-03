@@ -11,6 +11,7 @@
     "db:reset": "ts-node src/database/reset-db.ts",
     "db:recreate": "ts-node src/database/recreate-db.ts",
     "create-admin": "ts-node src/cli/create-admin.ts",
+    "llm:ping": "ts-node src/cli/llm-ping.ts",
     "typeorm": "typeorm-ts-node-commonjs",
     "migration:generate": "npm run typeorm -- migration:generate -d src/data-source.ts",
     "migration:create": "npm run typeorm -- migration:create src/migrations/",
@@ -44,7 +45,9 @@
     "rxjs": "^7.8.1",
     "sanitize-html": "^2.18.2",
     "ts-fsrs": "^6.0.1",
-    "typeorm": "^0.3.20"
+    "typeorm": "^0.3.20",
+    "undici": "^8.14.0",
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
     "sqlite3": "^5.1.7"

@@ -4,10 +4,9 @@
 
 ## Todo
 
-1. [llm_gateway.md](todo/llm_gateway.md) — шлюз к OpenRouter через прокси VPN-gateway (D27), только `:free`-модели, live-стрим и JSON-Zod, журнал `llm_calls`, дневной лимит токенов, `GET /api/llm/health`; без UI
-2. [chat_sessions_profile.md](todo/chat_sessions_profile.md) — чат с репетитором: профиль (уровень/цели/ошибки — вручную), сессии и сообщения, SSE-стриминг через Nitro, промпт из профиля + последние 20 сообщений, экраны `/chat`, `/chat/:id`; раздел «Занятия» становится активным
-3. [error_tracking_core.md](todo/error_tracking_core.md) — журнал ошибок (`error_topics`/`error_events`), фоновая дистилляция после сессий, агрегаты «на 100 слов» с затуханием, «темы в фокусе», автоматический уровень с гистерезисом (D29)
-4. [progress_and_error_drills.md](todo/progress_and_error_drills.md) — экран «Прогресс» (темы, тренды, свои примеры), мини-отработки «исправь предложение» на реальных ошибках, карточка на «Сегодня», мягкая коррекция в чате с тумблером «Разбор»
+1. [chat_sessions_profile.md](todo/chat_sessions_profile.md) — чат с репетитором: профиль (уровень/цели/ошибки — вручную), сессии и сообщения, SSE-стриминг через Nitro, промпт из профиля + последние 20 сообщений, экраны `/chat`, `/chat/:id`; раздел «Занятия» становится активным
+2. [error_tracking_core.md](todo/error_tracking_core.md) — журнал ошибок (`error_topics`/`error_events`), фоновая дистилляция после сессий, агрегаты «на 100 слов» с затуханием, «темы в фокусе», автоматический уровень с гистерезисом (D29)
+3. [progress_and_error_drills.md](todo/progress_and_error_drills.md) — экран «Прогресс» (темы, тренды, свои примеры), мини-отработки «исправь предложение» на реальных ошибках, карточка на «Сегодня», мягкая коррекция в чате с тумблером «Разбор»
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -17,6 +16,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [llm_gateway.md](done/llm_gateway.md) — шлюз к OpenRouter через прокси VPN-gateway (D27): только `:free`-модели, стрим + JSON-Zod, журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping`, e2e `llm-health` (2026-12-03)
 
 - [cards_intake_and_list.md](done/cards_intake_and_list.md) — карточки/словарь, часть 2: раздел «Словарь» (`/dictionary`) — CRUD `lexemes`, поиск/фильтры/сортировка в URL, форма добавления/правки, soft delete с карточками, e2e `dictionary` (2026-12-03)
 

@@ -40,6 +40,7 @@ npm run test:e2e -- reading-library                                       # по
 npm run test:e2e -- reader-word-lookup                                    # словарь слов и поповер перевода
 npm run test:e2e -- cards-srs                                             # карточки: очередь, FSRS-оценки, настройки, экран /cards
 npm run test:e2e -- dictionary                                            # словарь: ручное добавление, дедупликация, поиск, правка/удаление, экран /dictionary
+npm run test:e2e -- llm-health                                            # шлюз к LLM: GET /api/llm/health (401, форма ответа, кэш, нет утечки ключа)
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
 ```
@@ -62,6 +63,7 @@ e2e/
     ├── reader-word-lookup.spec.ts # словарь слов (lexemes API) + UI «клик по слову → перевод → в словарь»
     ├── cards-srs.spec.ts        # карточки: две карточки на слово, FSRS-оценка и идемпотентность, лимит новых, настройки + UI /cards
     ├── dictionary.spec.ts       # словарь: ручное слово (201/200 + `existing`), поиск/фильтры/сортировка, PATCH без сброса FSRS, удаление, пределы ввода + UI /dictionary
+    ├── llm-health.spec.ts       # шлюз к LLM: 401 без JWT/с мусорным токеном, форма ответа health, только `:free`, кэш 60 с, отсутствие ключа в ответе
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
@@ -71,6 +73,17 @@ e2e/
 `E2E_USE_BROWSER=true` (иначе `describe.skip`: фикстура `connectedPage` бросает
 исключение до проверки условий). Каждый прогон загружает свои книги с уникальным
 названием (`RUN_ID`) и удаляет только их — от библиотеки в dev-БД тест не зависит.
+
+`llm-health.spec.ts` — чистый API (axios к backend), браузер не нужен: у шлюза к
+LLM ещё нет UI. Спека **не требует живого провайдера**: если `OPENROUTER_API_KEY`
+или `LLM_PROXY_URL` на стенде пусты, health штатно отвечает `ok:false`, и это не
+падение. Проверяется только детерминированное: `401` без JWT и с мусорным токеном,
+форма ответа (`ok`, `proxyConfigured`, `models[].{id,ok,ms,error?}`, `budget`),
+суффикс `:free` у моделей, идентичное тело при повторном вызове (кэш 60 с) и
+отсутствие значения ключа (`sk-or-…`) в ответе. Упоминание имени переменной в
+тексте ошибки (`OPENROUTER_API_KEY не задан`) утечкой не считается — см.
+`docs/areas/env-vars.md`. Таймаут группы поднят до 80 с: без прокси первый ping
+идёт до ~30 с на модель.
 
 `reader-word-lookup.spec.ts` устроен так же, но у него есть второй артефакт —
 словарь. API-часть (`lexemes`: идемпотентность, список, мягкое удаление,

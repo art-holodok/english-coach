@@ -8,6 +8,7 @@ import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { CardEntity } from '../cards/entities/card.entity';
 import { ReviewEntity } from '../cards/entities/review.entity';
 import { SettingEntity } from '../settings/entities/setting.entity';
+import { LlmCallEntity } from '../llm/entities/llm-call.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -25,4 +26,5 @@ export const ENTITIES = [
   CardEntity,
   ReviewEntity,
   SettingEntity,
+  LlmCallEntity,
 ];

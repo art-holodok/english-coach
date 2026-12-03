@@ -11,6 +11,7 @@ import { BooksModule } from './books/books.module';
 import { LexemesModule } from './lexemes/lexemes.module';
 import { CardsModule } from './cards/cards.module';
 import { SettingsModule } from './settings/settings.module';
+import { LlmModule } from './llm/llm.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -27,6 +28,7 @@ import { UsersService } from './users/users.service';
     LexemesModule,
     SettingsModule,
     CardsModule,
+    LlmModule,
   ],
 })
 export class AppModule implements OnModuleInit {

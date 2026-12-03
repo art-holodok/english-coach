@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`).
 
 ## Ключевые файлы
 
@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -28,6 +28,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/lexemes/entities/lexeme.entity.ts` | Lexeme entity (словарь слов из книг) |
 | `apps/backend/src/cards/entities/` | Card / Review entity (карточки и журнал оценок FSRS) |
 | `apps/backend/src/settings/entities/setting.entity.ts` | Setting entity (настройки `key → value_json`) |
+| `apps/backend/src/llm/entities/llm-call.entity.ts` | LlmCall entity (журнал вызовов LLM: модель, назначение, токены, статус) |
 
 ## Сущности
 
@@ -187,6 +188,31 @@ NULL` (миграция `1796400000000-AddLexemeManualSource.ts`): повтор�
 Валидация значений — в `SettingsService`: при чтении битое или выходящее за
 границы значение заменяется дефолтом, поэтому ручная правка БД не ломает экран.
 
+### LlmCall
+
+Таблица `llm_calls` — журнал вызовов LLM (шлюз `apps/backend/src/llm/`).
+Персональных данных нет: только модель, назначение, токены, время и статус —
+ни промптов, ни ответов, ни ключа.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| model | varchar(128) | not null — id модели (`...:free`); при отказе до вызова — `-` |
+| purpose | varchar(32) | not null — `chat` \| `translate` \| `grade` \| `extract` \| `json` \| `health` \| `ping` |
+| tokens_in | integer | default 0 — токены промпта |
+| tokens_out | integer | default 0 — токены ответа |
+| duration_ms | integer | default 0 — длительность вызова |
+| status | varchar(16) | default `ok`, значения `ok` / `error` |
+| error_code | varchar(64) | nullable — код шлюза (`llm_unavailable`, `llm_invalid_json`, ...) |
+| created_at | datetime | default `datetime('now')` (UTC), индекс `IDX_llm_calls_created_at` |
+
+Строка пишется на **каждый** вызов, включая неуспешный: 429/5xx и ответы, не
+прошедшие Zod, тоже расходуют квоту провайдера. Дневной лимит
+(`LLM_DAILY_TOKEN_LIMIT`) считается SQL-суммой `tokens_in + tokens_out` за
+`date(created_at, 'localtime')` — то же представление времени, что у `app_opens`.
+
+Смысл полей, коды ошибок, health и журналирование — `docs/areas/llm.md`.
+
 ## Режимы и миграции
 
 | Режим | `DB_SYNCHRONIZE` | Поведение | Где |
@@ -226,6 +252,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796290802339-AddLexemes.ts` — `lexemes` (+ `UQ_lexemes_source`).
 - `1796400000000-AddLexemeManualSource.ts` — `lexemes.source_book_id` → nullable + частичный уникальный индекс `UQ_lexemes_manual_text` по `LOWER(text) WHERE source_book_id IS NULL` (ручные слова из раздела «Словарь»).
 - `1796300000000-AddCards.ts` — `cards`, `reviews`, `settings` (+ `UQ_cards_lexeme_direction`, `IDX_cards_lexeme_id`, `IDX_cards_due_at`, `IDX_reviews_lexeme_id`, `IDX_reviews_card_id`, `IDX_reviews_reviewed_at`, `UQ_settings_key`).
+- `1796321838373-AddLlmCalls.ts` — `llm_calls` (+ `IDX_llm_calls_created_at`) — журнал вызовов LLM и дневной лимит токенов.
 
 ## Seeding
 

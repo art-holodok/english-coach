@@ -27,6 +27,7 @@
 | `areas/backend-api-structure.md` | NestJS: модули, эндпоинты, guard'ы, seeding | Работа с API |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM-сущности, режимы БД, миграции, скрипты | Изменения схемы |
+| `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
 | `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление) | Перевод слова и работа со словарём |
 | `areas/cards.md` | Карточки повторения: модель, FSRS (`ts-fsrs`), очередь дня, оценки, настройки, `/cards` | Работа с карточками/повторением |

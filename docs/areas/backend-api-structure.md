@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -19,6 +19,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/lexemes/` | Словарь: список с поиском/фильтрами/прогрессом, ручное добавление, правка, мягкое удаление (JWT) |
 | `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
 | `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`), сейчас дневной лимит новых карточек (JWT) |
+| `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -81,6 +82,17 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `week` — сумма за последние 7 календарных дней **включая сегодня**; `today` — за сегодня.
 - `days` — всегда ровно 7 элементов, от 6 дней назад до сегодня (дни без открытий — `count: 0`), `date` — `YYYY-MM-DD` в локальной зоне сервера.
 - Агрегаты и разбивка считаются в SQL (SQLite `date()` / `datetime()`), строки таблицы в память не тянутся; «сегодня» и группировка используют одно представление времени, поэтому ответ не зависит от таймзоны Node.
+
+### LLM
+
+Шлюз к LLM (`LlmModule`): единая точка выхода в модель (чат, перевод абзаца, оценки, чанки); только `:free`-модели, трафик — через прокси VPN-gateway (D27), UI нет.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/llm/health` | JWT | `{ ok, proxyConfigured, models: [{ id, ok, ms, error? }], budget: { used, limit } }` |
+
+Клиент (ретраи, таймауты, стрим, Zod), журнал `llm_calls`, дневной лимит, коды
+ошибок (`llm_unavailable`, `llm_budget_exceeded`, ...) — **`docs/areas/llm.md`**.
 
 ### Books
 
@@ -271,24 +283,14 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 ## Database
 
-- SQLite везде (D7): `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`
-- Режимы: `DB_SYNCHRONIZE=true` (dev, `synchronize`) / `false` (prod, `migrationsRun`)
-- PostgreSQL — опциональность шаблона, в проекте не используется; детали режимов, скриптов и миграций — `docs/areas/database-structure.md`
-
-**Сущности** (общий список `ENTITIES` в `database/entities.ts`):
-- `user` — пользователи (login, passwordHash, role, createdAt, updatedAt)
-- `file` — метаданные файлов (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
-- `app_opens` — открытия приложения (id, occurred_at + индекс, source) — счётчик метрики D25
-- `books` / `book_chapters` / `reading_progress` — библиотека чтения (метаданные книги, санитизированный HTML глав, позиция чтения)
-- `lexemes` — словарь слов из книг (text, translation, context, sourceBookId/ChapterIndex/Offset, status, createdAt, deletedAt)
-- `cards` / `reviews` — карточки повторения (направление, `srs_json`, `due_at`, `state`) и журнал оценок FSRS — `docs/areas/cards.md`
-- `settings` — пользовательские настройки (key unique, valueJson), сейчас `cards.newPerDay`
+SQLite везде (D7: `DB_TYPE=sqlite`, `DB_SQLITE_PATH=./data/database.sqlite`), режимы
+`DB_SYNCHRONIZE=true` (dev, `synchronize`) / `false` (prod, `migrationsRun`);
+PostgreSQL — опциональность шаблона, в проекте не используется. **Владелец фактов
+о схеме** — `docs/areas/database-structure.md` (сущности, `ENTITIES`, миграции).
 
 ## Env / .env.local
 
-Базовый `.env` под версионным контролем. `.env.local` (не под git) переопределяет `.env` (`override: true`) — сюда кладут локальные креды S3/MinIO. Шаблон: `apps/backend/.env.local.example`. Внешнее окружение (прод-контейнер, systemd) имеет наивысший приоритет — dotenv его не перезаписывает. Загрузчик: `apps/backend/src/env.ts` (заменил `import 'dotenv/config'` во всех точках входа).
-
-S3-переменные: `S3_ENDPOINT`, `S3_PUBLIC_URL`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_KEY_PREFIX`, `S3_UPLOAD_EXPIRES` (600), `S3_DOWNLOAD_EXPIRES` (86400), `S3_FORCE_PATH_STYLE` (true). Полный список — `docs/areas/env-vars.md`.
+Механизм: базовый `.env` под версионным контролем; `.env.local` (не под git) переопределяет его (`override: true`), внешнее окружение (прод-контейнер, systemd) имеет наивысший приоритет — dotenv его не перезаписывает. Загрузчик — `apps/backend/src/env.ts` (заменил `import 'dotenv/config'` во всех точках входа). Сами переменные (`S3_*`, LLM, JWT, брендинг) — **`docs/areas/env-vars.md`**.
 
 ## Common issues
 
