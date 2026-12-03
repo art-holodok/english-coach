@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress и словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`).
 
 ## Ключевые файлы
 
@@ -18,13 +18,15 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/ensure-database.ts` | Унаследовано из шаблона: автосоздание БД при старте через maintenance-базу `postgres`. Для sqlite — no-op, в проекте не используется |
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddCards`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
 | `apps/backend/src/files/entities/file.entity.ts` | File entity |
 | `apps/backend/src/books/entities/` | Book / BookChapter / ReadingProgress entity |
 | `apps/backend/src/lexemes/entities/lexeme.entity.ts` | Lexeme entity (словарь слов из книг) |
+| `apps/backend/src/cards/entities/` | Card / Review entity (карточки и журнал оценок FSRS) |
+| `apps/backend/src/settings/entities/setting.entity.ts` | Setting entity (настройки `key → value_json`) |
 
 ## Сущности
 
@@ -117,13 +119,61 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | source_book_id | integer | not null — книга-источник (проверяется в сервисе) |
 | source_chapter_index | integer | default 0 |
 | source_offset | integer | default 0 — смещение выделения в тексте главы, в символах |
-| status | varchar(16) | default `new` (FSRS-состояние будет в `cards`, этап 3) |
+| status | varchar(16) | default `new` (FSRS-состояние живёт в `cards`, см. `docs/areas/cards.md`) |
 | created_at | datetime | — |
 | deleted_at | datetime | nullable — мягкое удаление |
 
 Уникальный ключ `UQ_lexemes_source` по `(source_book_id, source_chapter_index,
 source_offset, text)`: повторный тап по тому же слову в том же месте не создаёт
 дубликат (API отдаёт 200 с существующей записью).
+
+### Card
+
+Таблица `cards` — карточка повторения, **производная** от лексемы (D20). Одна
+лексема даёт две карточки: `word_tr` и `tr_word`. Карточки руками не правятся:
+меняется лексема или методика генерации. FSRS и API — `docs/areas/cards.md`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| lexeme_id | integer | not null, индекс `IDX_cards_lexeme_id` |
+| direction | varchar(16) | not null, `word_tr` \| `tr_word`; unique вместе с `lexeme_id` |
+| deck | varchar(32) | default `default` (деки/теги — отдельная задача) |
+| srs_json | text | nullable — снимок карточки `ts-fsrs` целиком (даты внутри — строки) |
+| due_at | datetime | nullable, индекс `IDX_cards_due_at` — проекция снимка для выборок |
+| state | varchar(16) | default `new` — проекция снимка: `new`/`learning`/`review`/`relearning` |
+| created_at | datetime | — |
+| deleted_at | datetime | nullable — мягкое удаление (пропадает из очереди, история оценок остаётся) |
+
+### Review
+
+Таблица `reviews` — журнал оценок (append-only). Ссылается и на лексему, и на
+карточку: история повторений слова переживает перегенерацию карточек (D20).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| lexeme_id | integer | not null, индекс `IDX_reviews_lexeme_id` |
+| card_id | integer | nullable, индекс `IDX_reviews_card_id` (окно идемпотентности) |
+| direction | varchar(16) | not null — направление карточки на момент оценки |
+| mode | varchar(16) | not null, `self` \| `choice` |
+| rating | varchar(16) | not null, `again` \| `hard` \| `good` \| `easy` |
+| reviewed_at | datetime | not null, индекс `IDX_reviews_reviewed_at` — счётчики дня |
+| elapsed_days | integer | default 0 — целых суток с предыдущей оценки (для новой — с `created_at` карточки) |
+
+### Setting
+
+Таблица `settings` — пары «ключ → JSON». Часть поведения принадлежит владельцу,
+а не коду; сейчас единственный ключ — `cards` (`{ newPerDay }`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| key | varchar(64) | not null, unique (`UQ_settings_key`) |
+| value_json | text | not null — JSON-строка раздела настроек |
+
+Валидация значений — в `SettingsService`: при чтении битое или выходящее за
+границы значение заменяется дефолтом, поэтому ручная правка БД не ломает экран.
 
 ## Режимы и миграции
 
@@ -162,6 +212,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796192077384-AddAppOpens.ts` — таблица `app_opens` (+ индекс по `occurred_at`).
 - `1796283536439-AddBooks.ts` — `books`, `book_chapters`, `reading_progress` (+ `IDX_book_chapters_book_id`).
 - `1796290802339-AddLexemes.ts` — `lexemes` (+ `UQ_lexemes_source`).
+- `1796300000000-AddCards.ts` — `cards`, `reviews`, `settings` (+ `UQ_cards_lexeme_direction`, `IDX_cards_lexeme_id`, `IDX_cards_due_at`, `IDX_reviews_lexeme_id`, `IDX_reviews_card_id`, `IDX_reviews_reviewed_at`, `UQ_settings_key`).
 
 ## Seeding
 

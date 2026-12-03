@@ -8,7 +8,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 `/admin/files` (управление файлами в S3), `/design` — витрина компонентов.
 Раздел «Чтение»: `/reading` (библиотека книг) и `/reading/:id` (читалка) —
 подробности в `docs/areas/books.md`; слово в контексте (словарь и поповер) —
-`docs/areas/lexemes.md`.
+`docs/areas/lexemes.md`. Раздел «Карточки»: `/cards` (экран повторения) —
+`docs/areas/cards.md`.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend
@@ -35,6 +36,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/
 │   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
 │   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс, поповер слова
+│   │   └── cards/
+│   │       └── index.vue       # Экран повторения: счётчики дня, карточка, оценки/варианты, лимит
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -45,21 +48,24 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
-│   │   └── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
+│   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
+│   │   └── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
 │   │   ├── useBranding.ts      # useAsyncData + useHead (title/favicon, SSR)
 │   │   ├── useReaderPrefs.ts   # Типографика читалки в cookie `reading-prefs` (SSR без мигания)
+│   │   ├── useCardsMode.ts     # Режим повторения в cookie `cards-mode` (`self` / `choice`)
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes + lexemeKey()
+│   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
-│   │   └── app-nav.ts          # Разделы оболочки (7 пунктов; активны «Сегодня» и «Чтение») + типы палитры команд
+│   │   └── app-nav.ts          # Разделы оболочки (7 пунктов; активны «Сегодня», «Чтение» и «Карточки») + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
 │   │   ├── shell.ts            # /, /design, /reading: вошедшему — оболочка (app), гостю — прежний вид
@@ -135,6 +141,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/login` | `app/pages/login.vue` | `default` | guest |
 | `/reading` | `app/pages/reading/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/reading/:id` | `app/pages/reading/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/cards` | `app/pages/cards/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
 | `/design` | `app/pages/design.vue` | `default` гостю / `app` вошедшему | No (витрина дизайн-системы) |
@@ -152,15 +159,16 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл, шапка, контент, вызов палитры |
 | `middleware/shell.ts` | на `/`, `/design` и `/reading/**`: вошедшему ставит лейаут `app`, гостю оставляет `default` |
-| `utils/app-nav.ts` | Разделы (`Сегодня` и `Чтение` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
+| `utils/app-nav.ts` | Разделы (`Сегодня`, `Чтение` и `Карточки` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR) |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 
-- **Разделов продукта пока мало:** в рейле 7 пунктов. Активны «Сегодня» (`/`) и
-  «Чтение» (`/reading`, иконка `i-lucide-book-open`); остальные выключены и помечены
-  «скоро». Когда появляется раздел — в `utils/app-nav.ts` у пункта снимается `soon`
-  и добавляется `to`; рейл и палитра подхватывают сами.
+- **Разделов продукта пока мало:** в рейле 7 пунктов. Активны «Сегодня» (`/`),
+  «Чтение» (`/reading`, иконка `i-lucide-book-open`) и «Карточки» (`/cards`,
+  `i-lucide-layers`); остальные выключены и помечены «скоро». Когда появляется
+  раздел — в `utils/app-nav.ts` у пункта снимается `soon` и добавляется `to`;
+  рейл и палитра подхватывают сами.
 - **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
   `/reading/12` подсвечивает «Чтение», а заголовок шапки показывает одно и то же
   название раздела во всех его страницах (`to === '/'` сравнивается точно).
@@ -168,6 +176,10 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie
   `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`,
   словарь и поповер — `docs/areas/lexemes.md`.
+- **Раздел «Карточки»:** `/cards` — одна карточка за раз, режимы `self`/`choice`,
+  счётчики дня, лимит новых в слайд-овере. Данные — `useAsyncData('cards-queue')`,
+  режим — cookie `cards-mode` (`useCardsMode`), интервалы FSRS и счётчики приходят
+  готовыми с сервера. API, модель и состояния экрана — `docs/areas/cards.md`.
 - **Сервисные ссылки**: «Витрина» (`/design`) всем, «Админка» (`/admin`) — только
   администратору: роль приходит из `GET /api/auth/me` (`useAuth().isAdmin`). Админка живёт
   в своём лейауте (`admin.vue`) — оболочку с ней не смешиваем.

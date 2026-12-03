@@ -12,6 +12,7 @@
 import { READER_DEFAULT_PREFS, type ReaderPrefs } from '~/composables/useReaderPrefs';
 import type { BookListItem, ChapterRef } from '~/utils/reading';
 import type { Lexeme } from '~/utils/lexemes';
+import type { CardOption, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
@@ -137,6 +138,33 @@ const demoLongLexeme: Lexeme = {
   status: 'new',
   createdAt: '2026-12-02T09:05:00.000Z',
 };
+
+/* ── Карточки повторения: образцы для экрана /cards ────────────────────────
+   Одна и та же карточка в двух видах: лицо (вопрос) и оборот (ответ +
+   предложение-контекст), четыре кнопки оценки с интервалами FSRS (их считает
+   сервер) и четыре варианта ответа — до и после выбора. Состояние выбора здесь
+   локальное: витрина показывает вид и не делает запросов. */
+const demoOptions: CardOption[] = [
+  { rating: 'again', dueAt: '2026-12-03T12:10:00.000Z', label: 'через 10 мин', scheduledDays: 0.007 },
+  { rating: 'hard', dueAt: '2026-12-04T02:00:00.000Z', label: 'через 14 ч', scheduledDays: 0.6 },
+  { rating: 'good', dueAt: '2026-12-06T09:00:00.000Z', label: 'через 3 дня', scheduledDays: 3 },
+  { rating: 'easy', dueAt: '2026-12-20T09:00:00.000Z', label: 'через 17 дней', scheduledDays: 17 },
+];
+
+const demoQueueCard: QueueCard = {
+  id: 1,
+  direction: 'word_tr',
+  state: 'review',
+  lexeme: {
+    text: 'wielded',
+    translation: 'владеть, орудовать',
+    context: 'He wielded the axe with skill.',
+  },
+  choices: ['владеть, орудовать', 'лодка', 'доверие', 'топор'],
+  options: demoOptions,
+};
+
+const demoChoiceChosen = ref<string | null>(null);
 
 const demoWordStates: { label: string; state: WordLookupState; note: string }[] = [
   { label: 'Загрузка', state: 'loading', note: 'скелетон той же формы, что и статья' },
@@ -480,6 +508,133 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
             </div>
           </template>
       </ClientOnly>
+    </section>
+
+    <!-- Карточки повторения: лицо/оборот, кнопки оценок, варианты ответа -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Карточки повторения</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Карточки»: одна карточка в двух состояниях (лицо и оборот),
+        четыре кнопки оценки с интервалами FSRS и четыре варианта ответа — до и после
+        выбора. Интервалы считает сервер, кнопки и варианты подписаны клавишами
+        <code class="font-mono text-xs">1–4</code>; «Показать ответ» и «Далее» — <code class="font-mono text-xs">Space</code>.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Лицо карточки</p>
+          <CardsReviewCard
+            :front="demoQueueCard.lexeme.text"
+            :back="demoQueueCard.lexeme.translation"
+            :context="demoQueueCard.lexeme.context"
+            :direction="demoQueueCard.direction"
+          />
+          <p class="text-xs text-muted">
+            До ответа видно только слово — иначе повторение превращается в узнавание
+            знакомой пары.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Оборот и оценка</p>
+          <CardsReviewCard
+            :front="demoQueueCard.lexeme.text"
+            :back="demoQueueCard.lexeme.translation"
+            :context="demoQueueCard.lexeme.context"
+            :direction="demoQueueCard.direction"
+            revealed
+          />
+          <CardsRatingButtons :options="demoOptions" />
+          <p class="text-xs text-muted">
+            Под каждой кнопкой — интервал из планировщика: «через 10 мин», «через 3 дня».
+            Нажимать не нужно: витрина вид не меняет.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Варианты ответа</p>
+          <p class="text-center text-2xl font-semibold tracking-tight text-highlighted">
+            {{ demoQueueCard.lexeme.text }}
+          </p>
+          <CardsChoiceOptions
+            :choices="demoQueueCard.choices ?? []"
+            :chosen="demoChoiceChosen"
+            :correct="demoQueueCard.lexeme.translation"
+            @select="(choice) => (demoChoiceChosen = choice)"
+          />
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-muted">
+              Верный вариант — <code class="font-mono text-xs">success</code>, выбранный
+              неверный — <code class="font-mono text-xs">error</code>.
+            </p>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :disabled="demoChoiceChosen === null"
+              @click="demoChoiceChosen = null"
+            >
+              Сбросить выбор
+            </UButton>
+          </div>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Переключатели экрана</p>
+          <USwitch
+            :model-value="false"
+            label="С выбором ответа"
+            description="Четыре варианта перевода вместо самооценки"
+            size="lg"
+          />
+          <USwitch
+            :model-value="true"
+            label="С выбором ответа (включено)"
+            size="lg"
+          />
+          <div class="flex flex-wrap items-center gap-2">
+            <UTooltip text="Появится вместе с репетитором (LLM)">
+              <UButton
+                icon="i-lucide-pen-line"
+                color="neutral"
+                variant="ghost"
+                size="lg"
+                aria-disabled="true"
+                class="cursor-not-allowed opacity-60"
+              >
+                Определение своими словами
+              </UButton>
+            </UTooltip>
+            <span class="text-xs text-muted">появится вместе с репетитором (LLM)</span>
+          </div>
+          <p class="text-xs text-muted">
+            Продукция («объясни своими словами») до появления LLM-грейдера неактивна:
+            кнопка видна, но за ней нет ни запроса, ни действия.
+          </p>
+        </div>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-3">
+        <div class="rounded-xl border border-default bg-elevated/60 p-4 text-center">
+          <p class="text-xs text-muted">К повторению</p>
+          <p class="mt-1 text-2xl font-semibold text-highlighted">8</p>
+        </div>
+        <div class="rounded-xl border border-default bg-elevated/60 p-4 text-center">
+          <p class="text-xs text-muted">Новых осталось</p>
+          <p class="mt-1 text-2xl font-semibold text-highlighted">6</p>
+        </div>
+        <div class="rounded-xl border border-default bg-elevated/60 p-4 text-center">
+          <p class="text-xs text-muted">Сделано сегодня</p>
+          <p class="mt-1 text-2xl font-semibold text-highlighted">12</p>
+        </div>
+      </div>
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-xs text-muted">
+          <span>Прогресс дня</span>
+          <span>46%</span>
+        </div>
+        <UProgress :model-value="46" size="sm" aria-label="Прогресс дня (образец)" />
+      </div>
     </section>
 
     <section class="space-y-2 rounded-xl border border-default p-5">

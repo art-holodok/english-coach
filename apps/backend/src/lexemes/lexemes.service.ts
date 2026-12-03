@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BookEntity } from '../books/entities/book.entity';
+import { CardsService } from '../cards/cards.service';
 import { LexemeEntity } from './entities/lexeme.entity';
 import { CreateLexemeDto } from './dto/create-lexeme.dto';
 import { ListLexemesQueryDto } from './dto/list-lexemes-query.dto';
@@ -42,6 +43,10 @@ const DEFAULT_LIMIT = 50;
  * Все ручки — под JWT (см. контроллер). Ошибки — `{ code, message }`:
  * `book_not_found` (404 — книги нет или она удалена) и `lexeme_not_found`
  * (404 — слова нет или оно уже мягко удалено).
+ *
+ * Слово с переводом сразу получает карточки повторения: их создаёт
+ * `CardsService.ensureForLexeme` (идемпотентно), вызываемый из этого сервиса,
+ * а не из контроллера.
  */
 @Injectable()
 export class LexemesService {
@@ -52,6 +57,7 @@ export class LexemesService {
     private readonly lexemesRepo: Repository<LexemeEntity>,
     @InjectRepository(BookEntity)
     private readonly booksRepo: Repository<BookEntity>,
+    private readonly cardsService: CardsService,
   ) {}
 
   /**
@@ -86,6 +92,9 @@ export class LexemesService {
         existing.translation = dto.translation;
         existing.context = dto.context;
       }
+      // Перевод мог появиться позже первого сохранения слова — карточки
+      // создаём тогда же (идемпотентно: уже существующие не трогаются).
+      await this.ensureCards(existing);
       return { created: false, item: this.toLexeme({ ...existing, deletedAt: null }) };
     }
 
@@ -110,6 +119,7 @@ export class LexemesService {
       return { created: false, item: this.toLexeme(row) };
     }
 
+    await this.ensureCards(saved);
     return { created: true, item: this.toLexeme(saved) };
   }
 
@@ -145,6 +155,30 @@ export class LexemesService {
   }
 
   // ───────────────────────── helpers ─────────────────────────
+
+  /**
+   * Карточки повторения — производные от лексемы (D20).
+   *
+   * Вызывается из сервиса, а не из контроллера: карточка должна появиться при
+   * любом способе добавления слова (сейчас — читалка, дальше — ручной ввод).
+   * Ошибка здесь не должна ломать сохранение слова: карточки добиваются
+   * бэкфиллом при старте модуля карточек.
+   */
+  private async ensureCards(lexeme: LexemeEntity): Promise<void> {
+    try {
+      await this.cardsService.ensureForLexeme({
+        id: lexeme.id,
+        translation: lexeme.translation,
+        createdAt: lexeme.createdAt,
+      });
+    } catch (e) {
+      this.logger.warn(
+        `Не удалось создать карточки для слова #${lexeme.id}: ${
+          e instanceof Error ? e.message : e
+        }`,
+      );
+    }
+  }
 
   /** Книга по id или 404 (удалённые TypeORM отсекает сам). */
   private async requireBook(id: number): Promise<BookEntity> {

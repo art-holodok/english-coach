@@ -80,6 +80,7 @@ DESIGN.md              правила интерфейса
 | API-эндпоинты, модули, guard'ы | `docs/areas/backend-api-structure.md` |
 | Схема БД, режимы (synchronize / миграции) | `docs/areas/database-structure.md` |
 | Библиотека чтения: API книг, парсеры EPUB/FB2, `/reading` | `docs/areas/books.md` |
+| Карточки повторения: FSRS (`ts-fsrs`), очередь и оценки, `/cards`, настройки | `docs/areas/cards.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |

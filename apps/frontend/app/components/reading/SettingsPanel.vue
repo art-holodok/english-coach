@@ -64,21 +64,14 @@ const isDefaultSize = (size: number) => props.prefs.fontSize === size;
     </UFormField>
 
     <!--
-      Тап-таргет 36×36 (`DESIGN.md` §5): у свитча размер задаётся ui-слотами —
-      высота трека h-9 (36), ширина w-12, «бегунок» size-5 с шагом перевода
-      внутрь трека (52 - 20 = 32 = translate-x-6).
+      Тап-таргет 36×36 (`DESIGN.md` §5) задан один раз — темой `switch` в
+      `app.config.ts` (h-9 / w-12, «бегунок» size-5 с шагом translate-x-6).
     -->
     <USwitch
       v-model="serif"
       label="Шрифт с засечками"
       description="Привычнее для длинного текста"
       size="lg"
-      :ui="{
-        base: 'h-9 w-12',
-        container: 'h-5',
-        thumb:
-          'size-5 group-active/switch:w-6 data-[state=checked]:translate-x-6 data-[state=checked]:group-active/switch:translate-x-5',
-      }"
     />
 
     <UButton

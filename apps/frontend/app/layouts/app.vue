@@ -235,18 +235,25 @@ onUnmounted(() => {
           <p class="min-w-0 truncate text-sm font-medium text-highlighted">{{ pageTitle }}</p>
 
           <div class="ml-auto flex items-center gap-1.5">
+            <!-- Подпись — видимый текст кнопки, а не `aria-label`: ручная подпись
+                 «Найти» расходилась с видимым текстом «Найти ⌘K» (axe
+                 `label-content-name-mismatch`, WCAG 2.5.3). На узких экранах слово
+                 остаётся в дереве доступности через `sr-only`, на sm+ — видимо. -->
             <UButton
               icon="i-lucide-search"
               color="neutral"
               variant="outline"
-              aria-label="Найти"
+              aria-keyshortcuts="Meta+K"
               @click="paletteOpen = true"
             >
-              <span class="hidden sm:inline">Найти</span>
+              <span class="sr-only sm:not-sr-only">Найти</span>
 
+              <!-- Ярлык клавиши — украшение: в доступное имя он не входит (иначе
+                   axe `label-content-name-mismatch`: видимый текст «Найти⌘K» не
+                   совпадает с подписью «Найти»). Клавиша отдана `aria-keyshortcuts`. -->
               <template #trailing>
-                <UKbd class="hidden sm:inline-flex" size="sm" value="meta" />
-                <span class="hidden text-xs text-muted sm:inline">K</span>
+                <UKbd class="hidden sm:inline-flex" size="sm" value="meta" aria-hidden="true" />
+                <span class="hidden text-xs text-muted sm:inline" aria-hidden="true">K</span>
               </template>
             </UButton>
 

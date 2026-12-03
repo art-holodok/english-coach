@@ -1,7 +1,7 @@
 /**
  * Навигация оболочки приложения — один список для рейла и палитры команд.
  *
- * Активны пока «Сегодня» и «Чтение»; остальные разделы появятся на этапах 2+
+ * Активны «Сегодня», «Чтение» и «Карточки»; остальные разделы появятся на этапах 2+
  * (`docs/tutor/40-scope.md`). Они уже видны в рейле, но выключены и помечены
  * «скоро» — структура понятна сразу, а ссылка не ведёт в пустоту. Когда раздел
  * появится, у пункта просто снимается `soon` и появляется `to`.
@@ -25,7 +25,7 @@ export const APP_SECTIONS: AppNavItem[] = [
   { label: 'Сегодня', icon: 'i-lucide-sparkles', to: '/' },
   { label: 'Чтение', icon: 'i-lucide-book-open', to: '/reading' },
   { label: 'Занятия', icon: 'i-lucide-message-circle', soon: true },
-  { label: 'Карточки', icon: 'i-lucide-layers', soon: true },
+  { label: 'Карточки', icon: 'i-lucide-layers', to: '/cards' },
   { label: 'Упражнения', icon: 'i-lucide-pen-line', soon: true },
   { label: 'Сочинения', icon: 'i-lucide-feather', soon: true },
   { label: 'План', icon: 'i-lucide-calendar-check', soon: true },

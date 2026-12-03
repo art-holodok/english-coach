@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,13 +10,15 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
 | `apps/backend/src/lexemes/` | Словарь слов из книг: идемпотентное добавление, список, мягкое удаление (JWT) |
+| `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
+| `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`), сейчас дневной лимит новых карточек (JWT) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 
 ## API Endpoints
@@ -118,6 +120,42 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 удалённая строка «оживляется». Ошибки — `{ code, message }`: `book_not_found` (404),
 `lexeme_not_found` (404), 400 — валидация DTO.
 
+### Cards & Reviews
+
+Повторение слов из словаря: очередь дня и оценка карточки. Обе ручки под JWT
+(что владелец учит и как часто ошибается — личные данные). Модель карточек,
+FSRS-детали, счётчики дня, идемпотентность и экран — **`docs/areas/cards.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/cards/queue` | JWT | Очередь на сегодня → `{ due, newTotal, newRemaining, done, newPerDay, nextDueAt, cards }` |
+| POST | `/api/reviews` | JWT | Оценка карточки → **201**; повтор в окне 5 с → **200** `duplicate: true` |
+
+**Queue**: до 50 карточек — сначала просроченные (`dueAt <= now`, по `dueAt`),
+затем новые (по `createdAt`) в пределах `newPerDay` за локальный день. Карточка:
+`{ id, direction: 'word_tr' | 'tr_word', state, lexeme: { text, translation, context }, choices, options }`.
+`options` — четыре оценки с `dueAt`, готовой подписью интервала (`label`) и
+`scheduledDays`; `choices` — правильный перевод + 3 дистрактора (или `null`, если
+дистракторов не хватило).
+
+**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' }`
+**Response**: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode, reviewedAt, elapsedDays }, duplicate, counters }`.
+
+Ошибки — `{ code, message }`: `card_not_found` (404 — нет карточки или лексема
+удалена), 400 — валидация DTO. Создавать карточки руками не нужно: они
+появляются при добавлении лексемы с переводом (+ бэкфилл при старте).
+
+### Settings
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 } }` — сохранённые значения поверх дефолтов |
+| PATCH | `/api/settings` | JWT | Частичное обновление → полный объект настроек |
+
+`newPerDay` — целое 1..200 (вне границ — 400). Неизвестные разделы и ключи
+отбрасываются (`whitelist` в `ValidationPipe`); битое значение в БД при чтении
+заменяется дефолтом.
+
 ### Files
 
 Все эндпоинты под JWT. `fileKey` передаётся через query (`?fileKey=...`) для поддержки ключей со слэшами (напр. `uploads/abc_.png`). Прямая загрузка — multipart-поле `file`.
@@ -182,6 +220,25 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `BookEntity` инжектится только для проверки источника (404 `book_not_found`)
 - Миграция: `migrations/1796290802339-AddLexemes.ts`
 
+### CardsModule
+
+- `cards.service.ts` — `ensureForLexeme()` (идемпотентное создание двух карточек, зовётся из `LexemesService`), `backfill()` (`OnModuleInit`, пачками по 200), `queue()` (due + новые в пределах лимита, максимум 50), `createReview()` (FSRS в транзакции, `elapsedDays`, окно идемпотентности 5 с), `counters()` (один SQL-агрегат), дистракторы для режима выбора
+- `cards.controller.ts` — `GET /api/cards/queue` и `POST /api/reviews` (JWT); оценка живёт здесь же — она относится к карточке
+- `srs.ts` — обёртка над `ts-fsrs@6.0.1`: `DefaultScheduler` (`desiredRetention: 0.9`, `enableFuzz: false`), сериализация состояния в `srs_json`/обратно (даты — `Date`), `rating` → `Rating`, интервалы для кнопок через `preview()`
+- `dto/create-review.dto.ts` — `cardId`, `rating`, `mode?`
+- `entities/card.entity.ts` / `entities/review.entity.ts` — таблицы `cards` / `reviews`
+- `LexemeEntity` инжектится только на чтение (очередь, бэкфилл) — обратной зависимости от `LexemesModule` нет
+- Миграция: `migrations/1796300000000-AddCards.ts` (`cards`, `reviews`, `settings`)
+- Зависимость: `ts-fsrs@6.0.1` (объявляет Node ≥ 24; в Docker/dev Node 22 — работает с предупреждением, см. `docs/areas/cards.md`)
+
+### SettingsModule
+
+- `settings.service.ts` — `get()`/`getCards()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200)
+- `settings.controller.ts` — `/api/settings` (JWT)
+- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number } }`
+- `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
+- Сервис экспортируется: его читает `CardsModule` (дневной лимит), дальше прочитает методика
+
 ### AppOpensModule
 
 - `app-opens.service.ts` — `register()` (вставка строки с временем БД `datetime('now')`, ошибка записи не пробрасывается) и `getStats()` (два SQL-агрегата: итоги + 7 дней через рекурсивный CTE)
@@ -209,6 +266,8 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 - `app_opens` — открытия приложения (id, occurred_at + индекс, source) — счётчик метрики D25
 - `books` / `book_chapters` / `reading_progress` — библиотека чтения (метаданные книги, санитизированный HTML глав, позиция чтения)
 - `lexemes` — словарь слов из книг (text, translation, context, sourceBookId/ChapterIndex/Offset, status, createdAt, deletedAt)
+- `cards` / `reviews` — карточки повторения (направление, `srs_json`, `due_at`, `state`) и журнал оценок FSRS — `docs/areas/cards.md`
+- `settings` — пользовательские настройки (key unique, valueJson), сейчас `cards.newPerDay`
 
 ## Env / .env.local
 

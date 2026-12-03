@@ -5,6 +5,9 @@ import { BookEntity } from '../books/entities/book.entity';
 import { BookChapterEntity } from '../books/entities/book-chapter.entity';
 import { ReadingProgressEntity } from '../books/entities/reading-progress.entity';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
+import { CardEntity } from '../cards/entities/card.entity';
+import { ReviewEntity } from '../cards/entities/review.entity';
+import { SettingEntity } from '../settings/entities/setting.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -19,4 +22,7 @@ export const ENTITIES = [
   BookChapterEntity,
   ReadingProgressEntity,
   LexemeEntity,
+  CardEntity,
+  ReviewEntity,
+  SettingEntity,
 ];

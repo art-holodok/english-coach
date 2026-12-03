@@ -9,6 +9,8 @@ import { HealthModule } from './health/health.module';
 import { AppOpensModule } from './app-opens/app-opens.module';
 import { BooksModule } from './books/books.module';
 import { LexemesModule } from './lexemes/lexemes.module';
+import { CardsModule } from './cards/cards.module';
+import { SettingsModule } from './settings/settings.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -23,6 +25,8 @@ import { UsersService } from './users/users.service';
     AppOpensModule,
     BooksModule,
     LexemesModule,
+    SettingsModule,
+    CardsModule,
   ],
 })
 export class AppModule implements OnModuleInit {

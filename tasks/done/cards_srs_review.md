@@ -54,3 +54,15 @@
 - Ручной сценарий: добавить слово (через `/dictionary` или из книги) → две карточки в очереди → ответить `Good` → `dueAt` сдвинулся, `reviews` содержит запись, `elapsedDays` корректен → ответить `Again` → снова due сегодня; включить «С выбором ответа» → 4 варианта, верный/неверный грейд работают; выставить лимит новых 2 → за день больше 2 новых не выдаётся.
 - Проверить, что карточки удалённой лексемы (`deletedAt`) не попадают в очередь.
 - `npm run ui:check:*`, `npm run design:check:*` — без новых ошибок; проверка на 390 и 768.
+
+---
+
+## Реализация (batch, 2026-12-03)
+
+- **Что сделано**: бэкенд-модуль `cards` (сущности `cards`/`reviews`, `ts-fsrs@6.0.1`, снимок FSRS в `srsJson`, проекция `dueAt`/`state`), автосоздание двух карточек на лексему (`word_tr`/`tr_word`) и идемпотентный бэкфилл на `OnModuleInit`; модуль `settings` (`cards.newPerDay`, 1..200); `GET /api/cards/queue` (due + новые в пределах дневного лимита, дистракторы для режима выбора), `POST /api/reviews` (транзакция, `elapsedDays`, окно идемпотентности 5 с), `GET/PATCH /api/settings`; миграция `AddCards`. Фронт: экран `/cards` с режимами `self`/`choice`, счётчиками и прогрессом дня, пустым состоянием, настройкой «Новых в день», клавиатурой, неактивной «Определение своими словами», ошибкой ответа с «Повторить»; рейл «Карточки» активен; витрина `/design`.
+- **Файлы**: `apps/backend/src/cards/**`, `apps/backend/src/settings/**`, `apps/backend/src/migrations/1796300000000-AddCards.ts`, `apps/backend/src/{app.module.ts,database/entities.ts,lexemes/lexemes.service.ts,lexemes/lexemes.module.ts}`, `apps/backend/package.json`, `apps/frontend/app/pages/cards/index.vue`, `apps/frontend/app/components/cards/**`, `apps/frontend/app/{composables/useCardsMode.ts,utils/cards.ts,utils/app-nav.ts,pages/design.vue,app.config.ts,layouts/app.vue}`, `e2e/tests/cards-srs.spec.ts`, docs.
+- **E2E**: `e2e/tests/cards-srs.spec.ts` — 3 теста зелёно (3 прогона подряд); весь пакет `npm run test:e2e` — 19/19.
+- **Docs**: обновлены (`docs/areas/cards.md` новый, `backend-api-structure.md`, `database-structure.md`, `frontend-structure.md`, `lexemes.md`, `testing.md`, `tutor/90-state.md`, `context-index.md`, `agents.md`).
+- **Коммит**: `9dcb7f2`.
+- **Проверка**: `tsc`/`vue-tsc` без новых ошибок, `nest build` OK; миграции накатываются с нуля, `migration:generate` по новым таблицам пуст; ручной API-сценарий (good/again/дубль/лимит/choice/удалённая лексема/валидация settings) — ок; приёмка вида PASS (2 итерации: aria-label у оценок и вариантов, тап-таргет «Повторить», алерт ошибки с повтором).
+- **Замечено на будущее**: `ts-fsrs@6.0.1` объявляет `engines: node >=24`, образ и dev — Node 22 (работает, но `npm install` предупреждает) — поднять базовый образ отдельной задачей; в режиме `choice` оба направления спрашивают «слово → перевод» (следствие требования про дистракторы-переводы); дневной бюджет новых считается по оценкам дня, поэтому частые прогоны e2e могут «съедать» лимит; в читалке грузятся 200 последних лексем.
