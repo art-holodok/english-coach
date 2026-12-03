@@ -88,7 +88,8 @@ services:
 ```
 apps/backend/src/
 ├── auth/            # из шаблона: один пользователь, защита от чужих в ZT-сети
-├── profile/        # learner_profile, история уровня, цели, методика
+├── profile/        # learner_profile, уровень по навыкам, цели, методика
+├── errors/         # error_topics (справочник) + error_events (журнал) + агрегаты прогресса (D29)
 ├── sessions/       # занятия: chat / essay / speaking-text; messages, итоги
 ├── lexemes/        # первичные объекты: чанк + исходный контекст + источник
 ├── cards/          # FSRS: производные карточки, due, перегенерация, режимы повторения
@@ -107,14 +108,16 @@ apps/backend/src/
 
 | Таблица | Ключевые поля | Примечание |
 |---|---|---|
-| `learner_profile` | level, level_history_json, goals_json, method_json | одна строка; дистилляция после каждой сессии |
+| `learner_profile` | level, level_history_json, goals_json, method_json | одна строка; уровень вычисляется по свидетельствам с гистерезисом (D29) |
 | `sessions` | id, kind (chat/essay/speaking), title, summary_json, occurred_at | занятие целиком |
 | `session_messages` | id, session_id, role, content, tokens_in/out | история чата |
 | `lexemes` | id, text, context, source (session_id / manual), status, created_at | **первичный объект** (D20) |
 | `cards` | id, lexeme_id, deck, front, back, srs_json, due_at, state | производная; методика генерации версионируется |
 | `reviews` | id, lexeme_id, mode (recognition/production), rating, reviewed_at, elapsed_days, grade_json | привязка к lexeme → переживает перегенерацию; grade_json — разбор LLM (D26) |
 | `essays` | id, topic, text, review_json | сочинение + разбор |
-| `essay_errors` | id, essay_id, kind, excerpt, correction_json | ошибки → в профиль |
+| `error_topics` | code, label_ru, weight, drill_recipe_json | **справочник-данные**; закрытый список тем (D29) |
+| `error_events` | id, topic, excerpt, correction, confidence, source, source_id, created_at | append-only журнал ошибок; источник — chat / review / essay / drill (D29) |
+| `progress_snapshots` | period_start, level_json, errors_json | недельные агрегаты: частота на 100 слов, тренд, уровень по навыкам (D29) |
 | `exercise_types` | id, name, recipe_json, prompt_template, renderer_key | data-driven (D22) |
 | `exercise_attempts` | id, type_id, session_id, input_json, result_json | |
 | `planner_items` | id, kind, due_at, done_at, note | план занятий |
@@ -186,7 +189,7 @@ POST /api/agent/jobs { kind: "regenerate_cards", input: { deck, new_recipe } }
 Frontend → POST /api/reviews/production { lexeme_id, answer, uuid }
   → backend: LLM-оценка ПО СМЫСЛУ (синоним/парафраз = правильно, опечатка — фиксируется, не заваливает)
   → Zod: { fsrs_rating, closeness, errors[], feedback }
-  → rating применяется к FSRS (lexeme); ошибки письма → learner_profile.errors
+  → rating применяется к FSRS (lexeme); ошибки письма → error_events → прогресс (D29)
   → 200 { feedback, closeness, errors } → экран «почти! + короткий разбор»
 ```
 
