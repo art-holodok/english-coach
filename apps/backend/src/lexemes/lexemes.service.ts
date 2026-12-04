@@ -355,8 +355,11 @@ export class LexemesService {
    */
   private async createFromBook(dto: CreateLexemeDto): Promise<LexemeCreated> {
     const sourceBookId = dto.sourceBookId as number;
-    await this.requireBook(sourceBookId);
 
+    // Валидация тела — до обращения к книге: невалидный запрос должен получить
+    // 400 независимо от того, существует ли `sourceBookId`. Иначе пустой контекст
+    // на несуществующей книге отвечал бы 404 `book_not_found`, и клиент чинил бы
+    // не ту ошибку. 404 остаётся только для валидного тела с пропавшей книгой.
     const context = (dto.context ?? '').trim();
     if (!context) {
       throw new BadRequestException({
@@ -364,6 +367,8 @@ export class LexemesService {
         message: 'Для слова из книги нужен контекст — предложение, в котором оно встретилось',
       });
     }
+
+    await this.requireBook(sourceBookId);
 
     const key = {
       text: dto.text.trim(),

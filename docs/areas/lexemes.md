@@ -177,8 +177,10 @@ cache-first + тихое обновление в фоне. Сам словарь
 где `counts` — по всему словарю (заголовочные счётчики), `total` — под фильтры.
 
 **POST request (из книги)**: `{ text, translation?, context, sourceBookId, sourceChapterIndex, sourceOffset }`
-(`text` ≤ 255, `context` ≤ 1000, `translation` ≤ 4000; `sourceBookId` проверяется
-на существование и неудалённость).
+(`text` ≤ 255, `context` ≤ 1000, `translation` ≤ 4000). Порядок проверок — сначала
+тело, потом книга: пустой `context` — 400 `invalid_lexeme` даже при несуществующем
+`sourceBookId`, и только валидное тело с пропавшей книгой даёт 404 `book_not_found`
+(`sourceBookId` проверяется на существование и неудалённость).
 **POST request (вручную)**: `{ text, translation, context? }` — без `sourceBookId`;
 `text` ≤ 120 (слово или чанк), `translation` обязателен и ≤ 400, `context` ≤ 400.
 Пределы ручного ввода проверяет сервис (`invalid_lexeme`, 400): они зависят от
@@ -225,7 +227,7 @@ text)` уникальны в БД; ручное — `LOWER(text)` среди с�
 | `lexeme_not_found` | 404 | слова нет или оно уже мягко удалено |
 | `invalid_lexeme` | 400 | не прошли пределы ручного ввода (длина слова/перевода/контекста, пустой перевод) |
 | `nothing_to_update` | 400 | `PATCH` без `translation` и `context` |
-| — | 400 | валидация DTO (пустой `text`/`context` для книжного слова, отрицательные числа, лимиты, `text` в `PATCH`) |
+| — | 400 | валидация DTO (пустой `text`, отрицательные числа, лимиты, `text` в `PATCH`); пустой `context` книжного слова — `invalid_lexeme` из сервиса, до проверки книги |
 
 ## Данные
 

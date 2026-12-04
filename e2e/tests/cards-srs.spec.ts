@@ -109,9 +109,15 @@ interface ReviewResponse {
   counters: DayCounters;
 }
 
-/** Ответ `GET/PATCH /api/settings`. */
+/**
+ * Ответ `GET/PATCH /api/settings`: полный объект настроек (`cards`, `chat`,
+ * `drills`). Спека карточек правит и проверяет только раздел `cards` — остальные
+ * разделы принадлежат другим спекам (`progress-drills.spec.ts`).
+ */
 interface AppSettings {
   cards: { newPerDay: number };
+  chat: { coaching: boolean };
+  drills: { last: Record<string, string> };
 }
 
 /** Слово из словаря (нужно только `id`: по `sourceBookId` убираем за собой). */
@@ -452,9 +458,11 @@ test.describe('Карточки и повторения (API)', () => {
 
     try {
       // Частичное обновление с тем же значением: форма ответа стабильна.
+      // Проверяем свой раздел точным равенством (лишние ключи в `cards` — уже
+      // расхождение контракта), а не всё тело: `chat`/`drills` — не наша зона.
       const same = await patchNewPerDay(token, originalNewPerDay);
       expect(same.status).toBe(200);
-      expect(same.data).toEqual({ cards: { newPerDay: originalNewPerDay } });
+      expect(same.data.cards).toEqual({ newPerDay: originalNewPerDay });
 
       // Неизвестные ключи отбрасываются (whitelist в ValidationPipe): мусор в
       // настройках не заводится, известное значение сохраняется.
@@ -464,7 +472,9 @@ test.describe('Карточки и повторения (API)', () => {
         { ...API, headers: authHeaders(token) },
       );
       expect(unknownKeys.status).toBe(200);
-      expect(unknownKeys.data).toEqual({ cards: { newPerDay: originalNewPerDay } });
+      expect(unknownKeys.data.cards).toEqual({ newPerDay: originalNewPerDay });
+      expect(unknownKeys.data).not.toHaveProperty('unknown');
+      expect(unknownKeys.data).not.toHaveProperty('mode');
 
       // Ноль бессмыслен (новые не появятся никогда), больше 200 — не пройти за
       // день; и то, и другое — 400 валидации, а не «тихо сохранили».
