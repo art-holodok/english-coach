@@ -4,7 +4,11 @@
 
 ## Todo
 
-<!-- очередь пуста — все задачи разобраны -->
+1. [shell_rail_states.md](todo/shell_rail_states.md) — оболочка: убрать верхнюю шапку, «Найти»/тему/профиль в рейл, три состояния рейла (развёрнут / иконки / скрыт с hover-кнопкой у левого края), cookie, a11y (`layouts/app.vue`, правило в `DESIGN.md`)
+2. [pages_single_title.md](todo/pages_single_title.md) — один `h1` на страницу: убрать метку «Раздел» и описание-дубль в «Чтении», «Занятиях», «Карточках», «Словаре», «Прогрессе»; `title` вкладки «Раздел · бренд»
+3. [week_activity_home_only.md](todo/week_activity_home_only.md) — «Активность за неделю» только на «Сегодня» (убрать из лейаута), шапка виджета в одну строку, пересчёт высоты ленты занятия
+4. [today_home_mock.md](todo/today_home_mock.md) — «Сегодня» 1:1 по макету `/preview` (приветствие, 4 показателя, план, занятия, слово дня, «что подтянуть», активность) + бэкенд: `streak`, `weekCount`, `GET /api/lexemes/word-of-day`; отсутствующее — заглушки «скоро» (после 1 и 3)
+5. [admin_logout_compact.md](todo/admin_logout_compact.md) — админка: маленькая иконка выхода рядом с логином, без текстовой кнопки (fast lane)
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -67,5 +71,6 @@
 
 ### Служебные файлы
 
+- [design_remarks_raw.md](done/design_remarks_raw.md) — исходный список замечаний по дизайну оболочки (2026-12-04); разложен в 5 задач: `shell_rail_states`, `pages_single_title`, `week_activity_home_only`, `today_home_mock`, `admin_logout_compact`
 - [questions_closed.md](done/questions_closed.md) — вопросы по декомпозиции первых задач (все закрыты, ответы внесены в файлы задач)
 - [small_tasks_raw.md](done/small_tasks_raw.md) — исходный короткий список идей (для `task-list-converter`)
