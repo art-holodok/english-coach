@@ -63,3 +63,14 @@ NO_PROXY='localhost,127.0.0.1,::1' node scripts/design-check.mjs --label fast \
 
 E2E: не требуется (размер и подпись), поведение выхода покрыто существующими сценариями
 админки, если они есть; иначе — замер + клик вручную.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: в сайдбаре админки убрана широкая текстовая кнопка «Выйти»; в строке профиля логин (`truncate`) + маленькая ghost-иконка `i-lucide-log-out` (`aria-label`/`title` «Выйти», зона 36×36) + `ThemeToggle` в `shrink-0`-обёртке; `logout()` не менялся.
+- **Файлы**: `apps/frontend/app/layouts/admin.vue`, `e2e/tests/basic.spec.ts`, `docs/testing.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/basic.spec.ts` — 4 кейса зелёно (новый: выход иконкой → `/login`, повторный `/admin` редиректит); регрессия `shell-rail`, `today-home`, `page-titles` — зелёно.
+- **Docs**: обновлены (`testing`, `90-state`).
+- **Коммит**: `78fb526`.
+- **Проверка**: `vue-tsc` OK; приёмка вида PASS (fast lane, 390/768/1440: иконка 36×36, логин с ellipsis, axe 0, focus-visible виден, клик разлогинивает).

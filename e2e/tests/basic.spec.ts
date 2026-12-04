@@ -95,4 +95,69 @@ test.describe('Basic smoke tests', () => {
     expect(count).toBeGreaterThan(0);
   });
 
+  // ── Test 4: Выход из админки — компактная иконка в строке профиля ──
+  // Задача `admin_logout_compact`: широкую текстовую кнопку «Выйти» убрали,
+  // вместо неё — ghost-иконка `i-lucide-log-out` в одной строке с логином.
+  // Видимого текста у кнопки больше нет, имя даёт `aria-label`, поэтому
+  // локатор держим по роли + доступному имени («Выйти»), а не по тексту.
+  // Заодно проверяем то, что было сутью задачи: текст не вернулся, зона
+  // клика не меньше 36×36 и кнопка стоит в строке с логином, а не под ним.
+  test('should sign out from admin via compact icon in profile row', async ({ page }) => {
+    // Сайдбар админки на lg+ закреплён; ниже lg он скрыт в drawer — там
+    // профильную строку пришлось бы сначала открывать.
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    await page.goto(`${BASE_URL}/login`);
+    await page.getByPlaceholder('admin').waitFor({ state: 'visible', timeout: 10_000 });
+    await waitForHydration(page);
+    await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
+    await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
+    await page.getByRole('button', { name: 'Войти' }).click();
+    await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Пользователи' })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Доступное имя «Выйти» теперь целиком из aria-label: текста в кнопке нет.
+    const logoutBtn = page.getByRole('button', { name: 'Выйти', exact: true });
+    await expect(logoutBtn, 'иконка выхода должна быть в админке').toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(logoutBtn).toHaveAttribute('aria-label', 'Выйти');
+    await expect(logoutBtn).toHaveAttribute('title', 'Выйти');
+    expect(
+      ((await logoutBtn.textContent()) ?? '').trim(),
+      'подписи «Выйти» внутри кнопки быть не должно — только иконка',
+    ).toBe('');
+
+    // Зона клика не меньше 36×36 (визуально маленькая, попадать — удобно).
+    const logoutBox = await logoutBtn.boundingBox();
+    expect(logoutBox, 'у видимой кнопки есть геометрия').toBeTruthy();
+    expect(Math.round(logoutBox!.width)).toBeGreaterThanOrEqual(36);
+    expect(Math.round(logoutBox!.height)).toBeGreaterThanOrEqual(36);
+
+    // Логин и иконка — в одной строке: иконка правее логина и по центру
+    // той же высоты (а не отдельной строкой под ним, как было с блочной кнопкой).
+    const loginLabel = page.locator('aside').getByText(ADMIN_LOGIN, { exact: true }).first();
+    await expect(loginLabel, 'в профильной строке виден логин').toBeVisible({ timeout: 10_000 });
+    const loginBox = await loginLabel.boundingBox();
+    expect(loginBox).toBeTruthy();
+    expect(logoutBox!.x, 'иконка выхода правее логина').toBeGreaterThan(loginBox!.x);
+    expect(
+      Math.abs(
+        logoutBox!.y + logoutBox!.height / 2 - (loginBox!.y + loginBox!.height / 2),
+      ),
+      'иконка выхода на одной линии с логином',
+    ).toBeLessThanOrEqual(12);
+
+    // Клик разлогинивает и уводит на /login (поведение logout() не изменилось).
+    await logoutBtn.click();
+    await page.waitForURL(/\/login$/, { timeout: 15_000 });
+
+    // Сессия действительно закрыта: /admin снова отправляет на /login.
+    await waitForHydration(page);
+    await page.goto(`${BASE_URL}/admin`);
+    await page.waitForURL(/\/login$/, { timeout: 15_000 });
+  });
+
 });

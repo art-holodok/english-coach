@@ -61,7 +61,7 @@ e2e/
 ├── global-setup.ts    # проверка backend, нормализация пароля админа
 ├── fixtures.ts        # connectedBrowser/connectedPage: CDP или headless по env
 └── tests/
-    ├── basic.spec.ts            # вход в админку → создание пользователя → счётчик на публичной
+    ├── basic.spec.ts            # 4 кейса: вход в админку → создание пользователя → счётчик на публичной → выход компактной иконкой в строке профиля
     ├── app-opens.spec.ts        # счётчик открытий: запись и статистика
     ├── reading-library.spec.ts  # книги: загрузка EPUB/FB2/битого файла, главы, прогресс, удаление + UI библиотеки и читалки
     ├── reader-word-lookup.spec.ts # словарь слов (lexemes API) + UI «клик по слову → перевод → в словарь»
@@ -78,6 +78,12 @@ e2e/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
 ```
+
+`basic.spec.ts` — 4 кейса, все браузерные: вход в админку → создание пользователя →
+счётчик на публичной → выход компактной иконкой в строке профиля (`admin_logout_compact`).
+В четвёртом текстовой кнопки «Выйти» нет — имя даёт только `aria-label="Выйти"`, поэтому
+локатор — роль + доступное имя (а `textContent` пуст); зона ≥ 36×36, иконка правее логина на
+той же линии, клик → `/login`, повторный `/admin` редиректит; проверка на 1280 (ниже `lg` — drawer).
 
 В `reading-library.spec.ts` API-часть (axios) идёт всегда, браузерная — только при
 `E2E_USE_BROWSER=true` (иначе `describe.skip`: фикстура `connectedPage` бросает
@@ -237,27 +243,21 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 - **Dev-серверы при заданном прокси.** Из шелла агента `npm run dev:log` наследует `http_proxy`, и
   **SSR-запрос Nuxt к своему же backend** (`localhost:3001`) уходит в прокси → страницы отдают `502`
   (`UND_ERR_SOCKET: other side closed`) при живом backend. Запускать так:
-  `NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1' npm run dev:log`.
-  Проверка «ожил ли прокси-путь»: `curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://localhost:3000/api/health` → `200`.
-- **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod`
-  (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
+  `NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1' npm run dev:log`; проверка прокси-пути: `curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://localhost:3000/api/health` → `200`.
+- **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod` (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
 - **Chromium в e2e тоже слушает прокси.** `chromium.launch()` наследует `http_proxy` из шелла → `net::ERR_PROXY_CONNECTION_FAILED` на `localhost:3000`: страница приходит без JS, форма логина уходит нативным GET. Поэтому в `playwright.config.mts` (`use.launchOptions`) и `e2e/fixtures.ts` стоит `--no-proxy-server` — не убирайте. `proxy: { server: 'direct://' }` не помогает (проверено 2026-12-02: `ERR_PROXY_CONNECTION_FAILED`).
 - **Nuxt DevTools `role="dialog"`.** В dev в DOM всегда висит панель онбординга
   DevTools (`.devframes-onboard-panel`, `role="dialog"`): она прячется через
   `display: block` + `opacity: 0`, поэтому для Playwright она «видима». `getByRole('dialog')`
-  без имени ловит её вместо палитры команд — ищем диалог по доступному имени
-  (`getByRole('dialog', { name: 'Команды приложения' })`, так же в `dictionary.spec.ts`
-  и `shell-rail.spec.ts`).
+  без имени ловит её вместо палитры команд — ищем по доступному имени
+  (`getByRole('dialog', { name: 'Команды приложения' })`, так же в `dictionary.spec.ts` и `shell-rail.spec.ts`).
 - **Ширина и hover в рейле.** У рейла `transition-[width]` (200мс), поэтому ширину
   проверяем `toHaveCSS('width', …)` — он опрашивает до совпадения, `boundingBox()`
   поймает промежуточный кадр. Кнопка раскрытия в скрытом рейле гасится `opacity-0`,
-  а `opacity: 0` для Playwright — «видимый» элемент: `toBeVisible()` тут ничего не
-  доказывает, различает состояния `toHaveCSS('opacity', '0'|'1')` + `mouse.move()`.
+  а `opacity: 0` для Playwright — «видимый» элемент: различает состояния `toHaveCSS('opacity', '0'|'1')` + `mouse.move()`.
 - **Гидрация vs клик.** Тест, который сразу после `goto` жмёт кнопку с `@submit.prevent`, может успеть до гидрации: форма уйдёт нативным `GET /login?login=…&password=…` и `waitForURL` упадёт по таймауту (в dev первый рендер компилирует Vite). Перед вводом/кликом — `waitForHydration(page)`, который ждёт `document.querySelector('#__nuxt')?.__vue_app__` (именно `#__nuxt`, а не голый `window.__vue_app__`), как в `basic.spec.ts`.
-- **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин пользователя
-  уникален (`test-user-<timestamp>`), чтобы прогоны не конфликтовали.
-- **CDP потерял соединение** — перезапустить Chrome или упавший тест.
-- **`baseURL` игнорируется в CDP-режиме** — только полные URL.
+- **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин уникален (`test-user-<timestamp>`).
+- **CDP: соединение и адреса.** Потеря соединения — перезапустить Chrome или упавший тест; `baseURL` в CDP-режиме игнорируется — только полные URL.
 
 ## Проверка страниц без тестов
 

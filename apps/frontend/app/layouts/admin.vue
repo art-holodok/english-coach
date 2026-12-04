@@ -107,19 +107,22 @@ onUnmounted(() => {
       </nav>
 
       <div class="shrink-0 border-t border-default px-3 py-3">
-        <div class="mb-2 flex items-center justify-between gap-2">
-          <span class="truncate text-xs text-muted">{{ user?.login }}</span>
-          <ThemeToggle />
+        <div class="flex items-center gap-1">
+          <span class="min-w-0 flex-1 truncate text-xs text-muted">{{ user?.login }}</span>
+          <UButton
+            icon="i-lucide-log-out"
+            color="error"
+            variant="ghost"
+            size="lg"
+            class="shrink-0"
+            aria-label="Выйти"
+            title="Выйти"
+            @click="logout"
+          />
+          <span class="flex shrink-0 items-center">
+            <ThemeToggle />
+          </span>
         </div>
-        <UButton
-          icon="i-lucide-log-out"
-          color="error"
-          variant="soft"
-          block
-          @click="logout"
-        >
-          Выйти
-        </UButton>
       </div>
     </aside>
 
