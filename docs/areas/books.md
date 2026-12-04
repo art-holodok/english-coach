@@ -140,7 +140,7 @@
 | Что | Где |
 |---|---|
 | Пункт рейла «Чтение» (`i-lucide-book-open`, второй после «Сегодня», `to: '/reading'`) | `app/utils/app-nav.ts` (`APP_SECTIONS`) |
-| Активность раздела на вложенных путях (`/reading/:id`) | `sectionPathMatches()` там же; рейл и заголовок шапки берут её из одного места |
+| Активность раздела на вложенных путях (`/reading/:id`) | `sectionPathMatches()` там же; рейл и палитра команд берут её оттуда же |
 | Библиотека `/reading` | `app/pages/reading/index.vue` (`middleware: ['auth', 'shell']`) |
 | Читалка `/reading/:id` | `app/pages/reading/[id].vue` (те же middleware) |
 | Витрина: пункт рейла, карточка книги, настройки, оглавление, текст главы | `app/pages/design.vue`, блок «Чтение» |

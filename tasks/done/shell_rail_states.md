@@ -109,3 +109,14 @@ E2E (пишет `e2e-writer`, гоняет `test-runner`): новый `e2e/tests
 - `layouts/admin.vue` (выход — задача `admin_logout_compact`), публичная шапка `layouts/default.vue`,
   макет `/preview`.
 - Переименование разделов и пунктов меню.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: верхняя шапка на `lg+` убрана (название раздела — только в контенте); рейл в трёх состояниях `expanded` 256 / `icons` 64 / `hidden` 0 с cookie `shell_rail` и SSR-состоянием без мигания; шеврон `[data-rail-toggle]` переключает expanded↔icons, «Скрыть» (только `lg+`) уводит в hidden; в hidden у левого края зона 12px — hover и Tab проявляют кнопку раскрытия 36×36, после раскрытия фокус на шевроне; «Найти» (⌘K/Ctrl+K) вверху рейла, `ThemeToggle` и меню профиля внизу (триггер профиля без `aria-label`, имя из содержимого); мобильная полоса `<lg` 44px (гамбургер + поиск + аватар 36×36), drawer всегда развёрнут; пункты рейла — 36px.
+- **Файлы**: `apps/frontend/app/layouts/app.vue`, `apps/frontend/app/pages/chat/[id].vue`, `DESIGN.md`, `docs/areas/{frontend-structure,chat,books,cards}.md`, `docs/testing.md`, `docs/tutor/90-state.md`, `e2e/tests/shell-rail.spec.ts`.
+- **E2E**: `e2e/tests/shell-rail.spec.ts` — 6 тестов зелёно; регрессия `chat-sessions-profile`, `dictionary`, `cards-srs`, `progress-drills`, `reading-library` — зелёно.
+- **Docs**: обновлены (`DESIGN.md` §5, `frontend-structure`, `chat`, `books`, `cards`, `testing`, `90-state`).
+- **Коммит**: `fac368d`.
+- **Проверка**: `vue-tsc` OK; приёмка вида PASS (полный уровень, 24 конфигурации axe/замер, 5 снимков, второй скролл 0); e2e зелёно.

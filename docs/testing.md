@@ -44,6 +44,7 @@ npm run test:e2e -- llm-health                                            # шл
 npm run test:e2e -- chat-sessions-profile                                  # занятия с репетитором: профиль, сессии, SSE-поток, экран /chat
 npm run test:e2e -- error-tracking                                         # учёт ошибок: /api/progress*, справочник тем, журнал, фокус, сочинение, read-only уровень
 npm run test:e2e -- progress-drills                                        # прогресс и отработки: /api/drills*, тумблер chat.coaching, topics[] витрины, экран /progress
+npm run test:e2e -- shell-rail                                               # оболочка: три состояния рейла (256/64/0), cookie `shell_rail` + SSR, hover/Tab-раскрытие, ⌘K, мобильный drawer на 390
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
 ```
@@ -70,6 +71,7 @@ e2e/
     ├── chat-sessions-profile.spec.ts # занятия: профиль (идемпотентный GET, частичный PATCH, read-only `level`, 400), сессии (список/переименование/мягкое удаление), SSE-поток реплики, UI `/chat` и `/chat/:id`
     ├── error-tracking.spec.ts   # учёт ошибок и прогресса: 401, справочник тем, витрина и её идемпотентность, фокус, журнал с листанием, `POST /api/progress/essay` (202), read-only `level` в `PATCH /api/profile`
     ├── progress-drills.spec.ts  # прогресс и отработки: 401 на `/api/drills*`, задания без эталона, границы `topic`, проверка попытки с идемпотентностью и событиями `drill`, `/api/drills/today`, `topics[]` в витрине, тумблер `chat.coaching`, экран `/progress`
+    ├── shell-rail.spec.ts       # оболочка: рейл 256/64/0, cookie `shell_rail` и SSR-разметка, кнопка раскрытия (hover + Tab), ⌘K/Ctrl+K, мобильная полоса и drawer на 390
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
@@ -168,6 +170,25 @@ read-only `level` в `PATCH /api/profile`. Данные: в журнал нич�
 `debug`-логу (`разбор=on|off`). Устройство — `docs/areas/errors.md`,
 `docs/areas/chat.md`.
 
+`shell-rail.spec.ts` — 6 UI-кейсов, браузерный стиль (нужен
+`E2E_USE_BROWSER=true`; иначе `describe.skip`): оболочка без верхней шапки и
+рейл в трёх состояниях. Проверяется: дефолт 256px, отсутствие `header`, контент
+от верха, `nav[aria-label="Разделы приложения"]`, «Найти» с `aria-keyshortcuts`
+и `ThemeToggle` 36×36 в рейле; шеврон `[data-rail-toggle]` → 64px и подписи в
+`sr-only`; cookie `shell_rail` и SSR-разметка (`aside#app-rail` с классом
+`lg:w-16`, забранная axios'ом до гидрации); «Скрыть» → 0px +
+`visibility: hidden`, зона 12px у левого края и кнопка «Показать меню» по hover
+и по Tab (`focus-visible`), после раскрытия фокус на шевроне; «Найти» и Ctrl+K
+открывают одну палитру; на 390 полоса ≤ 44px без названия раздела, гамбургер
+открывает drawer 256px независимо от cookie. Правила состояний держат
+`layouts/app.vue`, `DESIGN.md` §«Оболочка» и `docs/areas/frontend-structure.md`.
+
+Граница с `design:check`: скрипт ходит гостем (страницы `/`, `/login`,
+`/design` без cookie авторизации) и состояний рейла не видит — их закрывает
+этот e2e. Axe на авторизованных страницах `design:check` не прогоняет: a11y
+рейла держится e2e-инвариантами (доступные имена, `focus-visible`) и ручным
+аудитом `design-tester`/`design-reviewer` — см. `DESIGN.md` §5.
+
 ## Два стиля
 
 | Суть задачи | Стиль |
@@ -220,6 +241,17 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 - **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod`
   (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
 - **Chromium в e2e тоже слушает прокси.** `chromium.launch()` наследует `http_proxy` из шелла → `net::ERR_PROXY_CONNECTION_FAILED` на `localhost:3000`: страница приходит без JS, форма логина уходит нативным GET. Поэтому в `playwright.config.mts` (`use.launchOptions`) и `e2e/fixtures.ts` стоит `--no-proxy-server` — не убирайте. `proxy: { server: 'direct://' }` не помогает (проверено 2026-12-02: `ERR_PROXY_CONNECTION_FAILED`).
+- **Nuxt DevTools `role="dialog"`.** В dev в DOM всегда висит панель онбординга
+  DevTools (`.devframes-onboard-panel`, `role="dialog"`): она прячется через
+  `display: block` + `opacity: 0`, поэтому для Playwright она «видима». `getByRole('dialog')`
+  без имени ловит её вместо палитры команд — ищем диалог по доступному имени
+  (`getByRole('dialog', { name: 'Команды приложения' })`, так же в `dictionary.spec.ts`
+  и `shell-rail.spec.ts`).
+- **Ширина и hover в рейле.** У рейла `transition-[width]` (200мс), поэтому ширину
+  проверяем `toHaveCSS('width', …)` — он опрашивает до совпадения, `boundingBox()`
+  поймает промежуточный кадр. Кнопка раскрытия в скрытом рейле гасится `opacity-0`,
+  а `opacity: 0` для Playwright — «видимый» элемент: `toBeVisible()` тут ничего не
+  доказывает, различает состояния `toHaveCSS('opacity', '0'|'1')` + `mouse.move()`.
 - **Гидрация vs клик.** Тест, который сразу после `goto` жмёт кнопку с `@submit.prevent`, может успеть до гидрации: форма уйдёт нативным `GET /login?login=…&password=…` и `waitForURL` упадёт по таймауту (в dev первый рендер компилирует Vite). Перед вводом/кликом — `waitForHydration(page)` (`#__nuxt` + `__vue_app__`), как в `basic.spec.ts`.
 - **Общая БД.** `workers: 1`, тесты идут по очереди в одной базе; в `basic.spec.ts` логин пользователя
   уникален (`test-user-<timestamp>`), чтобы прогоны не конфликтовали.
