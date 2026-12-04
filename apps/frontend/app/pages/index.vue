@@ -17,6 +17,11 @@ import { useBranding } from '~/composables/useBranding';
  * Вошедшему сверху показывается «Сегодня»: карточка отработки дня (если есть
  * тема в фокусе и её ещё не отрабатывали, D29) и вход в «Прогресс». В рейл
  * прогресс не добавлен намеренно — его смотрят по запросу, а не каждый заход.
+ *
+ * Виджет «Активность за неделю» (задача `week_activity_home_only`) — только здесь:
+ * в оболочке правой колонки нет, в рабочих разделах он мешал вертикали. На `xl+`
+ * стоит справа, на узких — под карточкой. Точную сетку главной задаёт
+ * `today_home_mock` — здесь только простая обёртка, чтобы виджет был на месте.
  */
 definePageMeta({ middleware: ['shell'] });
 
@@ -49,7 +54,9 @@ const stats = computed(() => [
 </script>
 
 <template>
-  <div class="flex min-h-[calc(100dvh-5rem)] items-center justify-center px-4 py-10">
+  <div
+    class="flex min-h-[calc(100dvh-5rem)] flex-col items-center justify-center gap-4 px-4 py-10 xl:flex-row xl:items-start"
+  >
     <div class="w-full max-w-xl space-y-4">
       <ProgressTodayDrillCard v-if="isAuthenticated" />
 
@@ -112,6 +119,12 @@ const stats = computed(() => [
           </UButton>
         </div>
       </UCard>
+    </div>
+
+    <!-- Виджет недели — только на главной и только вошедшему: гость видит
+         публичную карточку без рабочей метрики. -->
+    <div v-if="isAuthenticated" class="w-full max-w-xl xl:w-72 xl:max-w-none">
+      <WeekActivity />
     </div>
   </div>
 </template>

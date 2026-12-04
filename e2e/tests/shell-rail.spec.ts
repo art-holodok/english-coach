@@ -26,6 +26,10 @@ import axios from 'axios';
 //      переключатель: то же сочетание закрывает и открывает её снова);
 //   6. на 390 полоса ≤ 44px без названия раздела, гамбургер открывает drawer,
 //      который всегда развёрнут (256px) — cookie состояния на `<lg` не влияет.
+//   7. виджет «Активность за неделю» живёт только на главной: в остальных разделах
+//      оболочки его нет (`week_activity_home_only`), а шапка виджета — одна строка
+//      (строки «Сегодня: N» больше нет: число за сегодня — в `aria-label` графика),
+//      и в рейле (`layouts/app.vue`) виджета тоже нет.
 //
 // ПОЧЕМУ так:
 //   * ширина меряется через `toHaveCSS('width')`, а не `boundingBox()`: у рейла
@@ -473,5 +477,99 @@ uiDescribe('Оболочка: мобильная полоса и drawer (UI, 390
     await page.keyboard.press('Escape');
     await expect(rail, 'Esc закрывает drawer').toBeHidden();
     await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+/* ═══════════════════ виджет недели только на главной ═══════════════════ */
+
+/**
+ * Разделы оболочки, где виджета недели быть не должно (`week_activity_home_only`).
+ * `/design` и `/preview` сюда не входят осознанно: это витрины вида со своим
+ * лейаутом и статичным макетом, там `h2` «Активность за неделю» — часть
+ * демонстрации, а не живой виджет.
+ */
+const SHELL_PAGES_WITHOUT_WIDGET = ['/chat', '/cards', '/reading', '/dictionary', '/progress'];
+
+uiDescribe('Оболочка: «Активность за неделю» только на «Сегодня» (UI)', () => {
+  test('виджет есть на / и отсутствует в рабочих разделах, шапка — одна строка', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page);
+
+    const widgetTitle = page.getByRole('heading', { name: 'Активность за неделю', level: 2 });
+
+    // ── Главная: виджет на месте, ровно один ──
+    await expect(widgetTitle, 'на «Сегодня» виджет должен быть').toBeVisible();
+    await expect(widgetTitle, 'виджет недели должен быть один').toHaveCount(1);
+
+    // Раньше виджет жил в `layouts/app.vue` (`<aside class="shrink-0 xl:w-72">`) и
+    // потому был на всех страницах оболочки. Теперь его в лейауте нет вообще —
+    // проверяем это отдельно, чтобы регресс поймался и на главной.
+    await expect(
+      railOf(page).getByText('Активность за неделю'),
+      'в рейле виджета быть не должно — он рендерится страницей, а не лейаутом',
+    ).toHaveCount(0);
+
+    const section = page.locator('section').filter({ has: widgetTitle });
+
+    // ── Шапка в одну строку ──
+    // Отдельной строки «Сегодня: N» больше нет: она стоила ~24px высоты ради
+    // одного числа, а само число ушло в `aria-label` сводки (`role="img"`) —
+    // информация для скринридера сохранилась.
+    await expect(
+      section.getByText(/^Сегодня:/),
+      'строки «Сегодня: N» в шапке быть не должно',
+    ).toHaveCount(0);
+
+    // Заголовок слева, число за неделю справа — в одной строке (родитель `h2`).
+    const header = widgetTitle.locator('xpath=..');
+    const weekValue = header.locator('span').first();
+    await expect(weekValue, 'число за неделю остаётся в шапке').toHaveText(/^\d+ откр\.$/);
+
+    const titleBox = await widgetTitle.boundingBox();
+    const valueBox = await weekValue.boundingBox();
+    expect(titleBox, 'название виджета должно быть видно').not.toBeNull();
+    expect(valueBox, 'значение недели должно быть видно').not.toBeNull();
+    // Одна строка — значит вертикальные центры совпадают (±4px на разницу шрифтов).
+    expect(
+      Math.abs(
+        Math.round(titleBox!.y + titleBox!.height / 2) - Math.round(valueBox!.y + valueBox!.height / 2),
+      ),
+      'название и значение — на одной строке',
+    ).toBeLessThanOrEqual(4);
+
+    // Высота шапки уменьшилась: было ~52px вместе с отступом, стало ~28px.
+    // Меряем сам ряд, до столбиков идёт отдельный `mt-2`.
+    const headerBox = await header.boundingBox();
+    expect(headerBox, 'шапка виджета должна быть видна').not.toBeNull();
+    expect(
+      Math.round(headerBox!.height),
+      'шапка виджета — одна строка (было ~52px, стало ~28px)',
+    ).toBeLessThanOrEqual(32);
+
+    // «Сегодня» не потеряно для скринридера: сводка графика озвучивает и
+    // неделю, и сегодняшний день.
+    const summary = section.getByRole('img');
+    await expect(summary, 'сводка графика — один `role="img"`').toHaveCount(1);
+    const summaryLabel = await summary.getAttribute('aria-label');
+    expect(summaryLabel, 'в aria-label сводки есть число за сегодня').toMatch(
+      /Открытий за неделю: \d+, сегодня: \d+/,
+    );
+
+    // ── Рабочие разделы оболочки: виджета нет ──
+    for (const path of SHELL_PAGES_WITHOUT_WIDGET) {
+      await page.goto(`${BASE_URL}${path}`);
+      await waitForHydration(page);
+      await expect(
+        page.getByRole('heading', { name: 'Активность за неделю' }),
+        `на ${path} виджета «Активность за неделю» быть не должно`,
+      ).toHaveCount(0);
+      await expect(
+        page.getByText('Активность за неделю'),
+        `на ${path} виджета нет ни в каком виде (включая лейаут)`,
+      ).toHaveCount(0);
+    }
   });
 });

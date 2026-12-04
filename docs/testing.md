@@ -44,7 +44,7 @@ npm run test:e2e -- llm-health                                            # шл
 npm run test:e2e -- chat-sessions-profile                                  # занятия с репетитором: профиль, сессии, SSE-поток, экран /chat
 npm run test:e2e -- error-tracking                                         # учёт ошибок: /api/progress*, справочник тем, журнал, фокус, сочинение, read-only уровень
 npm run test:e2e -- progress-drills                                        # прогресс и отработки: /api/drills*, тумблер chat.coaching, topics[] витрины, экран /progress
-npm run test:e2e -- shell-rail                                             # оболочка: три состояния рейла (256/64/0), cookie `shell_rail` + SSR, hover/Tab-раскрытие, ⌘K, мобильный drawer на 390
+npm run test:e2e -- shell-rail                                             # оболочка: три состояния рейла (256/64/0), cookie `shell_rail` + SSR, hover/Tab-раскрытие, ⌘K, мобильный drawer на 390, виджет недели только на `/`
 npm run test:e2e -- page-titles                                            # заголовки: один `h1` + описание в пяти разделах, `title` «<Раздел> · <бренд>»
 npx playwright test --config=playwright.config.mts --grep "pattern"        # по имени теста
 npm run test:e2e:ui                                                       # UI-режим
@@ -72,7 +72,7 @@ e2e/
     ├── chat-sessions-profile.spec.ts # занятия: профиль (идемпотентный GET, частичный PATCH, read-only `level`, 400), сессии (список/переименование/мягкое удаление), SSE-поток реплики, UI `/chat` и `/chat/:id`
     ├── error-tracking.spec.ts   # учёт ошибок и прогресса: 401, справочник тем, витрина и её идемпотентность, фокус, журнал с листанием, `POST /api/progress/essay` (202), read-only `level` в `PATCH /api/profile`
     ├── progress-drills.spec.ts  # прогресс и отработки: 401 на `/api/drills*`, задания без эталона, границы `topic`, проверка попытки с идемпотентностью и событиями `drill`, `/api/drills/today`, `topics[]` в витрине, тумблер `chat.coaching`, экран `/progress`
-    ├── shell-rail.spec.ts       # оболочка: рейл 256/64/0, cookie `shell_rail` и SSR-разметка, кнопка раскрытия (hover + Tab), ⌘K/Ctrl+K, мобильная полоса и drawer на 390
+    ├── shell-rail.spec.ts       # оболочка (7 кейсов): рейл 256/64/0, cookie `shell_rail` и SSR-разметка, кнопка раскрытия (hover + Tab), ⌘K/Ctrl+K, мобильная полоса и drawer на 390, «Активность за неделю» только на `/`
     ├── page-titles.spec.ts      # заголовки разделов: ровно один `h1` + одно описание на пяти страницах, `title` «<Раздел> · <бренд>» (и на клиентском переходе)
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
@@ -163,17 +163,19 @@ query-параметрах URL с переживанием перезагруз�
 «Сегодня» совпадает с API. Промпт чата e2e не читает — режим проверяется по `debug`-логу
 (`разбор=on|off`). Устройство — `docs/areas/errors.md`, `docs/areas/chat.md`.
 
-`shell-rail.spec.ts` — 6 UI-кейсов, браузерный стиль (нужен
-`E2E_USE_BROWSER=true`; иначе `describe.skip`): оболочка без верхней шапки и рейл в
-трёх состояниях. Проверяется: дефолт 256px, отсутствие `header`, контент от верха,
-`nav[aria-label="Разделы приложения"]`, «Найти» с `aria-keyshortcuts` и `ThemeToggle`
-36×36 в рейле; шеврон `[data-rail-toggle]` → 64px и подписи в `sr-only`; cookie
-`shell_rail` и SSR-разметка (`aside#app-rail` с `lg:w-16`, забранная axios'ом до
-гидрации); «Скрыть» → 0px + `visibility: hidden`, зона 12px у левого края и кнопка
-«Показать меню» по hover и по Tab (`focus-visible`), после раскрытия фокус на
-шевроне; «Найти» и Ctrl+K открывают одну палитру; на 390 полоса ≤ 44px без названия
-раздела, гамбургер открывает drawer 256px независимо от cookie. Правила держат
-`layouts/app.vue`, `DESIGN.md` §«Оболочка» и `docs/areas/frontend-structure.md`.
+`shell-rail.spec.ts` — 7 UI-кейсов, браузерный стиль (`E2E_USE_BROWSER=true`, иначе
+`describe.skip`). Дефолт 256px, нет `header`, контент от верха,
+`nav[aria-label="Разделы приложения"]`, «Найти» с `aria-keyshortcuts`, `ThemeToggle` 36×36;
+шеврон `[data-rail-toggle]` → 64px и подписи в `sr-only`; cookie `shell_rail` и
+SSR-разметка (`aside#app-rail` с `lg:w-16` до гидрации); «Скрыть» → 0px +
+`visibility: hidden`, зона 12px у левого края и кнопка «Показать меню» по hover и по Tab
+(`focus-visible`), после раскрытия фокус на шевроне; «Найти» и Ctrl+K — одна палитра;
+на 390 полоса ≤ 44px без названия раздела, гамбургер — drawer 256px независимо от cookie.
+Седьмой кейс — «Активность за неделю» только на главной: на `/` заголовок `h2` виден и
+ровно один, «N откр.» в одной строке с названием (строки «Сегодня:» нет), шапка ≤ 32px
+(было ~52), ровно один `role="img"` с `aria-label` «Открытий за неделю: N, сегодня: M»;
+на `/chat`, `/cards`, `/reading`, `/dictionary`, `/progress` виджета нет ни в контенте, ни
+в рейле. Правила держат `layouts/app.vue`, `DESIGN.md` §«Оболочка» и `docs/areas/frontend-structure.md`.
 
 `page-titles.spec.ts` — 2 UI-кейса (`E2E_USE_BROWSER=true`, иначе `describe.skip`) и
 один запрос `GET /api/branding`: в пяти разделах ровно один `h1`, единственный `<p>` в
@@ -181,14 +183,12 @@ query-параметрах URL с переживанием перезагруз�
 каждого свой, в т.ч. после клика по рейлу (title обновляет страница, не лейаут). Бренд —
 из `/api/branding` с дефолтом `useBranding()`; ритм 8/16px и axe — не здесь, а
 `design:check`. Вложенные экраны (`/reading/:id`, `/chat/:id`, `/progress/drill/:topic`)
-не покрыты: их title требует подготовленных данных. Правило — `DESIGN.md` §4 и
-`docs/areas/frontend-structure.md`.
+не покрыты: их title требует данных. Правило — `DESIGN.md` §4 и `docs/areas/frontend-structure.md`.
 
-Граница с `design:check`: скрипт ходит гостем (`/`, `/login`, `/design` без cookie
-авторизации) и состояний рейла не видит — их закрывает этот e2e. Axe на
-авторизованных страницах `design:check` не прогоняет: a11y рейла держится
-инвариантами e2e (доступные имена, `focus-visible`) и ручным аудитом
-`design-tester`/`design-reviewer` — см. `DESIGN.md` §5.
+Граница с `design:check`: скрипт ходит гостем (`/`, `/login`, `/design` без cookie) и
+состояний рейла не видит — их закрывает этот e2e; axe на авторизованных страницах он не
+прогоняет: a11y рейла держится инвариантами e2e (доступные имена, `focus-visible`) и
+ручным аудитом `design-tester`/`design-reviewer` — см. `DESIGN.md` §5.
 
 ## Два стиля
 

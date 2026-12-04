@@ -62,3 +62,14 @@ E2E: существующий `app-opens.spec.ts` (счётчик/статист
 ## Вне задачи
 
 - Наполнение главной по макету — `today_home_mock`.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: виджет `WeekActivity` убран из оболочки (`layouts/app.vue` — правой колонки нет, обёртка контента упрощена) и рендерится только на главной (`pages/index.vue`: `v-if="isAuthenticated"`, `xl:w-72` справа, на узких под контентом); шапка виджета — одна строка (h2 + «N откр.» справа, 28px вместо 52), строки «Сегодня: N» нет — «сегодня» в `aria-label` сводки `role="img"`, сегодняшний столбик выделен `bg-primary`; скелетон и «—» сохранены; контракт `/api/app-opens/stats` не менялся; `chat/[id].vue` — высота ленты без слагаемого виджета (128px `<lg` / 96px `lg+`).
+- **Файлы**: `apps/frontend/app/layouts/app.vue`, `apps/frontend/app/components/WeekActivity.vue`, `apps/frontend/app/pages/index.vue`, `apps/frontend/app/pages/chat/[id].vue`, `e2e/tests/shell-rail.spec.ts`, `docs/areas/{frontend-structure,chat}.md`, `docs/testing.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/shell-rail.spec.ts` — 7 тестов зелёно (новый кейс: виджет только на `/`); `app-opens` и регрессия 6 спек — зелёно.
+- **Docs**: обновлены (`frontend-structure`, `chat`, `testing`, `90-state`).
+- **Коммит**: `4cd15ad`.
+- **Проверка**: `vue-tsc` OK; приёмка вида PASS (полный уровень, 25 конфигураций, шапка 28px, axe 0, второго скролла нет); e2e зелёно.
