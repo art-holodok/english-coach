@@ -11,42 +11,46 @@
  * (`role="img"` на графике), а сам сегодняшний столбик выделен цветом-ролью
  * `bg-primary`.
  *
- * SSR: ключ `app-opens-stats` стабильный, поэтому сервер и клиент работают с одним
- * и тем же результатом из payload — второго запроса при гидрации нет и данные
- * приходят уже в HTML (без мигания «пусто → числа»).
+ * SSR: данные приходят сверху, пропом `stats` — запрос `GET /api/app-opens/stats` делает
+ * экран «Сегодня» (`components/today/Dashboard.vue`) один раз на страницу: тем же ответом
+ * он заполняет и «дней подряд» (`streak`) в полосе показателей, и «занятия за неделю». Сам
+ * виджет `useAsyncData` не объявляет: два объявления с одним ключом и разными опциями —
+ * это предупреждение Nuxt `[NUXT_E3004] Incompatible options detected` (опции не
+ * разделяются). Проп обязательный, поэтому «забыть передать» и незаметно сходить в API
+ * повторно нельзя.
  *
- * Ошибка API не роняет страницу: вместо чисел показывается прочерк. Метрика
- * вспомогательная, из-за неё экран ломаться не должен.
+ * Ошибка API не роняет страницу: родитель передаёт `null`, вместо чисел показывается
+ * прочерк. Метрика вспомогательная, из-за неё экран ломаться не должен.
  */
-interface AppOpensDay {
-  /** Календарный день `YYYY-MM-DD` в зоне сервера. */
-  date: string;
-  count: number;
-}
+import type { AppOpensStats } from '~/utils/app-opens';
 
-interface AppOpensStats {
-  total: number;
-  week: number;
-  today: number;
-  days: AppOpensDay[];
-}
+const props = defineProps<{
+  /**
+   * Ответ `GET /api/app-opens/stats` из родителя (`null` — ошибка или ещё нет данных).
+   * Обязательный: виджет — только представление, своего запроса у него нет.
+   */
+  stats: AppOpensStats | null;
+  /** Первая загрузка: родитель знает статус запроса, виджет рисует скелетон. */
+  loading?: boolean;
+  /**
+   * `embedded` — виджет живёт внутри общей панели «Сегодня» (правая колонка,
+   * разделы через `border-t`): у него тогда нет своих рамки, фона и отступов,
+   * иначе внутри панели появлялась бы «карточка в карточке» (макет `/preview`).
+   * По умолчанию виджет — самостоятельная панель.
+   */
+  embedded?: boolean;
+}>();
 
-const { data, status } = await useAsyncData<AppOpensStats | null>(
-  'app-opens-stats',
-  () => useApi().request<AppOpensStats>('/app-opens/stats'),
-  { default: () => null },
-);
-
-const loading = computed(() => status.value === 'pending');
-const days = computed(() => data.value?.days ?? []);
+const loading = computed(() => props.loading === true);
+const days = computed(() => props.stats?.days ?? []);
 
 /** `null` — данных нет (загрузка или ошибка): в интерфейсе это прочерк. */
-const weekValue = computed(() => (data.value ? data.value.week : null));
+const weekValue = computed(() => (props.stats ? props.stats.week : null));
 
 /** Общая подпись для скринридера: столбики — картинка, числа озвучиваем словами. */
 const summary = computed(() =>
-  data.value
-    ? `Открытий за неделю: ${data.value.week}, сегодня: ${data.value.today}`
+  props.stats
+    ? `Открытий за неделю: ${props.stats.week}, сегодня: ${props.stats.today}`
     : 'Данные об открытиях недоступны',
 );
 
@@ -59,7 +63,10 @@ function barHeight(count: number): string {
 </script>
 
 <template>
-  <section class="rounded-xl border border-default bg-elevated p-4" aria-labelledby="week-activity-title">
+  <section
+    :class="embedded ? '' : 'rounded-xl border border-default bg-elevated p-4'"
+    aria-labelledby="week-activity-title"
+  >
     <!-- Шапка в одну строку: значение справа от названия, не отдельной строкой -->
     <div class="flex items-baseline justify-between gap-2">
       <h2 id="week-activity-title" class="text-sm font-medium text-highlighted">Активность за неделю</h2>

@@ -78,11 +78,14 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | POST | `/api/app-opens` | — | Записать открытие (тело не читается) → `{ ok: true }` |
-| GET | `/api/app-opens/stats` | — | Статистика открытий → `{ total, week, today, days }` |
+| GET | `/api/app-opens/stats` | — | Статистика открытий → `{ total, week, today, streak, days }` |
 
-**Stats response**: `{ total: number, week: number, today: number, days: { date: string, count: number }[] }`
+**Stats response**: `{ total: number, week: number, today: number, streak: number, days: { date: string, count: number }[] }`
 
 - `week` — сумма за последние 7 календарных дней **включая сегодня**; `today` — за сегодня.
+- `streak` — серия календарных дней с хотя бы одним открытием, заканчивающаяся
+  сегодня или вчера (если сегодня ещё не открывали, вчерашняя серия не рвётся).
+  Считается рекурсивным CTE по датам открытий, в память строки не выгружаются.
 - `days` — всегда ровно 7 элементов, от 6 дней назад до сегодня (дни без открытий — `count: 0`), `date` — `YYYY-MM-DD` в локальной зоне сервера.
 - Агрегаты и разбивка считаются в SQL (SQLite `date()` / `datetime()`), строки таблицы в память не тянутся; «сегодня» и группировка используют одно представление времени, поэтому ответ не зависит от таймзоны Node.
 
@@ -125,6 +128,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | GET | `/api/lexemes` | JWT | `{ items, total, counts }`: без удалённых, `query`/`status`/`source`/`sort`, `limit` 1..200 (дефолт 50), `offset` |
+| GET | `/api/lexemes/word-of-day` | JWT | «Слово дня» главной: `{ text, translation, context }` или `null` (словарь пуст). Детерминированно: смещение = номер локального дня от эпохи `%` число слов; предпочитаются слова с переводом |
 | POST | `/api/lexemes` | JWT | Добавить слово → **201** (новая строка) / **200** (уже была, `existing: true`) |
 | PATCH | `/api/lexemes/:id` | JWT | Правка `translation`/`context` → элемент словаря |
 | DELETE | `/api/lexemes/:id` | JWT | Мягкое удаление (вместе с карточками) → `{ ok: true }` |
@@ -202,7 +206,7 @@ FSRS-детали, счётчики дня, идемпотентность и э
 | GET | `/api/profile` | JWT | Профиль; если строки нет — создаёт пустую (идемпотентно) |
 | PATCH | `/api/profile` | JWT | Частичная правка `goals`/`errors`/`method`; `level` — **только чтение**, тихо игнорируется (200, D29) |
 | POST | `/api/sessions` | JWT | Новое занятие `{ title? }`, без заголовка — «Занятие <дата>» |
-| GET | `/api/sessions?limit&offset` | JWT | `{ items: [{ id, title, occurredAt, messageCount, lastMessageAt }], total }` |
+| GET | `/api/sessions?limit&offset` | JWT | `{ items: [{ id, title, occurredAt, messageCount, lastMessageAt }], total, weekCount }` — `weekCount` — занятия за 7 календарных дней (включая сегодня), без удалённых |
 | GET | `/api/sessions/:id` | JWT | Занятие + `messages` по порядку |
 | PATCH | `/api/sessions/:id` | JWT | Только `title` |
 | DELETE | `/api/sessions/:id` | JWT | Мягкое удаление → `{ ok, id }` |

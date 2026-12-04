@@ -29,7 +29,8 @@ import {
  * реплики тратит дневной лимит токенов.
  *
  *   POST   /api/sessions                 новое занятие (201)
- *   GET    /api/sessions?limit&offset    список: заголовок, дата, число реплик
+ *   GET    /api/sessions?limit&offset    список: заголовок, дата, число реплик,
+ *                                        всего и за неделю (`weekCount`)
  *   GET    /api/sessions/:id             занятие + сообщения по порядку
  *   PATCH  /api/sessions/:id             переименование (только `title`)
  *   DELETE /api/sessions/:id             мягкое удаление

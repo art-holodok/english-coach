@@ -27,6 +27,7 @@ import { ListLexemesQueryDto } from './dto/list-lexemes-query.dto';
  * словарь — личные данные. Формат ошибок — `{ code, message }`.
  *
  *   GET    /api/lexemes       список: поиск, фильтры, сортировка, limit/offset
+ *   GET    /api/lexemes/word-of-day  одно слово для блока «Слово дня» (или `null`)
  *   POST   /api/lexemes       слово из книги → 201 / 200 (уже было);
  *                             ручное слово (без `sourceBookId`) — так же
  *   PATCH  /api/lexemes/:id   правка перевода и контекста (`text` неизменяем)
@@ -57,6 +58,16 @@ export class LexemesController {
   @Get()
   list(@Query() query: ListLexemesQueryDto) {
     return this.lexemesService.list(query);
+  }
+
+  /**
+   * «Слово дня» для главной: `{ text, translation, context }` или `null` (словарь пуст).
+   * Маршрута `:id` в этом контроллере нет, поэтому `word-of-day` ни с чем не
+   * конфликтует и листание не ломает.
+   */
+  @Get('word-of-day')
+  wordOfDay() {
+    return this.lexemesService.wordOfDay();
   }
 
   /** Правка: только перевод и контекст (см. `UpdateLexemeDto`). */

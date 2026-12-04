@@ -32,7 +32,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── assets/css/main.css     # Токены (@theme static): шрифты, палитра, радиус, контрастные ступени
 │   ├── assets/css/mock.css     # Макетный слой: заливки/фоны/узоры/шрифты ТОЛЬКО для /preview
 │   ├── pages/
-│   │   ├── index.vue           # Публичная страница (SSR user count)
+│   │   ├── index.vue           # «Сегодня»: гостю — публичная карточка (SSR user count), вошедшему — дашборд по макету (components/today/*)
 │   │   ├── login.vue           # Форма входа (middleware: guest)
 │   │   ├── design.vue          # Витрина компонентов и состояний (эталон вида)
 │   │   ├── preview.vue         # Макет оболочки + панель примерки вида (см. «Макет /preview»)
@@ -59,7 +59,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
-│   │   ├── WeekActivity.vue    # Виджет «Активность за неделю» на GET /api/app-opens/stats (SSR)
+│   │   ├── WeekActivity.vue    # Виджет «Активность за неделю»: только представление, данные — пропом `stats`
+│   │   ├── today/              # Главная по макету: Dashboard (данные), Greeting, Stats, Plan, Sessions, Word, WeakSpots
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
@@ -74,7 +75,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
-│   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort с фиксированной таймзоной (SSR-safe)
+│   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort/hourOfDay с фиксированной таймзоной (SSR-safe)
+│   │   ├── today.ts            # Подписи главной: приветствие по часу, «слово/слова/слов», «фраза/слово», подсветка слова, нормировка полосок
+│   │   ├── app-opens.ts        # Тип ответа /api/app-opens/stats (виджет недели + «дней подряд» на главной)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики) + lexemeKey()
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
@@ -188,7 +191,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
 | `utils/app-nav.ts` | Разделы (`Сегодня`, `Чтение`, `Занятия`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
-| `components/WeekActivity.vue` | виджет на `GET /api/app-opens/stats` (ключ `app-opens-stats`, SSR); вставлен только на главной |
+| `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) |
+| `components/today/*` | «Сегодня» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 
 - **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Сегодня» (`/`),

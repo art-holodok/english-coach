@@ -93,6 +93,16 @@ export interface LexemeList {
   counts: LexemeCounts;
 }
 
+/** Ответ `GET /api/lexemes/word-of-day` — «слово дня» на главной. */
+export interface WordOfDay {
+  /** Слово или фраза в том же виде, что в словаре. */
+  text: string;
+  /** Перевод; `null` — в словаре нет ни одного перевода. */
+  translation: string | null;
+  /** Предложение, в котором слово встретилось; `''` — контекста нет. */
+  context: string;
+}
+
 /** Ответ `POST /api/lexemes` внутри сервиса: слово и признак «создали сейчас». */
 export interface LexemeCreated {
   /** `true` — строка появилась (201), `false` — уже была (200). */
@@ -493,6 +503,67 @@ export class LexemesService {
 
     const reviews = await this.reviewsFor([Number(row.id)]);
     return toLexeme(row, reviews);
+  }
+
+  // ───────────────────────── «слово дня» ─────────────────────────
+
+  /**
+   * Одно слово «на сегодня» — для блока «Слово дня» на главной.
+   *
+   * Выбор детерминированный и без хранения: смещение = номер локального дня
+   * от эпохи по модулю числа слов. Поэтому SSR и браузер получают одно и то же
+   * слово (никакого `Math.random()` и никакой миграции под «выбор дня»), а завтра
+   * слово меняется само.
+   *
+   * Предпочитаем слова с переводом: карточка без перевода на главной бесполезна.
+   * Слова без перевода попадают в выбор, только если перевода нет ни у одного.
+   * Два запроса (счётчики и одна строка) — в память словарь не тянем.
+   */
+  async wordOfDay(): Promise<WordOfDay | null> {
+    const counters: Array<{
+      day: number | string;
+      translated: number | string;
+      total: number | string;
+    }> = await this.lexemesRepo.query(`
+      SELECT
+        CAST(julianday(date('now', 'localtime')) AS INTEGER) - 2440588 AS day,
+        COALESCE((
+          SELECT COUNT(*) FROM "lexemes"
+          WHERE deleted_at IS NULL AND translation IS NOT NULL
+        ), 0) AS translated,
+        COALESCE((SELECT COUNT(*) FROM "lexemes" WHERE deleted_at IS NULL), 0) AS total
+    `);
+
+    const translated = Number(counters[0]?.translated ?? 0);
+    const total = Number(counters[0]?.total ?? 0);
+    const size = translated > 0 ? translated : total;
+    if (size <= 0) return null;
+
+    const day = Number(counters[0]?.day ?? 0);
+    // Остаток берём положительным: номер дня от эпохи всегда больше нуля, но
+    // двойная нормализация не стоит ничего и не зависит от знака.
+    const offset = ((day % size) + size) % size;
+    const onlyTranslated = translated > 0 ? 'AND translation IS NOT NULL' : '';
+
+    const rows: Array<{ text: string; translation: string | null; context: string | null }> =
+      await this.lexemesRepo.query(
+        `
+          SELECT text, translation, context FROM "lexemes"
+          WHERE deleted_at IS NULL ${onlyTranslated}
+          ORDER BY id ASC
+          LIMIT 1 OFFSET ?
+        `,
+        [offset],
+      );
+
+    const row = rows[0];
+    if (!row) return null;
+
+    return {
+      text: String(row.text),
+      translation: row.translation ?? null,
+      context: row.context ?? '',
+    };
   }
 
   // ───────────────────────── правка и удаление ─────────────────────────

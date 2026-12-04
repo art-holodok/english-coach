@@ -135,3 +135,14 @@ API и увидеть его); слово дня (добавить слово ч
 - Настоящий планировщик (этап 8), сочинения (этап 6), озвучка (TTS), streak-уведомления.
 - Метрика «доля ошибок в %» — метрика новая, не выдумываем.
 - Внутренние скроллы и «viewport-fit» верстка макета (`short:`-варианты) — не нужны.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: авторизованная главная собрана по макету `/preview` — `components/today/{Dashboard,Greeting,Stats,Plan,Sessions,Word,WeakSpots}.vue`: приветствие по времени суток (SSR-стабильно), 4 показателя, «План на сегодня» с реальным повторением и заглушками «скоро», «Последние занятия» (до 5), «Слово дня», «Что подтянуть» (полоски и «N / 100 слов»), «Активность за неделю» (`WeekActivity` стал представлением с обязательным пропом `stats`); гость видит прежнюю публичную карточку. Бэкенд аддитивно: `GET /api/app-opens/stats` + `streak`, `GET /api/sessions` + `weekCount`, новый `GET /api/lexemes/word-of-day`. Заглушки: disabled «Весь план», озвучка, пустые состояния и скелетоны той же формы.
+- **Файлы**: `apps/frontend/app/pages/index.vue`, `apps/frontend/app/components/today/*`, `apps/frontend/app/components/WeekActivity.vue`, `apps/frontend/app/utils/{today,app-opens,datetime,cards,chat,lexemes}.ts`, `apps/backend/src/{app-opens,chat,lexemes}/*`, `e2e/tests/{today-home,progress-drills}.spec.ts`, `docs/areas/{backend-api-structure,frontend-structure}.md`, `docs/testing.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/today-home.spec.ts` — 6 кейсов зелёно; `progress-drills` поправлен (вход в `/progress` теперь через меню профиля); пакет из 9 спек — 48 зелёных.
+- **Docs**: обновлены (`backend-api-structure`, `frontend-structure`, `testing`, `90-state`).
+- **Коммит**: `39113b1`.
+- **Проверка**: `tsc --noEmit` (backend) и `vue-tsc --noEmit` (frontend) OK; приёмка вида PASS (полный уровень: композиция 1:1, overflowX 0 на 390, цели ≥36×36, axe 0, warning NUXT_E3004 убран); e2e зелёно.

@@ -4,8 +4,7 @@
 
 ## Todo
 
-1. [today_home_mock.md](todo/today_home_mock.md) — «Сегодня» 1:1 по макету `/preview` (приветствие, 4 показателя, план, занятия, слово дня, «что подтянуть», активность) + бэкенд: `streak`, `weekCount`, `GET /api/lexemes/word-of-day`; отсутствующее — заглушки «скоро» (после 1 и 3)
-2. [admin_logout_compact.md](todo/admin_logout_compact.md) — админка: маленькая иконка выхода рядом с логином, без текстовой кнопки (fast lane)
+1. [admin_logout_compact.md](todo/admin_logout_compact.md) — админка: маленькая иконка выхода рядом с логином, без текстовой кнопки (fast lane)
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -15,6 +14,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [today_home_mock.md](done/today_home_mock.md) — «Сегодня» 1:1 по макету `/preview` (приветствие, 4 показателя, план, занятия, слово дня, «что подтянуть», активность), бэкенд `streak`/`weekCount`/`word-of-day`, e2e `today-home` (2026-12-04)
 
 - [week_activity_home_only.md](done/week_activity_home_only.md) — «Активность за неделю» только на «Сегодня», шапка виджета 28px в одну строку, высота ленты занятия 128/96px, e2e в `shell-rail` (2026-12-04)
 

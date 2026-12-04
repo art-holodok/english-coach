@@ -101,3 +101,19 @@ export function emptyLexemeList(): LexemeList {
 export function lexemeKey(text: string): string {
   return (text || '').trim().toLowerCase();
 }
+
+/**
+ * «Слово дня» главной (`GET /api/lexemes/word-of-day`).
+ *
+ * Выбор делает сервер (детерминированно, по номеру локального дня), поэтому
+ * SSR и браузер показывают одно и то же слово и никакого выбора на клиенте нет.
+ * `null` вместо объекта — словарь пуст (блок на экране остаётся с заглушкой).
+ */
+export interface WordOfDay {
+  /** Слово или фраза в том же виде, что в словаре. */
+  text: string;
+  /** Перевод; `null` — в словаре нет ни одного перевода. */
+  translation: string | null;
+  /** Предложение, в котором слово встретилось; `''` — контекста нет. */
+  context: string;
+}

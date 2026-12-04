@@ -162,3 +162,14 @@ export function hasChoices(card: QueueCard | null): boolean {
 export function correctChoice(card: QueueCard): string {
   return card.lexeme.translation.trim();
 }
+
+/**
+ * Пустая очередь дня — значение по умолчанию для `useAsyncData`.
+ *
+ * Нужна главной: ей из очереди нужны только счётчики (`due`, `newRemaining`),
+ * но ответ целиком приходит одним объектом, и до первого запроса у него должна
+ * быть та же форма (иначе шаблон падал бы на `undefined`).
+ */
+export function emptyCardsQueue(): CardsQueue {
+  return { due: 0, newTotal: 0, newRemaining: 0, done: 0, newPerDay: 0, nextDueAt: null, cards: [] };
+}

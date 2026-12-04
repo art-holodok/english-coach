@@ -6,8 +6,10 @@ import axios from 'axios';
 // (`tasks/todo/progress_and_error_drills.md`, решение D29).
 //
 // Стиль — API через axios (браузер не нужен для контрактов) + один UI-тест на
-// экраны `/progress` → `/progress/drill/:topic` и карточку «Отработать 5 минут»
-// на `/`, по образцу `chat-sessions-profile.spec.ts`.
+// экраны `/progress` → `/progress/drill/:topic`, карточку «Отработать 5 минут»
+// на `/` и вход в раздел из меню профиля (главная 1:1 по макету `/preview` и
+// своей ссылки на прогресс больше не содержит), по образцу
+// `chat-sessions-profile.spec.ts`.
 //
 // ПОЧЕМУ НЕ НУЖЕН ЖИВОЙ ПРОВАЙДЕР. На локальном стенде `OPENROUTER_API_KEY` и
 // `LLM_PROXY_URL` пусты, поэтому новых `error_events` из чата не появляется. Но
@@ -834,8 +836,35 @@ uiDescribe('Прогресс и отработка (UI)', () => {
       await expect(cardTitle, 'после прохождения карточка на день исчезает').toHaveCount(0);
     }
 
-    // Вход в прогресс с «Сегодня» на месте — раздел живёт вне рейла.
-    await expect(page.getByRole('link', { name: 'Прогресс и отработки' })).toBeVisible({
+    // ── Вход в прогресс с «Сегодня» — через меню профиля ───────────
+    // ПОЧЕМУ НЕ ССЫЛКА НА ГЛАВНОЙ. После `today_home_mock` авторизованная
+    // главная собрана 1:1 по макету `/preview`, а карточки-ссылки «Прогресс и
+    // отработки» в макете нет — проверять её больше нечего. Раздел при этом не
+    // пропал: он по-прежнему живёт вне рейла (D29, «прогресс смотрят по
+    // запросу») и открывается из меню профиля внизу рейла — это штатный,
+    // задокументированный вход (`accountMenu` в `layouts/app.vue`: «Прогресс»
+    // рядом с логином, роль и «Выйти»). Второй путь — карточка «Отработать
+    // 5 минут», но она есть только пока отработка дня не пройдена, поэтому
+    // постоянный вход проверяем по меню профиля.
+    const rail = page.locator('#app-rail');
+    const profileTrigger = rail.getByRole('button', { name: /^Меню профиля:/ });
+    await expect(profileTrigger, 'меню профиля внизу рейла').toBeVisible({ timeout: 20_000 });
+    await profileTrigger.click();
+
+    const progressItem = page.getByRole('menuitem', { name: 'Прогресс', exact: true });
+    await expect(progressItem, 'в меню профиля есть пункт «Прогресс»').toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(progressItem, 'пункт меню ведёт на /progress').toHaveAttribute(
+      'href',
+      '/progress',
+    );
+
+    // И пункт действительно открывает раздел, а не только рисует href.
+    await progressItem.click();
+    await page.waitForURL(/\/progress$/, { timeout: 15_000 });
+    await waitForHydration(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Прогресс' })).toBeVisible({
       timeout: 20_000,
     });
   });

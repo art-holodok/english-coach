@@ -107,6 +107,8 @@ export interface ChatSessionSummary {
 export interface ChatSessionList {
   items: ChatSessionSummary[];
   total: number;
+  /** Сколько занятий было за последние 7 календарных дней (включая сегодня). */
+  weekCount: number;
 }
 
 /** Ответ `GET /api/sessions/:id`. */
@@ -147,7 +149,7 @@ export function messagesCountLabel(count: number): string {
 
 /** Пустой список занятий. */
 export function emptySessionList(): ChatSessionList {
-  return { items: [], total: 0 };
+  return { items: [], total: 0, weekCount: 0 };
 }
 
 /* ───────────────────────── стриминг (SSE) ───────────────────────── */

@@ -17,6 +17,11 @@ export interface AppOpensStats {
   week: number;
   /** Открытия за сегодня. */
   today: number;
+  /**
+   * Серия календарных дней с хотя бы одним открытием, заканчивающаяся сегодня
+   * или вчера: пока сегодняшнего открытия нет, вчерашняя серия не рвётся.
+   */
+  streak: number;
   /** Ровно 7 дней: от 6 дней назад до сегодня включительно (пустые дни — `count: 0`). */
   days: AppOpensDay[];
 }
@@ -64,9 +69,9 @@ export class AppOpensService {
   }
 
   /**
-   * Статистика открытий: всего / за неделю / за сегодня / по дням.
+   * Статистика открытий: всего / за неделю / за сегодня / серия дней / по дням.
    *
-   * Два SQL-запроса (агрегаты и разбивка по дням) — строки таблицы в память
+   * Три SQL-запроса (агрегаты, серия, разбивка по дням) — строки таблицы в память
    * не тянем. Дни без открытий получаются через рекурсивный CTE + LEFT JOIN,
    * поэтому `days` всегда ровно 7 элементов и отсортирован по возрастанию даты.
    */
@@ -107,12 +112,34 @@ export class AppOpensService {
       ORDER BY days.d
     `);
 
+    // Серия дней: спускаемся от «сегодня» (или от «вчера», если сегодня ещё не
+    // открывали) назад по одному дню и останавливаемся на первом дне без открытий.
+    // Рекурсивный CTE вместо выгрузки дат в память: считается на стороне БД.
+    const streakRows: Array<{ streak: number | string }> = await this.appOpensRepo.query(`
+      WITH RECURSIVE streak(d) AS (
+        SELECT (
+          SELECT CASE
+            WHEN EXISTS (SELECT 1 FROM "app_opens" WHERE date(occurred_at, 'localtime') = date('now', 'localtime'))
+              THEN date('now', 'localtime')
+            WHEN EXISTS (SELECT 1 FROM "app_opens" WHERE date(occurred_at, 'localtime') = date('now', '-1 day', 'localtime'))
+              THEN date('now', '-1 day', 'localtime')
+          END
+        ) AS d
+        UNION ALL
+        SELECT date(streak.d, '-1 day') FROM streak
+        WHERE streak.d IS NOT NULL
+          AND EXISTS (SELECT 1 FROM "app_opens" WHERE date(occurred_at, 'localtime') = date(streak.d, '-1 day'))
+      )
+      SELECT COUNT(*) AS streak FROM streak WHERE d IS NOT NULL
+    `);
+
     const summary = totals[0] ?? { total: 0, week: 0, today: 0 };
 
     return {
       total: Number(summary.total ?? 0),
       week: Number(summary.week ?? 0),
       today: Number(summary.today ?? 0),
+      streak: Number(streakRows[0]?.streak ?? 0),
       days: dayRows.map((row) => ({
         date: String(row.date),
         count: Number(row.count ?? 0),

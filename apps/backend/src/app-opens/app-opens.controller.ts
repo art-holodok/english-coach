@@ -10,7 +10,7 @@ import { Public } from '../auth/public.decorator';
  * Персональных данных здесь нет — только факт и время открытия.
  *
  *   POST /api/app-opens        → 201 `{ ok: true }` (тело не читается)
- *   GET  /api/app-opens/stats  → `{ total, week, today, days }`
+ *   GET  /api/app-opens/stats  → `{ total, week, today, streak, days }`
  */
 @Controller('app-opens')
 export class AppOpensController {
@@ -26,7 +26,7 @@ export class AppOpensController {
     return this.appOpensService.register();
   }
 
-  /** Статистика открытий: всего / за 7 дней / за сегодня / по дням. */
+  /** Статистика открытий: всего / за 7 дней / за сегодня / серия дней / по дням. */
   @Public()
   @Get('stats')
   stats() {

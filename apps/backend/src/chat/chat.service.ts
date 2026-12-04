@@ -61,6 +61,11 @@ export interface SessionList {
   items: SessionSummary[];
   /** Сколько занятий всего (для листания). */
   total: number;
+  /**
+   * Сколько занятий было за последние 7 календарных дней (включая сегодня).
+   * Считается на сервере: на клиенте из `items` при листании было бы неверно.
+   */
+  weekCount: number;
 }
 
 /** Реплика занятия в ответах API. */
@@ -178,13 +183,24 @@ export class ChatService {
     const limit = query.limit ?? DEFAULT_LIMIT;
     const offset = query.offset ?? 0;
 
+    // «Занятия за неделю» — счётчик главной страницы. Считается по календарным
+    // дням сервера (`occurred_at` лежит строкой в локальной зоне, см.
+    // `database/datetime.ts`), а не по `createdAt`: занятие могло начаться раньше
+    // и продлиться позже, но дата у него одна — когда реально говорили.
+    const weekRows: Array<{ weekCount: number | string }> = await this.sessions.query(`
+      SELECT COUNT(*) AS weekCount FROM "sessions"
+      WHERE "deleted_at" IS NULL
+        AND "occurred_at" >= date('now', '-6 days', 'localtime')
+    `);
+    const weekCount = Number(weekRows[0]?.weekCount ?? 0);
+
     const [rows, total] = await this.sessions.findAndCount({
       order: { occurredAt: 'DESC', id: 'DESC' },
       take: limit,
       skip: offset,
     });
 
-    if (rows.length === 0) return { items: [], total };
+    if (rows.length === 0) return { items: [], total, weekCount };
 
     // Один агрегат на все занятия вместо N+1: количество реплик и время последней.
     const counts: Array<{ sessionId: number | string; count: number | string; last: string }> =
@@ -210,6 +226,7 @@ export class ChatService {
         return this.toSummary(row, stats?.count ?? 0, stats?.last ?? null);
       }),
       total,
+      weekCount,
     };
   }
 
