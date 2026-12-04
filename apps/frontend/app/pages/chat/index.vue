@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import {
   emptySessionList,
   messagesCountLabel,
@@ -21,6 +22,13 @@ import { formatDateTime } from '~/utils/datetime';
  * кнопка: «Новое занятие».
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `Занятия · ${brandTitle.value}`) });
 
 const api = useApi();
 
@@ -74,13 +82,14 @@ async function reload(): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6">
+  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <div class="mx-auto w-full max-w-3xl space-y-4">
+    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
     <header class="space-y-2">
-      <p class="text-xs uppercase tracking-wider text-muted">Раздел</p>
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
+        <div class="min-w-0 space-y-2">
           <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Занятия</h1>
-          <p class="mt-1 max-w-xl text-sm text-muted">
+          <p class="max-w-xl text-sm text-muted">
             Разговор с репетитором текстом: он знает ваш уровень, цели и частые ошибки,
             поэтому новое занятие продолжает прошлое, а не начинается с нуля.
           </p>

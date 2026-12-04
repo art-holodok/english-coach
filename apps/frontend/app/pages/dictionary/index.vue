@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import {
   LEXEME_PAGE_LIMIT,
   LEXEME_SEARCH_DEBOUNCE_MS,
@@ -38,6 +39,13 @@ import {
  * горизонтального скролла, на `lg+` тот же раскрытый вид остаётся читаемым.
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `Словарь · ${brandTitle.value}`) });
 
 const api = useApi();
 const route = useRoute();
@@ -351,11 +359,12 @@ defineShortcuts(pageShortcuts);
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-4xl space-y-6">
+  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <div class="mx-auto w-full max-w-4xl space-y-4">
+    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
     <header class="space-y-2">
-      <p class="text-xs uppercase tracking-wider text-muted">Раздел</p>
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 space-y-1">
+        <div class="min-w-0 space-y-2">
           <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Словарь</h1>
           <p class="max-w-xl text-sm text-muted">
             Слова и фразы, которые вы сохранили из книг и добавили сами. Отсюда они

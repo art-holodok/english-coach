@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import { useChatStream } from '~/composables/useChatStream';
 import {
   chatErrorTitle,
@@ -29,6 +30,13 @@ import { formatDateTime } from '~/utils/datetime';
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
 
+/**
+ * Бренд для заголовка вкладки — из `useBranding()` (не хардкодим: в проде он
+ * настраивается `BRAND_TITLE`). Вызов — до первых `await`: композабл внутри
+ * работает с `useAsyncData`.
+ */
+const { title: brandTitle } = useBranding();
+
 const route = useRoute();
 const api = useApi();
 
@@ -48,6 +56,11 @@ const messages = computed(() => data.value?.messages ?? []);
 const startedTitle = ref('');
 const sessionTitle = computed(() => startedTitle.value || data.value?.title || 'Занятие');
 const sessionDate = computed(() => formatDateTime(data.value?.occurredAt));
+
+/**
+ * Заголовок вкладки — по содержимому (название занятия).
+ */
+useHead({ title: computed(() => `${sessionTitle.value} · ${brandTitle.value}`) });
 
 /* ───────────────────────── состояние ленты ───────────────────────── */
 

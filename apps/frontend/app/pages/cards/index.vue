@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import { useCardsMode } from '~/composables/useCardsMode';
 import { formatDateTime } from '~/utils/datetime';
 import {
@@ -39,6 +40,13 @@ import {
  * русской раскладке (сравнение по физической клавише).
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `Карточки · ${brandTitle.value}`) });
 
 const api = useApi();
 const { mode, withChoice } = useCardsMode();
@@ -339,9 +347,10 @@ defineShortcuts(
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6">
-    <header class="space-y-1">
-      <p class="text-xs uppercase tracking-wider text-muted">Раздел</p>
+  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <div class="mx-auto w-full max-w-3xl space-y-4">
+    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
+    <header class="space-y-2">
       <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Карточки</h1>
       <p class="max-w-xl text-sm text-muted">
         Повторение слов из чтения с интервалами: то, что помните, вернётся позже,

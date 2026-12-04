@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBranding } from '~/composables/useBranding';
 import type {
   DrillAnswerPayload,
   DrillAttemptResult,
@@ -25,6 +26,13 @@ import { drillTaskKey, drillVerdict } from '~/utils/progress';
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
 
+/**
+ * Бренд для заголовка вкладки — из `useBranding()` (не хардкодим: в проде он
+ * настраивается `BRAND_TITLE`). Вызов — до первых `await`: композабл внутри
+ * работает с `useAsyncData`.
+ */
+const { title: brandTitle } = useBranding();
+
 const route = useRoute();
 const api = useApi();
 
@@ -46,6 +54,11 @@ const { data, status, error: fetchError, refresh } = await useAsyncData<DrillTas
 
 const tasks = computed<DrillTask[]>(() => data.value?.tasks ?? []);
 const topicLabel = computed(() => data.value?.topic.labelRu ?? topicCode);
+
+/**
+ * Заголовок вкладки — по содержимому (тема отработки).
+ */
+useHead({ title: computed(() => `Прогресс · ${topicLabel.value} · ${brandTitle.value}`) });
 
 /** Номер текущего задания (0-based). */
 const index = ref(0);

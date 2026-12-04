@@ -78,3 +78,14 @@ E2E: поведение не меняется, новые кейсы не нуж
 
 - Главная «Сегодня» (`today_home_mock`).
 - Страницы админки и витрина `/design` — у них свои заголовки.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: в пяти разделах убран надзаголовок «Раздел» — остался ровно один `h1` (название раздела) + одна строка описания (8px от заголовка) и `space-y-4` (16px до первого блока контента, `DESIGN.md` §4); добавлен `useHead` с `title` «<Раздел> · <бренд>» (бренд из `useBranding().title`, не хардкод); вложенные экраны — по содержимому: `/reading/:id` → «Чтение · <книга> · <бренд>», `/chat/:id` → «<занятие> · <бренд>», `/progress/drill/:topic` → «Прогресс · <тема> · <бренд>».
+- **Файлы**: `apps/frontend/app/pages/{reading,chat,cards,dictionary,progress}/index.vue`, `apps/frontend/app/pages/reading/[id].vue`, `apps/frontend/app/pages/chat/[id].vue`, `apps/frontend/app/pages/progress/drill/[topic].vue`, `docs/areas/frontend-structure.md`, `docs/testing.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/page-titles.spec.ts` — 2 теста зелёно (ровно один `h1` + одна строка описания на 5 страницах; `title` включая клиентский переход); регрессия `reading-library`, `chat-sessions-profile`, `dictionary`, `cards-srs`, `progress-drills` — зелёно (33 passed).
+- **Docs**: обновлены (`frontend-structure`, `testing`, `90-state`).
+- **Коммит**: `a5f7e45`.
+- **Проверка**: `vue-tsc` OK; приёмка вида PASS (средний уровень, 15 конфигураций — ритм 8/16px, axe 0, overflowX 0, 6 снимков); e2e зелёно.

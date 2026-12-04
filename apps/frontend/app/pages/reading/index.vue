@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import type { BookListItem } from '~/utils/reading';
 
 /**
@@ -23,6 +24,13 @@ import type { BookListItem } from '~/utils/reading';
  * гидрации библиотека показывала «Загрузите первую книгу».
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `Чтение · ${brandTitle.value}`) });
 
 const api = useApi();
 const error = ref<string | null>(null);
@@ -113,9 +121,10 @@ async function removeBook(): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6">
-    <header class="space-y-1">
-      <p class="text-xs uppercase tracking-wider text-muted">Раздел</p>
+  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <div class="mx-auto w-full max-w-3xl space-y-4">
+    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
+    <header class="space-y-2">
       <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Чтение</h1>
       <p class="max-w-xl text-sm text-muted">
         Книги на английском с сохранением позиции: продолжайте с того места, где

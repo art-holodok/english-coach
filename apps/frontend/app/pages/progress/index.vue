@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBranding } from '~/composables/useBranding';
 import { emptyProgressOverview, type ProgressOverview } from '~/utils/progress';
 
 /**
@@ -17,6 +18,13 @@ import { emptyProgressOverview, type ProgressOverview } from '~/utils/progress';
  * профиля в шапке. Прогресс смотрят по запросу, а не каждый заход.
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `Прогресс · ${brandTitle.value}`) });
 
 const api = useApi();
 
@@ -68,13 +76,14 @@ function toggleTopic(code: string): void {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6">
+  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <div class="mx-auto w-full max-w-3xl space-y-4">
+    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
     <header class="space-y-2">
-      <p class="text-xs uppercase tracking-wider text-muted">Раздел</p>
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
+        <div class="min-w-0 space-y-2">
           <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Прогресс</h1>
-          <p class="mt-1 max-w-xl text-sm text-muted">
+          <p class="max-w-xl text-sm text-muted">
             Что уже получается и что стоит подтянуть. Считается само по вашим занятиям,
             повторениям и сочинениям — отмечать ничего не нужно.
           </p>

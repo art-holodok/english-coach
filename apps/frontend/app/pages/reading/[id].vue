@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
+import { useBranding } from '~/composables/useBranding';
 import { useReaderPrefs } from '~/composables/useReaderPrefs';
 import { chapterLabel, type BookDetail, type ChapterPayload } from '~/utils/reading';
 import { emptyLexemeList, lexemeKey, type Lexeme, type LexemeList } from '~/utils/lexemes';
@@ -35,6 +36,13 @@ import {
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
 
+/**
+ * Бренд для заголовка вкладки — из `useBranding()` (не хардкодим: в проде он
+ * настраивается `BRAND_TITLE`). Вызов — до первых `await`: композабл внутри
+ * работает с `useAsyncData`.
+ */
+const { title: brandTitle } = useBranding();
+
 const route = useRoute();
 const api = useApi();
 const id = Number(route.params.id);
@@ -46,6 +54,17 @@ const { data: book, status: bookStatus } = await useAsyncData<BookDetail | null>
   () => api.request<BookDetail>(`/books/${id}`),
   { default: () => null },
 );
+
+/**
+ * Заголовок вкладки — по содержимому экрана (название книги), а не по имени
+ * раздела: имя раздела остаётся в кнопке «Библиотека».
+ */
+useHead({
+  title: computed(() => {
+    const name = book.value?.title?.trim();
+    return name ? `Чтение · ${name} · ${brandTitle.value}` : `Чтение · ${brandTitle.value}`;
+  }),
+});
 
 const chapters = computed(() => book.value?.chapters ?? []);
 const totalChapters = computed(() => chapters.value.length);
