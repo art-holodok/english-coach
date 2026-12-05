@@ -99,3 +99,32 @@ NO_PROXY='localhost,127.0.0.1,::1' npx playwright test --config=playwright.confi
 - Эталоны для вложенных экранов (`/chat/:id`, `/reading/:id`) и админки — после
   стабилизации вида.
 - Замена `design-check` визуальным тестом: они дополняют друг друга (числа vs пиксели).
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: новый спек `e2e/tests/design-visual.spec.ts` — 6 эталонов
+  `toHaveScreenshot`: `/` вошедшим 390+1440 × light/dark (на 390 `fullPage: true`),
+  `/cards` 1440 light, `/design` гостем 1440 light. Маски — только динамика, локаторами
+  по ролям/тексту (приветствие и счётчики, показатели дня, план и занятия, слово дня,
+  «что подтянуть», активность за неделю; на `/cards` — счётчики, прогресс дня, карточка,
+  группы оценки/вариантов). `animations: 'disabled'`, `caret: 'hide'`,
+  `maxDiffPixelRatio: 0.01`; дополнительно `maxDiffPixels: 100` и `threshold: 0.05` —
+  иначе регрессия радиуса (1% от 1440×900 = 12 960 px) оставалась незамеченной.
+  Dev-only кнопка DevTools исключена из кадров блокировкой `/__devtools/**`.
+  npm-скрипты `test:visual` / `test:visual:update` + `scripts/visual-update-warning.mjs`.
+- **Файлы**: `e2e/tests/design-visual.spec.ts`,
+  `e2e/tests/design-visual.spec.ts-snapshots/` (6 PNG, коммитятся),
+  `scripts/visual-update-warning.mjs`, `package.json`, `docs/testing.md`, `DESIGN.md`,
+  `agents.md`, `README.md`, `docs/areas/frontend-structure.md`, `docs/context-index.md`,
+  `docs/tutor/90-state.md`.
+- **E2E**: `design-visual.spec.ts` — 6 тестов зелёно (test-runner, без diff-пикселей);
+  регрессионная проверка `--radius-panel: 1rem` — 5 из 6 упали с diff (309/1073/224/782/112 px),
+  после возврата `1.75rem` — снова 6 passed. `today-home` + `shell-rail` — 13 passed.
+- **Docs**: обновлены (см. файлы выше).
+- **Коммит**: `4a020c6`.
+- **Проверка**: `vue-tsc --noEmit` — 0 ошибок; `design:check:local` — базовая линия
+  18/6/8 без новых проблем.
+- **Остаток**: эталоны платформозависимы (`-linux`); живые данные dev-БД могут менять
+  высоту блоков; ветка `/cards` с открытой карточкой масками не прогонялась.

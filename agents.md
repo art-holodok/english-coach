@@ -88,7 +88,7 @@ DESIGN.md              правила интерфейса
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |
-| Тесты: e2e, ui-check, design-check, грабли окружения | `docs/testing.md` |
+| Тесты: e2e, ui-check, design-check, визуальный эталон, грабли окружения | `docs/testing.md` |
 | Деплой, эксплуатация, бэкапы, типовые проблемы | `docs/tutor/70-runbook.md` |
 | Субагенты и их вызовы | `.pi/agents/*.md` (описания), `tasks/agents.md` (роли в очереди) |
 
@@ -101,6 +101,8 @@ DESIGN.md              правила интерфейса
 | `npm run build` | Сборка frontend (`apps/frontend/.output`) + backend (`dist`) |
 | `npm run typecheck` | Типы обоих сервисов |
 | `npm run test:e2e` | Playwright (нужны запущенные сервисы) |
+| `npm run test:visual` | Визуальный эталон: 6 снимков `toHaveScreenshot` (пиксели, не DOM) |
+| `npm run test:visual:update` | Осознанно перезаписать эталоны вида (с предупреждением) |
 | `npm run ui:check:local` | Рендер страниц: ошибки консоли, упавшие запросы |
 | `npm run design:check:quick` | Быстрая проверка вида: 1440 + светлая, без снимков |
 | `npm run design:check:local` | Полная: 3 ширины × 2 темы, axe-core, снимки в `screenshots/` |
@@ -108,7 +110,7 @@ DESIGN.md              правила интерфейса
 | `npm run migration:run` / `migration:revert` / `migration:generate` | Миграции TypeORM |
 
 **Правило про сервисы:** основной агент (и оркестрирующие скиллы) **может сам** поднимать и останавливать dev-серверы
-(`npm run dev:log`, `kill:*`), если нужна живая проверка (e2e, `design:check`, `ui:check`,
+(`npm run dev:log`, `kill:*`), если нужна живая проверка (e2e, `design:check`, `test:visual`, `ui:check`,
 ручной прогон в браузере). Перед запуском — проверить, не слушается ли порт
 (`ss -ltnp | grep -E ':(3000|3001)'`): если сервисы уже поднял владелец, использовать их
 и не перезапускать без нужды. Запускать с `NO_PROXY='localhost,127.0.0.1,::1'` — иначе

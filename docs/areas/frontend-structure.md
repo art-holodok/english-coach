@@ -162,6 +162,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 Проверка перед сдачей — `npm run design:check:local` (3 страницы × 390/768/1440 × light/dark + axe).
 Авторизованные разделы (`/cards`, `/chat`, …) гостевой прогон не открывает — для них `npm run design:check:local:auth`.
+Пиксельную регрессию вида (отступы, радиусы, поверхности) держит отдельный слой —
+`npm run test:visual` (6 снимков-эталонов; пересоздание — `npm run test:visual:update`).
 Как запускать и что означают ошибки — `docs/testing.md`.
 
 ## Роуты (file-based, history)
@@ -482,6 +484,8 @@ URL backend (без правок кода).
 | `npm run design:check:local:auth` | то же с логином админом (`--auth`): `/cards`, `/dictionary`, `/reading`, `/progress`, `/chat` вместо редиректа на `/login` |
 | `npm run design:check:prod` | то же на проде |
 | `npm run ui:check:local` | быстрая проверка консоли/запросов без axe |
+| `npm run test:visual` | визуальный эталон: 6 снимков `toHaveScreenshot` (пиксели, а не DOM); эталоны `e2e/tests/design-visual.spec.ts-snapshots/` в git |
+| `npm run test:visual:update` | осознанно перезаписать эталоны вида (с предупреждением в выводе) |
 
 ## Common issues
 

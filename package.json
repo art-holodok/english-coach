@@ -25,6 +25,8 @@
     "start:prod": "npm run start:prod --workspace=apps/backend",
     "test:e2e": "playwright test --config=playwright.config.mts --workers=1",
     "test:e2e:ui": "npm run test:ui --workspace=e2e",
+    "test:visual": "playwright test --config=playwright.config.mts e2e/tests/design-visual.spec.ts",
+    "test:visual:update": "node scripts/visual-update-warning.mjs && playwright test --config=playwright.config.mts e2e/tests/design-visual.spec.ts --update-snapshots=all",
     "db:reset": "npm run db:reset --workspace=apps/backend",
     "db:recreate": "npm run db:recreate --workspace=apps/backend",
     "create-admin": "npm run create-admin --workspace=apps/backend",

@@ -44,6 +44,8 @@ npm run dev            # backend :3001 + frontend :3000
 ```bash
 npm run typecheck         # типы frontend + backend
 npm run test:e2e          # Playwright e2e (нужны запущенные сервисы)
+npm run test:visual       # визуальный эталон вида: 6 снимков (`/`, `/cards`, `/design`)
+npm run test:visual:update # осознанно перезаписать эталоны вида (после правки вида)
 npm run ui:check:local    # рендер страниц: ошибки консоли, упавшие запросы
 npm run design:check:local # вид + доступность: 3 ширины × 2 темы + axe-core
 npm run design:check:local:auth # то же по авторизованным разделам (логин админом, `--auth`)
