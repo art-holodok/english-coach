@@ -531,7 +531,7 @@ watch(chapterIndex, () => closeLookup(false));
 </script>
 
 <template>
-  <div v-if="!book" class="mx-auto w-full max-w-3xl space-y-4">
+  <div v-if="!book" class="w-full space-y-4">
     <div v-if="bookStatus === 'pending'" class="space-y-2">
       <USkeleton class="h-6 w-40" />
       <USkeleton v-for="i in 10" :key="i" class="h-4" />

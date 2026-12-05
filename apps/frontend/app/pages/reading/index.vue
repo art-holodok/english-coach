@@ -122,7 +122,7 @@ async function removeBook(): Promise<void> {
 
 <template>
   <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
-  <div class="mx-auto w-full max-w-3xl space-y-4">
+  <div class="w-full space-y-4">
     <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
     <header class="space-y-2">
       <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Чтение</h1>

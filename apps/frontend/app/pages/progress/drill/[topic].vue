@@ -169,7 +169,7 @@ defineShortcuts(pageShortcuts);
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-2xl space-y-5">
+  <div class="w-full space-y-5">
     <header class="space-y-2">
       <div class="flex items-start gap-2">
         <UButton

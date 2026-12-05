@@ -88,7 +88,11 @@ const drillLink = computed(() => `/progress/drill/${props.topic.code}`);
         class="shrink-0"
         :aria-label="`Отработать тему «${topic.labelRu}» пять минут`"
       >
-        <span class="sr-only sm:not-sr-only">Отработать</span>
+        <!-- На мобильном кнопка иконочная (имя задаёт `aria-label`), с sm — с подписью.
+             Поэтому `hidden sm:inline`, а не визуально-скрытый бокс 1×1: тот абсолютно
+             позиционирован без позиционированного предка, уходит в начальный содержащий блок и
+             раздувает scrollHeight за пределы `overflow-y-auto` у `<main>` (критерий 4). -->
+        <span class="hidden sm:inline">Отработать</span>
       </UButton>
     </div>
   </div>

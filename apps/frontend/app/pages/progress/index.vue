@@ -77,7 +77,7 @@ function toggleTopic(code: string): void {
 
 <template>
   <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
-  <div class="mx-auto w-full max-w-3xl space-y-4">
+  <div class="w-full space-y-4">
     <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
     <header class="space-y-2">
       <div class="flex flex-wrap items-start justify-between gap-3">

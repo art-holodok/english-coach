@@ -2,52 +2,68 @@ import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 import axios from 'axios';
 
-// Оболочка приложения: верхняя шапка убрана, рейл живёт в трёх состояниях
-// (`tasks/todo/shell_rail_states.md`).
+// Оболочка приложения по макету `/preview` (`tasks/done/mockup_shell_layout.md`):
+// постоянный рейл 240px слева и шапка-строка сверху, прокручивается только контент.
 //
-// Стиль — браузерный: проверяется раскладка (ширина рейла в px), поведение
-// hover/focus у зоны раскрытия и клавиатурные входы (Tab/Enter, ⌘K/Ctrl+K).
-// axios нужен для одного запроса — чтобы увидеть SSR-разметку целиком (что
-// состояние рейла приходит с сервера, а не дорисовывается после гидрации).
+// Стиль — браузерный (DOM + `getBoundingClientRect`): проверяется раскладка в
+// числах (рейл ровно 240px, отступы контейнера, скролл только в `<main>`),
+// содержимое шапки, вход в палитру команд и поведение мобильного drawer'а.
+// Один запрос axios нужен, чтобы увидеть SSR-разметку: строка даты считается на
+// сервере (`useState('shell:today-label')`), а не дорисовывается после гидрации.
 //
 // Что покрыто:
-//   1. дефолт — рейл развёрнут (240px, «остров» с отступом 20px), верхней шапки нет, контент от верха,
-//      горизонтального скролла нет, «Найти»/профиль/тема — в рейле (тема 36×36
-//      с русской подписью);
-//   2. шеврон `[data-rail-toggle]` → «иконки» (64px), подписи уходят в `sr-only`
-//      (доступные имена остаются), состояние лежит в cookie `shell_rail` и
-//      приезжает уже с SSR после reload;
-//   3. «Скрыть» → `hidden` (0px, `visibility: hidden`), у левого края 12px зона:
-//      наведение проявляет кнопку раскрытия, уход мыши её убирает, клик по ней
-//      раскрывает рейл и переносит фокус на шеврон;
-//   4. Tab без мыши доводит до кнопки раскрытия (`focus-visible` её проявляет),
-//      Enter раскрывает рейл и переводит фокус на шеврон;
-//   5. «Найти» в рейле и Ctrl+K открывают одну и ту же палитру (⌘K здесь —
-//      переключатель: то же сочетание закрывает и открывает её снова);
-//   6. на 390 полоса ≤ 44px без названия раздела, гамбургер открывает drawer,
-//      который всегда развёрнут (240px) — cookie состояния на `<lg` не влияет.
-//   7. виджет «Активность за неделю» живёт только на главной: в остальных разделах
-//      оболочки его нет (`week_activity_home_only`), а шапка виджета — одна строка
-//      (строки «Сегодня: N» больше нет: число за сегодня — в `aria-label` графика),
-//      и в рейле (`layouts/app.vue`) виджета тоже нет.
+//   1. `lg+` (1440): рейл виден всегда и ровно 240px на всю высоту контейнера,
+//      документ не прокручивается (`scrollHeight === innerHeight`), прокручивается
+//      только `main`; состояний рейла больше нет — ни `[data-rail-toggle]`, ни
+//      кнопок «Свернуть/Скрыть», ни cookie `shell_rail`;
+//   2. шапка — строка: название раздела из маршрута («Сегодня») и дата дня
+//      по-русски (та же строка в SSR-разметке), `h1` в шапке нет, `ThemeToggle`
+//      остаётся 36×36;
+//   3. поле поиска в шапке (208×32, `aria-keyshortcuts="Meta+K"`) открывает
+//      палитру команд, `Escape` и Ctrl+K её закрывают, Ctrl+K открывает снова;
+//   4. профиль внизу рейла: меню «Меню профиля: …» с пунктами «Прогресс» и «Выйти»;
+//   5. `<lg` (390): рейл скрыт, «бургер» 36×36 открывает drawer (240px, отступ 14),
+//      `Escape` закрывает и возвращает фокус на «бургер», клик по затемнению тоже
+//      закрывает; документ не прокручивается, горизонтального скролла нет;
+//   6. активный раздел на вложенном маршруте (`/reading` → `aria-current="page"`
+//      на «Чтение», шапка показывает «Чтение»); на `/progress` в рейле ничего не
+//      подсвечено — «Прогресс» живёт в меню профиля (D29);
+//   7. «Активность за неделю» — только на главной: виджет рендерит страница, а не
+//      лейаут, поэтому в рейле и в остальных разделах его нет.
 //
 // ПОЧЕМУ так:
-//   * ширина меряется через `toHaveCSS('width')`, а не `boundingBox()`: у рейла
-//     `transition-[width]` 200мс, а `toHaveCSS` опрашивает до совпадения;
-//   * hover проверяется движениями мыши к левому краю (`mouse.move(6, …)`):
-//     `opacity-0` для Playwright — «видимый» элемент, поэтому `toBeVisible()`
-//     тут ничего не доказывает, а `opacity` различает состояния честно;
-//   * Tab не «прибит» к номеру остановки (в оболочку могут добавить элементы):
-//     тест жмёт Tab до 8 раз и проверяет, что среди остановок есть кнопка
-//     раскрытия, — это и есть требование «достижима клавиатурой»;
-//   * cookie `shell_rail` ставится/читается через контекст Playwright: она не
-//     httpOnly (`useCookie`), поэтому видна и серверу, и тесту;
-//   * SSR-разметку забираем axios'ом с `proxy: false`: в шелле агента заданы
-//     http(s)_proxy, и запрос к localhost через них получает 503 от гейтвея;
-//     cookie контекста (включая httpOnly `auth_token`) передаём заголовком;
-//   * каждый тест получает СВЕЖИЙ контекст (фикстура `connectedPage`), поэтому
-//     cookie от предыдущего теста не протекает: дефолт проверяется на чистом
-//     состоянии без сбросов.
+//   * числа раскладки снимаем `getBoundingClientRect` в браузере: это ровно то,
+//     что видит пользователь. У рейла больше нет `transition-[width]` (переход
+//     остался только у `transform` мобильного drawer'а и на `lg+` не действует),
+//     поэтому промежуточный кадр не поймать;
+//   * шапку ищем фильтром по `aria-keyshortcuts="Meta+K"`: у страниц в контенте
+//     есть свои `<header>` (в них `h1`), и `page.locator('header')` без фильтра
+//     поймал бы их вместо шапки оболочки;
+//   * «бургера» ищем по `[aria-controls="app-rail"]`, а не по роли: на `lg+` он
+//     `display: none` и в дерево доступности не попадает, а CSS-локатор позволяет
+//     честно сказать «скрыт» (`toBeHidden`) и найти его же на телефоне;
+//   * у затемнения drawer'а нет роли (декоративный слой), поэтому перед кликом
+//     проверяем `document.elementFromPoint`: в точке клика сверху должен быть
+//     именно слой с `backdrop-blur`, а `mouse.click` отдаёт клик верхнему элементу;
+//   * дату сравниваем с той же строкой `Intl.DateTimeFormat('ru-RU', …)`, которую
+//     строит лейаут: сервер и тест — один хост и один TZ. Ту же строку ищем в
+//     SSR-разметке — это и есть доказательство «считается на сервере» (иначе
+//     сервер и клиент разошлись бы на гидрации);
+//   * `Escape` — `window`-shortcut (`defineShortcuts`): после закрытия фокус обязан
+//     вернуться на «бургер», иначе следующая Tab начнётся с начала страницы;
+//   * палитру ищем по доступному имени (`getByRole('dialog', { name: … })`), а не
+//     по роли без имени: в dev в DOM всегда висит панель онбординга Nuxt DevTools
+//     с `role="dialog"` (та же грабля, что в `dictionary.spec.ts`);
+//   * перед замером «документ не прокручивается» снимаем dev-оверлей Nuxt
+//     DevTools (`<devframes-onboard>`, он накидывает ровно +24px к
+//     `documentElement.scrollHeight` даже на нетронутых `/` и `/login`; в prod
+//     его нет): `hideDevOverlay`. Сравнение после этого остаётся строгим
+//     (`===`, без допуска), чтобы настоящий скролл документа всё равно падал;
+//   * axios идёт с `proxy: false`: в шелле агента заданы http(s)_proxy, и запрос
+//     к localhost через них получает 503 от гейтвея; cookie контекста (включая
+//     httpOnly `auth_token`) передаём заголовком;
+//   * у каждого теста свой браузерный контекст (фикстура `connectedPage`), поэтому
+//     cookie и состояние drawer'а не протекают между кейсами.
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 
@@ -58,19 +74,19 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 // Режим задаётся в `e2e/.env`; `e2e/fixtures.ts` подгружает его до чтения здесь.
 const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'false';
 
-/** Ширины рейла по макету `/preview`: «остров» 240px, иконки 64px, скрыт 0px. */
-const RAIL_EXPANDED = 240;
-const RAIL_ICONS = 64;
-const RAIL_HIDDEN = 0;
-
 /** Десктоп (lg+ активен) и телефон из критериев (390). */
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
 
-/** Подпись кнопки раскрытия в скрытом состоянии (`aria-label`). */
-const REVEAL_LABEL = 'Показать меню';
+/** Ширина рейла по макету: `w-60` = 240px, на `lg+` постоянная. */
+const RAIL_WIDTH = 240;
 
-type RailState = 'expanded' | 'icons' | 'hidden';
+/** Отступ контейнера от края окна: `lg:p-5` = 20px, `<sm`/мобильный drawer — `3.5` = 14px. */
+const EDGE_DESKTOP = 20;
+const EDGE_MOBILE = 14;
+
+/** Зазор рейл ↔ контент на `lg+`: `lg:gap-4` = 16px. */
+const GAP_DESKTOP = 16;
 
 /* ───────────────────────── помощники ───────────────────────── */
 
@@ -93,36 +109,147 @@ async function loginInBrowser(page: Page) {
 }
 
 /**
- * Войти и открыть раздел внутри оболочки (`/`).
+ * Войти и открыть раздел внутри оболочки (по умолчанию `/`).
  *
- * Вход администратора приземляет на `/admin` — там свой лейаут без рейла
- * разделов. Рейл живёт в `layouts/app.vue`, поэтому идём на `/`: middleware
- * `shell` подключает оболочку для вошедшего.
+ * Вход администратора приземляет на `/admin` — там свой лейаут, без рейла
+ * разделов. Оболочка живёт в `layouts/app.vue` и включается middleware `shell`.
  */
-async function openApp(page: Page, viewport: { width: number; height: number } = DESKTOP) {
+async function openApp(
+  page: Page,
+  viewport: { width: number; height: number } = DESKTOP,
+  path = '/',
+) {
   await page.setViewportSize(viewport);
   await loginInBrowser(page);
-  await page.goto(`${BASE_URL}/`);
+  await page.goto(`${BASE_URL}${path}`);
   await waitForHydration(page);
-  await expect(page.getByRole('navigation', { name: 'Разделы приложения' })).toBeVisible({
-    timeout: 20_000,
-  });
+  // Шапка оболочки — общий признак того, что лейаут отрисован (на `<lg` рейл
+  // скрыт, поэтому по нему ждать нельзя).
+  await expect(shellHeader(page).first(), 'шапка оболочки').toBeVisible({ timeout: 20_000 });
 }
 
-/** Рейл — единственный `aside` с id; его ширину и видимость и проверяем. */
+/** Рейл оболочки — единственный `aside` с id; его ширину и видимость и проверяем. */
 function railOf(page: Page): Locator {
   return page.locator('#app-rail');
 }
 
-/** Выставить состояние рейла ДО первой загрузки страницы (проверка SSR). */
-async function setRailCookie(page: Page, value: RailState) {
-  await page.context().addCookies([{ name: 'shell_rail', value, url: BASE_URL }]);
+/** Пункты разделов в рейле (доступное имя сохраняют остальные спеки — не менять). */
+function railNav(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Разделы приложения' });
 }
 
-/** Текущее значение cookie `shell_rail` (undefined — cookie ещё не записана). */
-async function railCookieValue(page: Page): Promise<string | undefined> {
-  const cookies = await page.context().cookies();
-  return cookies.find((cookie) => cookie.name === 'shell_rail')?.value;
+/**
+ * Шапка оболочки (лейаут), а не шапка раздела в контенте.
+ *
+ * В контенте страниц есть свои `<header>` вокруг `h1` (`page-titles.spec.ts`
+ * держит этот инвариант), поэтому шапку оболочки опознаём по входу в палитру:
+ * поле/иконка поиска несут `aria-keyshortcuts="Meta+K"`.
+ */
+function shellHeader(page: Page): Locator {
+  return page.locator('header').filter({ has: page.locator('[aria-keyshortcuts="Meta+K"]') });
+}
+
+/**
+ * Профиль внизу рейла — кнопка с меню (прогресс, витрина, админка, «Выйти»).
+ * Доступное имя собирается из содержимого и начинается с «Меню профиля:».
+ */
+function profileTrigger(page: Page): Locator {
+  return railOf(page).getByRole('button', { name: /^Меню профиля:/ });
+}
+
+/**
+ * Кнопка-«бургер» мобильного drawer'а.
+ *
+ * На `lg+` она спрятана (`lg:hidden`) и в дерево доступности не попадает,
+ * поэтому локатор — по `aria-controls`, а не по роли: так её видно и на
+ * телефоне (клик), и на десктопе (`toBeHidden`).
+ */
+function railButton(page: Page): Locator {
+  return page.locator('[aria-controls="app-rail"]');
+}
+
+/**
+ * Палитра команд — диалог по доступному имени (заголовок `UModal` «Команды
+ * приложения»), а не по одной роли.
+ *
+ * `getByRole('dialog')` без имени в dev-режиме ловит ещё и панель онбординга
+ * Nuxt DevTools (`.devframes-onboard-panel` с `role="dialog"`): она висит в DOM
+ * всегда и прячется не через `display: none`, а через `display: block`
+ * + `opacity: 0`, поэтому для Playwright она «видима».
+ */
+function paletteDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Команды приложения' });
+}
+
+/** Дата дня так, как её строит лейаут: «Суббота, 5 декабря» (Intl ru-RU + заглавная). */
+function expectedTodayLabel(): string {
+  const formatted = new Intl.DateTimeFormat('ru-RU', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(new Date());
+  const text = formatted.replace(/\.$/, '').trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Убрать из раскладки dev-оверлей Nuxt DevTools.
+ *
+ * В dev-стенде Nuxt DevTools всегда вставляет в `<body>` хост-кастом-элемент
+ * `<devframes-onboard>` (онбординг панели, разметка лежит в его shadow-root).
+ * В потоке он нулевой (`display: inline`, высота 0), но содержимое shadow-root
+ * вылезает за нижнюю границу окна и добавляет к `documentElement.scrollHeight`
+ * ровно +24px — в том числе на неизменённых `/` и `/login`, то есть к оболочке
+ * отношения не имеет. В prod-сборке узла нет вовсе.
+ *
+ * Поэтому перед замером «документ не прокручивается» убираем оверлей из
+ * раскладки (`display: none`), а не ослабляем проверку допуском в 24px:
+ * после этого сравниваем строго `scrollHeight === innerHeight`, и настоящий
+ * скролл документа проверка по-прежнему ловит (любой лишний блок в `<body>`
+ * сразу поднимает `scrollHeight`).
+ *
+ * Правило добавляем стилем, а не удалением узла: devtools дописывает его
+ * повторно, а CSS-правило накрывает и уже вставленный узел, и последующие.
+ */
+async function hideDevOverlay(page: Page) {
+  await page.addStyleTag({
+    content:
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel { display: none !important; }',
+  });
+}
+
+/** Метрики прокрутки документа и `<main>` в текущем кадре (без округлений). */
+async function scrollMetrics(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const main = document.querySelector('main');
+    return {
+      docScrollHeight: doc.scrollHeight,
+      docClientHeight: doc.clientHeight,
+      docScrollWidth: doc.scrollWidth,
+      docClientWidth: doc.clientWidth,
+      innerHeight: window.innerHeight,
+      mainScrollHeight: main?.scrollHeight ?? 0,
+      mainClientHeight: main?.clientHeight ?? 0,
+    };
+  });
+}
+
+/** Прямоугольник элемента в пикселях браузера (`getBoundingClientRect`). */
+async function rectOf(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel) as HTMLElement | null;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return {
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      bottom: rect.bottom,
+      right: rect.right,
+    };
+  }, selector);
 }
 
 /**
@@ -146,342 +273,360 @@ async function fetchServerHtml(page: Page): Promise<string> {
   return String(res.data);
 }
 
-/**
- * Палитра команд — диалог по доступному имени (заголовок `UModal` «Команды
- * приложения»), а не по одной роли.
- *
- * `getByRole('dialog')` без имени в dev-режиме ловит ещё и панель онбординга
- * Nuxt DevTools (`.devframes-onboard-panel` с `role="dialog"`): она висит в DOM
- * всегда и прячется не через `display: none`, а через `display: block`
- * + `opacity: 0`, поэтому для Playwright она «видима». Из-за неё проверка
- * «Ctrl+K закрыл палитру» не могла пройти в принципе — даже когда палитра
- * действительно закрывалась (та же грабля описана в `dictionary.spec.ts`).
- */
-function paletteDialog(page: Page): Locator {
-  return page.getByRole('dialog', { name: 'Команды приложения' });
-}
-
-/** Куда сейчас смотрит клавиатурный фокус — так проверяем порядок табуляции. */
-async function focusedLabel(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const active = document.activeElement as HTMLElement | null;
-    return active?.getAttribute('aria-label') ?? active?.textContent?.trim() ?? '(без имени)';
-  });
-}
-
+// UI-часть включается только при `E2E_USE_BROWSER=true` (`e2e/.env`): при `false`
+// браузер не поднимается, и фикстура `connectedPage` сознательно бросает
+// исключение (см. `e2e/fixtures.ts`). Поэтому группа пропускается целиком через
+// `describe.skip` — `test.skip` внутри теста не годится: фикстуры разрешаются
+// ещё до проверки условия.
 const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 
-/* ═══════════════════════ состояния рейла (UI) ═══════════════════════ */
+/* ══════════════════ раскладка оболочки на lg+ ══════════════════ */
 
-uiDescribe('Оболочка: рейл в трёх состояниях (UI)', () => {
-  test('по умолчанию рейл развёрнут (240px), верхней шапки нет, горизонтального скролла нет', async ({
+uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)', () => {
+  test('рейл всегда 240px на всю высоту, документ не скроллится — скроллится только main', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
     const page = connectedPage;
-    await openApp(page);
+    await openApp(page, DESKTOP, '/');
 
+    // ── Рейл: виден всегда, ровно 240px, на всю высоту контейнера ──
     const rail = railOf(page);
-    await expect(rail, 'по умолчанию рейл развёрнут').toHaveCSS('width', `${RAIL_EXPANDED}px`);
+    await expect(rail, 'на lg+ рейл виден всегда').toBeVisible();
 
-    // Верхней шапки на lg+ больше нет: первый элемент колонки — сама страница,
-    // название раздела показывается один раз (в `h1` контента).
-    await expect(page.locator('header'), 'шапки в оболочке быть не должно').toHaveCount(0);
+    const railRect = await rectOf(page, '#app-rail');
+    expect(railRect, 'рейл должен быть в DOM').not.toBeNull();
+    expect(Math.round(railRect!.width), 'рейл ровно 240px (`w-60`)').toBe(RAIL_WIDTH);
+    expect(Math.round(railRect!.x), 'отступ контейнера 20px (`lg:p-5`)').toBe(EDGE_DESKTOP);
+    expect(Math.round(railRect!.y), 'рейл начинается с отступом 20px от верха').toBe(
+      EDGE_DESKTOP,
+    );
+    expect(
+      Math.round(railRect!.height),
+      'рейл на всю высоту контейнера (окно минус два отступа)',
+    ).toBe(DESKTOP.height - EDGE_DESKTOP * 2);
 
+    // ── Колонка контента начинается после рейла и зазора 16px (`lg:gap-4`) ──
     const mainBox = await page.getByRole('main').boundingBox();
     expect(mainBox, 'main должен быть виден').not.toBeNull();
-    expect(Math.round(mainBox!.y), 'контент начинается от верха (только отступ 24px)')
-      .toBeLessThanOrEqual(32);
+    expect(
+      Math.round(mainBox!.x),
+      'зазор рейл ↔ контент на lg+ — 16px',
+    ).toBe(EDGE_DESKTOP + RAIL_WIDTH + GAP_DESKTOP);
 
-    // Рейл — «остров»: 20px от верхнего края (макет /preview), не на всю высоту вплотную.
-    const railBox = await rail.boundingBox();
-    expect(railBox, 'рейл должен быть виден').not.toBeNull();
-    expect(Math.round(railBox!.y), 'рейл начинается с отступом 20px от верха').toBe(20);
-    expect(Math.round(railBox!.x), 'рейл с отступом 20px от левого края').toBe(20);
-    expect(Math.round(railBox!.width)).toBe(RAIL_EXPANDED);
-
-    // Горизонтального скролла нет.
-    const metrics = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(metrics.scrollWidth, 'горизонтальное переполнение страницы').toBeLessThanOrEqual(
-      metrics.clientWidth + 1,
+    // ── Скролл живёт в main, а не в документе ──
+    await expect(page.getByRole('main'), 'прокручивается только контент').toHaveCSS(
+      'overflow-y',
+      'auto',
     );
 
-    // nav сохраняет доступное имя — на него опираются остальные спеки.
-    const nav = page.getByRole('navigation', { name: 'Разделы приложения' });
-    await expect(nav.getByRole('link', { name: 'Занятия', exact: true })).toBeVisible();
+    // Оверлей devtools добавляет +24px к `documentElement.scrollHeight`.
+    await hideDevOverlay(page);
+    const metrics = await scrollMetrics(page);
+    expect(
+      metrics.docScrollHeight,
+      'документ не прокручивается: высота ровно по окну (`h-[100svh] overflow-hidden`)',
+    ).toBe(metrics.innerHeight);
+    expect(
+      metrics.mainScrollHeight,
+      'контент прокручивается внутри main',
+    ).toBeGreaterThanOrEqual(metrics.mainClientHeight);
+    expect(
+      metrics.docScrollWidth,
+      'горизонтального переполнения страницы нет',
+    ).toBeLessThanOrEqual(metrics.docClientWidth + 1);
 
-    // «Найти», профиль и тема переехали в рейл.
+    // ── Состояний рейла больше нет: ни шеврона, ни кнопок, ни cookie ──
     await expect(
-      rail.getByRole('button', { name: 'Найти', exact: true }),
-      'вход в палитру — в рейле, с ярлыком ⌘K',
-    ).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-    await expect(rail.getByRole('button', { name: /^Меню профиля:/ })).toBeVisible();
+      page.locator('[data-rail-toggle]'),
+      'шеврон состояний рейла удалён',
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: /^(Свернуть|Развернуть|Скрыть|Показать меню)$/ }),
+      'кнопок «Скрыть/Показать меню» больше нет',
+    ).toHaveCount(0);
+    await expect(
+      railButton(page),
+      'на lg+ «бургер» скрыт — drawer там не нужен',
+    ).toBeHidden();
+
+    const cookieNames = (await page.context().cookies()).map((cookie) => cookie.name);
+    expect(cookieNames, 'cookie `shell_rail` больше не выставляется').not.toContain('shell_rail');
+
+    // ── Навигация рейла: доступное имя сохранено, активный пункт — по `aria-current` ──
+    const nav = railNav(page);
+    await expect(nav, 'навигация рейла').toBeVisible();
+    await expect(
+      nav.getByRole('link', { name: 'Чтение', exact: true }),
+      'пункты рейла остаются ссылками',
+    ).toBeVisible();
+    await expect(
+      nav.getByRole('link', { name: 'Сегодня', exact: true }),
+      'на / активен пункт «Сегодня»',
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('шапка: название раздела «Сегодня» и дата дня по-русски, h1 в шапке нет', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    const header = shellHeader(page);
+    await expect(header, 'шапка оболочки одна').toHaveCount(1);
+    await expect(header, 'шапка видна').toBeVisible();
+
+    // Название раздела — `<p>`, а не `h1`: единственный заголовок экрана живёт
+    // в контенте страницы (`pages_single_title`).
+    await expect(header.locator('h1'), 'h1 в шапке быть не должно').toHaveCount(0);
+    await expect(
+      header.getByRole('heading'),
+      'в шапке нет ни одного заголовка (semantic `role="heading"`)',
+    ).toHaveCount(0);
+
+    const paragraphs = header.locator('p');
+    await expect(paragraphs, 'в шапке два абзаца: раздел и дата').toHaveCount(2);
+    await expect(paragraphs.nth(0), 'название раздела из маршрута (`APP_SECTIONS`)').toHaveText(
+      'Сегодня',
+    );
+
+    // Дата — «Суббота, 5 декабря»: та же строка, что строит лейаут.
+    const todayLabel = expectedTodayLabel();
+    await expect(paragraphs.nth(1), 'дата дня по-русски').toHaveText(todayLabel);
+
+    // И она приезжает уже с сервера: иначе строка пересчитывалась бы в браузере
+    // и при смене суток между рендерами дала бы hydration mismatch.
+    expect(
+      await fetchServerHtml(page),
+      'дата дня должна быть в SSR-разметке (`useState("shell:today-label")`)',
+    ).toContain(todayLabel);
 
     // ThemeToggle остаётся 36×36 и с русской подписью (DESIGN.md §5).
-    const themeToggle = rail.getByRole('button', { name: /Включить (тёмную|светлую) тему/ });
+    const themeToggle = header.getByRole('button', { name: /Включить (тёмную|светлую) тему/ });
     const themeBox = await themeToggle.boundingBox();
-    expect(themeBox, 'переключатель темы должен быть в рейле').not.toBeNull();
+    expect(themeBox, 'переключатель темы должен быть в шапке').not.toBeNull();
     expect(Math.round(themeBox!.width), 'зона клика темы').toBe(36);
     expect(Math.round(themeBox!.height), 'зона клика темы').toBe(36);
   });
 
-  test('шеврон переключает рейл в «иконки» (64px), состояние переживает reload и приходит с SSR', async ({
+  test('поиск в шапке открывает палитру; Escape и Ctrl+K закрывают, Ctrl+K открывает', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
     const page = connectedPage;
-    await openApp(page);
+    await openApp(page, DESKTOP, '/');
 
-    const rail = railOf(page);
-    const toggle = page.locator('[data-rail-toggle]');
+    const header = shellHeader(page);
+    const searchButton = header.getByRole('button', { name: 'Найти', exact: true });
 
-    await expect(toggle, 'шеврон вверху рейла').toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(toggle).toHaveAttribute('aria-controls', 'app-rail');
-    await expect(toggle).toHaveAccessibleName(/свернуть/i);
-
-    await toggle.click();
-
-    // ── Состояние «иконки»: 64px, подписи в sr-only, имена сохраняются ──
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(toggle).toHaveAccessibleName(/развернуть/i);
-    await expect(rail, 'в состоянии «иконки» ширина 64px').toHaveCSS('width', `${RAIL_ICONS}px`);
-
-    const nav = page.getByRole('navigation', { name: 'Разделы приложения' });
-    const chatLink = nav.getByRole('link', { name: 'Занятия', exact: true });
-    await expect(
-      chatLink,
-      'пункт рейла остаётся доступным по имени (подпись в sr-only)',
-    ).toBeVisible();
-
-    // Подпись остаётся в DOM, но визуально сжата до 1px (`sr-only`) — иначе
-    // пункт терял бы доступное имя (`label-content-name-mismatch`).
-    const labelBox = await chatLink.locator('span', { hasText: 'Занятия' }).boundingBox();
-    expect(labelBox, 'подпись пункта должна остаться в DOM').not.toBeNull();
-    expect(Math.round(labelBox!.width), 'визуально подпись спрятана (sr-only)').toBeLessThanOrEqual(2);
-
-    // ── Состояние запоминается в cookie ──
-    await expect.poll(() => railCookieValue(page), { timeout: 10_000 }).toBe('icons');
-
-    // ── Reload: ширина та же, и это SSR-разметка, а не эффект после гидрации ──
-    await page.reload();
-    await waitForHydration(page);
-    await expect(rail, 'состояние из cookie должно пережить перезагрузку').toHaveCSS(
-      'width',
-      `${RAIL_ICONS}px`,
+    await expect(searchButton, 'видимый вход в палитру — в шапке').toBeVisible();
+    await expect(searchButton, 'горячая клавиша объявлена доступно').toHaveAttribute(
+      'aria-keyshortcuts',
+      'Meta+K',
     );
 
-    // SSR: сервер отдал `aside` уже с классом нужного состояния — без мигания
-    // и hydration mismatch.
-    const asideTag = /<aside[^>]*id="app-rail"[^>]*>/.exec(await fetchServerHtml(page))?.[0] ?? '';
-    expect(asideTag, 'SSR должен отрисовать рейл с id=app-rail').not.toBe('');
-    expect(asideTag, 'SSR должен отрендерить рейл в состоянии «иконки»').toContain('lg:w-16');
-  });
+    // Поле поиска — `surface-row w-52`, высота 32px на `lg+` (макет /preview).
+    const searchBox = await searchButton.boundingBox();
+    expect(searchBox, 'поле поиска должно быть видно').not.toBeNull();
+    expect(Math.round(searchBox!.width), 'поле поиска 208px (`w-52`)').toBe(208);
+    expect(Math.round(searchBox!.height), 'поле поиска 32px (`lg:h-8`)').toBe(32);
 
-  test('«Скрыть» уводит рейл в hidden (0px), кнопка раскрытия появляется по наведению к левому краю', async ({
-    connectedPage,
-  }) => {
-    test.setTimeout(120_000);
-    const page = connectedPage;
-    await openApp(page);
-
-    const rail = railOf(page);
-    await rail.getByRole('button', { name: 'Скрыть', exact: true }).click();
-
-    // ── Скрытое состояние: ширина 0 и никакой мёртвой полосы ──
-    await expect(rail, 'скрытый рейл занимает 0px').toHaveCSS('width', `${RAIL_HIDDEN}px`);
-    await expect(rail, 'невидимые пункты не должны ловить Tab и клики').toHaveCSS(
-      'visibility',
-      'hidden',
-    );
-    await expect.poll(() => railCookieValue(page), { timeout: 10_000 }).toBe('hidden');
-
-    const reveal = page.getByRole('button', { name: REVEAL_LABEL });
-    await expect(reveal, 'в скрытом состоянии есть кнопка раскрытия').toHaveCount(1);
-
-    const viewport = page.viewportSize()!;
-    const middleY = Math.round(viewport.height / 2);
-    const middleX = Math.round(viewport.width / 2);
-
-    // Мышь в стороне от края — кнопка не видна (opacity, но остаётся в DOM и в Tab).
-    await page.mouse.move(middleX, middleY);
-    await expect(reveal).toHaveCSS('opacity', '0');
-
-    // Наведение к левому краю (зона 12px) проявляет кнопку 36×36.
-    await page.mouse.move(6, middleY);
-    await expect(reveal, 'наведение к левому краю проявляет кнопку').toHaveCSS('opacity', '1');
-    const revealBox = await reveal.boundingBox();
-    expect(revealBox, 'кнопка раскрытия должна быть видна').not.toBeNull();
-    expect(Math.round(revealBox!.width), 'кнопка раскрытия 36×36').toBe(36);
-    expect(Math.round(revealBox!.height), 'кнопка раскрытия 36×36').toBe(36);
-
-    // Мышь ушла — кнопка исчезла.
-    await page.mouse.move(middleX, middleY);
-    await expect(reveal, 'кнопка исчезает, когда мышь ушла').toHaveCSS('opacity', '0');
-
-    // Возвращаемся и раскрываем рейл кнопкой из зоны.
-    await page.mouse.move(6, middleY);
-    await expect(reveal).toHaveCSS('opacity', '1');
-    await reveal.click();
-
-    await expect(rail, 'кнопка раскрытия возвращает развёрнутый рейл').toHaveCSS(
-      'width',
-      `${RAIL_EXPANDED}px`,
-    );
-    await expect.poll(() => railCookieValue(page), { timeout: 10_000 }).toBe('expanded');
-    await expect(
-      page.locator('[data-rail-toggle]'),
-      'фокус переезжает на шеврон: зона раскрытия исчезла из DOM',
-    ).toBeFocused();
-  });
-
-  test('скрытый рейл открывается с клавиатуры: Tab доводит до кнопки, Enter раскрывает', async ({
-    connectedPage,
-  }) => {
-    test.setTimeout(120_000);
-    const page = connectedPage;
-
-    await page.setViewportSize(DESKTOP);
-    await loginInBrowser(page);
-    // Cookie выставляем ДО загрузки страницы: SSR сразу отрисует скрытый рейл,
-    // и Tab начнёт с чистого состояния без мышиных событий.
-    await setRailCookie(page, 'hidden');
-    await page.goto(`${BASE_URL}/`);
-    await waitForHydration(page);
-
-    const rail = railOf(page);
-    await expect(rail, 'SSR отдал скрытый рейл').toHaveCSS('width', `${RAIL_HIDDEN}px`);
-
-    // Пункты скрытого рейла недоступны (visibility: hidden), поэтому первая же
-    // остановка табуляции должна быть кнопкой раскрытия.
-    const visited: string[] = [];
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      await page.keyboard.press('Tab');
-      const label = await focusedLabel(page);
-      visited.push(label);
-      if (label === REVEAL_LABEL) break;
-    }
-
-    expect(visited, `остановки Tab: ${visited.join(' → ')}`).toContain(REVEAL_LABEL);
-
-    const reveal = page.getByRole('button', { name: REVEAL_LABEL });
-    await expect(reveal).toBeFocused();
-    // `focus-visible` проявляет кнопку: мышь не участвовала вообще.
-    await expect(reveal, 'focus-visible делает кнопку видимой').toHaveCSS('opacity', '1');
-
-    await page.keyboard.press('Enter');
-
-    await expect(rail, 'Enter раскрывает рейл').toHaveCSS('width', `${RAIL_EXPANDED}px`);
-    await expect(
-      page.locator('[data-rail-toggle]'),
-      'после раскрытия фокус на шевроне — Tab не начинается сначала',
-    ).toBeFocused();
-    await expect.poll(() => railCookieValue(page), { timeout: 10_000 }).toBe('expanded');
-  });
-
-  test('«Найти» в рейле и Ctrl+K открывают одну и ту же палитру', async ({ connectedPage }) => {
-    test.setTimeout(120_000);
-    const page = connectedPage;
-    await openApp(page);
-
-    const rail = railOf(page);
-    const searchButton = rail.getByRole('button', { name: 'Найти', exact: true });
     const dialog = paletteDialog(page);
     const paletteInput = page.getByPlaceholder('Раздел или действие');
 
-    // Видимый вход в палитру (требование DESIGN.md §3 «Клавиатура»).
-    await expect(searchButton).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-
+    // ── Клик по полю открывает палитру ──
     await searchButton.click();
     await expect(dialog, 'кнопка «Найти» открывает палитру').toBeVisible();
+    await expect(paletteInput, 'в палитре есть поле ввода').toBeVisible();
+
+    // ── Escape закрывает; возврат фокуса — работа фокус-ловушки `UModal` ──
+    await page.keyboard.press('Escape');
+    await expect(dialog, 'Escape закрывает палитру').toBeHidden();
+
+    // ── Ctrl+K: в Nuxt UI `meta_k` на не-Mac — это Ctrl+K, и это тот же
+    // переключатель (`defineShortcuts(meta_k)` + `usingInput: true`), поэтому
+    // второе нажатие закрывает палитру — даже когда фокус в её поле поиска ──
+    await page.keyboard.press('Control+k');
+    await expect(dialog, 'Ctrl+K открывает палитру из шапки').toBeVisible();
     await expect(paletteInput).toBeVisible();
 
-    // ⌘K: в Nuxt UI `meta_k` на не-Mac — это Ctrl+K, и это тот же
-    // переключатель (`defineShortcuts(meta_k)` + `usingInput: true`), поэтому
-    // второе нажатие закрывает палитру — даже когда фокус в её поле поиска.
     await page.keyboard.press('Control+k');
     await expect(dialog, 'Ctrl+K закрывает палитру').toBeHidden();
+  });
 
-    await page.keyboard.press('Control+k');
-    await expect(dialog, 'Ctrl+K открывает ту же палитру').toBeVisible();
-    await expect(paletteInput).toBeVisible();
+  test('профиль внизу рейла: меню «Меню профиля: …» содержит «Прогресс» и «Выйти»', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    const profile = profileTrigger(page);
+    await expect(profile, 'профиль внизу рейла').toBeVisible();
+    await expect(profile, 'в профиле — логин вошедшего').toContainText(ADMIN_LOGIN);
+    await expect(
+      profile,
+      'подпись под именем — роль (уровень B1 бэкенд пока не отдаёт)',
+    ).toContainText(/Администратор|Ученик/);
+
+    await profile.click();
+
+    // «Выйти» — ровно из этого меню (в шапке выхода нет): одна копия действия.
+    await expect(
+      page.getByRole('menuitem', { name: 'Выйти', exact: true }),
+      '«Выйти» доступно из меню профиля',
+    ).toBeVisible({ timeout: 10_000 });
+    // «Прогресс» живёт здесь же: в рейле его намеренно нет (D29).
+    await expect(
+      page.getByRole('menuitem', { name: 'Прогресс', exact: true }),
+      '«Прогресс» — пункт меню профиля, а не рейла',
+    ).toBeVisible();
   });
 });
 
-/* ═══════════════════════ мобильная полоса и drawer ═══════════════════════ */
+/* ══════════════════════ мобильный drawer (<lg) ══════════════════════ */
 
-uiDescribe('Оболочка: мобильная полоса и drawer (UI, 390px)', () => {
-  test('полоса ≤ 44px без названия раздела, гамбургер открывает drawer 240px — cookie не влияет', async ({
+uiDescribe('Оболочка: мобильный drawer (UI, 390px)', () => {
+  test('рейл скрыт, «бургер» открывает drawer 240px, Escape и затемнение закрывают', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page, MOBILE, '/');
+
+    const rail = railOf(page);
+    const burger = railButton(page);
+
+    // ── Закрытое состояние: рейл не в потоке и не ловит Tab ──
+    await expect(rail, 'на 390 рейл скрыт').toBeHidden();
+
+    await expect(burger, '«бургер» в шапке').toBeVisible();
+    await expect(burger).toHaveAttribute('aria-controls', 'app-rail');
+    await expect(burger).toHaveAttribute('aria-expanded', 'false');
+
+    // Тап-таргет ≥ 36×36 (`size="lg"` у UButton — 36×36).
+    const burgerBox = await burger.boundingBox();
+    expect(burgerBox, '«бургер» должен быть виден').not.toBeNull();
+    expect(Math.round(burgerBox!.width), '«бургер» 36×36').toBe(36);
+    expect(Math.round(burgerBox!.height), '«бургер» 36×36').toBe(36);
+
+    // ── Документ не прокручивается, горизонтального скролла нет ──
+    // Оверлей devtools (+24px к `documentElement.scrollHeight`) убираем из
+    // раскладки: иначе проверка меряет артефакт стенда, а не оболочку.
+    await hideDevOverlay(page);
+    const closedMetrics = await scrollMetrics(page);
+    expect(
+      closedMetrics.docScrollHeight,
+      'документ не прокручивается на телефоне тоже',
+    ).toBe(closedMetrics.innerHeight);
+    expect(
+      closedMetrics.docScrollWidth,
+      'горизонтального скролла нет (скрытый drawer не создаёт полосу)',
+    ).toBeLessThanOrEqual(closedMetrics.docClientWidth + 1);
+
+    // ── «Бургер» открывает выезжающую колонку ──
+    await burger.click();
+    await expect(rail, '«бургер» открывает drawer').toBeVisible();
+    await expect(burger).toHaveAttribute('aria-expanded', 'true');
+
+    // Геометрию меряем по завершении выезда: у drawer'а `transition-transform`
+    // 200мс, и `getBoundingClientRect` в первом кадре поймал бы промежуточное
+    // положение. `expect.poll` опрашивает до совпадения.
+    await expect
+      .poll(async () => Math.round((await rectOf(page, '#app-rail'))?.x ?? -1), {
+        message: 'drawer выезжает до отступа 14px от края (`left-3.5`)',
+        timeout: 5_000,
+      })
+      .toBe(EDGE_MOBILE);
+
+    const openRect = await rectOf(page, '#app-rail');
+    expect(openRect, 'drawer должен быть в DOM').not.toBeNull();
+    expect(Math.round(openRect!.width), 'drawer всегда развёрнут: 240px').toBe(RAIL_WIDTH);
+    expect(Math.round(openRect!.y), 'drawer с отступом 14px от верха (`inset-y-3.5`)').toBe(
+      EDGE_MOBILE,
+    );
+
+    // ── Escape закрывает drawer и возвращает фокус на «бургер» ──
+    await page.keyboard.press('Escape');
+    await expect(rail, 'Escape закрывает drawer').toBeHidden();
+    await expect(burger).toHaveAttribute('aria-expanded', 'false');
+    await expect(
+      burger,
+      'фокус вернулся на «бургер» — Tab не начинается с начала страницы',
+    ).toBeFocused();
+
+    // ── Повторное открытие и клик по затемнению ──
+    await burger.click();
+    await expect(rail, 'drawer открывается снова').toBeVisible();
+
+    // Роли у затемнения нет (декоративный слой), поэтому сначала проверяем, что
+    // в точке клика сверху действительно оно, и только потом кликаем мышью:
+    // Playwright отдаёт клик верхнему элементу — то есть оверлею.
+    const hit = await page.evaluate(() => {
+      const el = document.elementFromPoint(350, 300) as HTMLElement | null;
+      return { tagName: el?.tagName ?? '', className: String(el?.className ?? '') };
+    });
+    expect(
+      hit.className,
+      `в точке клика справа от drawer'а сверху должен быть оверлей, а не ${hit.tagName}`,
+    ).toContain('backdrop-blur');
+
+    await page.mouse.click(350, 300);
+    await expect(rail, 'клик по затемнению закрывает drawer').toBeHidden();
+    await expect(burger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+/* ═══════════════ активный раздел и личные ссылки ═══════════════ */
+
+uiDescribe('Оболочка: активный раздел (UI)', () => {
+  test('на /reading подсвечено «Чтение» и шапка показывает «Чтение»; на /progress подсветки нет', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
     const page = connectedPage;
 
-    await page.setViewportSize(MOBILE);
-    await loginInBrowser(page);
-    // Состояние рейла на `<lg` не действует: drawer всегда развёрнут.
-    await setRailCookie(page, 'hidden');
-    await page.goto(`${BASE_URL}/`);
+    // ── /reading: активный пункт и название раздела в шапке ──
+    await openApp(page, DESKTOP, '/reading');
+
+    const nav = railNav(page);
+    const headerTitle = shellHeader(page).locator('p').first();
+
+    await expect(
+      nav.getByRole('link', { name: 'Чтение', exact: true }),
+      'активный раздел помечен `aria-current`',
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(
+      nav.getByRole('link', { name: 'Сегодня', exact: true }),
+      'остальные пункты не активны',
+    ).not.toHaveAttribute('aria-current', 'page');
+    await expect(headerTitle, 'шапка показывает раздел маршрута, а не «Сегодня»').toHaveText(
+      'Чтение',
+    );
+
+    // ── /progress: «Прогресс» намеренно не в рейле (D29) ──
+    // Раздел открывается из меню профиля и из виджета на «Сегодня», поэтому в
+    // рейле на нём не подсвечено ничего — а шапка всё равно знает раздел.
+    await page.goto(`${BASE_URL}/progress`);
     await waitForHydration(page);
 
-    const hamburger = page.getByRole('button', { name: 'Открыть меню' });
-    const bar = hamburger.locator('xpath=..');
-
-    await expect(bar, 'мобильная полоса на месте').toBeVisible();
-    const barBox = await bar.boundingBox();
-    expect(barBox, 'полоса должна быть видна').not.toBeNull();
-    expect(Math.round(barBox!.height), 'мобильная полоса не выше 44px').toBeLessThanOrEqual(44);
-
-    // Названия раздела в полосе нет: оно одно — в `h1` контента.
-    await expect(bar.getByText('Сегодня'), 'названия раздела в полосе быть не должно').toHaveCount(0);
-    await expect(bar.locator('h1, [role="heading"]')).toHaveCount(0);
-
-    // В полосе три цели: меню, поиск и аватар профиля 36×36.
-    await expect(bar.getByRole('button', { name: 'Найти', exact: true })).toBeVisible();
-    const profileTrigger = bar.getByRole('button', { name: /^Меню профиля:/ });
-    const profileBox = await profileTrigger.boundingBox();
-    expect(profileBox, 'аватар профиля в полосе').not.toBeNull();
-    expect(Math.round(profileBox!.width), 'аватар 36×36').toBe(36);
-    expect(Math.round(profileBox!.height), 'аватар 36×36').toBe(36);
-
-    const rail = railOf(page);
-    await expect(rail, 'закрытый drawer спрятан').toBeHidden();
-
-    // ── Гамбургер открывает drawer: всегда развёрнутый, 240px ──
-    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
-    await expect(hamburger).toHaveAttribute('aria-controls', 'app-rail');
-    await hamburger.click();
-    await expect(rail, 'гамбургер открывает drawer').toBeVisible();
     await expect(
-      rail,
-      'drawer всегда развёрнут: cookie hidden на <lg не действует',
-    ).toHaveCSS('width', `${RAIL_EXPANDED}px`);
-    await expect(hamburger).toHaveAttribute('aria-expanded', 'true');
-
-    const nav = page.getByRole('navigation', { name: 'Разделы приложения' });
-    const chatLink = nav.getByRole('link', { name: 'Занятия', exact: true });
-    await expect(chatLink).toBeVisible();
-    const labelBox = await chatLink.locator('span', { hasText: 'Занятия' }).boundingBox();
-    expect(labelBox, 'подпись пункта в drawer').not.toBeNull();
-    expect(Math.round(labelBox!.width), 'в мобильном drawer подписи видны').toBeGreaterThan(8);
-
-    // «Скрыть» — управление состояния только для `lg+` (`max-lg:hidden`).
+      shellHeader(page).locator('p').first(),
+      'шапка показывает личный раздел («Прогресс» из `accountLinks`)',
+    ).toHaveText('Прогресс', { timeout: 20_000 });
     await expect(
-      rail.locator('button').filter({ hasText: 'Скрыть' }),
-      'в мобильном drawer кнопки «Скрыть» не видно',
-    ).toBeHidden();
-
-    // Esc закрывает drawer.
-    await page.keyboard.press('Escape');
-    await expect(rail, 'Esc закрывает drawer').toBeHidden();
-    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+      nav.getByRole('link', { name: 'Прогресс', exact: true }),
+      'в рейле пункта «Прогресс» нет — он живёт в меню профиля',
+    ).toHaveCount(0);
+    await expect(
+      nav.locator('[aria-current="page"]'),
+      'на /progress в рейле ничего не подсвечено',
+    ).toHaveCount(0);
   });
 });
 
-/* ═══════════════════ виджет недели только на главной ═══════════════════ */
+/* ═══════════════ виджет недели только на главной ═══════════════ */
 
 /**
  * Разделы оболочки, где виджета недели быть не должно (`week_activity_home_only`).
@@ -497,7 +642,7 @@ uiDescribe('Оболочка: «Активность за неделю» тол�
   }) => {
     test.setTimeout(120_000);
     const page = connectedPage;
-    await openApp(page);
+    await openApp(page, DESKTOP, '/');
 
     const widgetTitle = page.getByRole('heading', { name: 'Активность за неделю', level: 2 });
 
@@ -505,9 +650,7 @@ uiDescribe('Оболочка: «Активность за неделю» тол�
     await expect(widgetTitle, 'на «Сегодня» виджет должен быть').toBeVisible();
     await expect(widgetTitle, 'виджет недели должен быть один').toHaveCount(1);
 
-    // Раньше виджет жил в `layouts/app.vue` (`<aside class="shrink-0 xl:w-72">`) и
-    // потому был на всех страницах оболочки. Теперь его в лейауте нет вообще —
-    // проверяем это отдельно, чтобы регресс поймался и на главной.
+    // Виджет рендерит страница, а не лейаут: в рейле его нет (и не должно быть).
     await expect(
       railOf(page).getByText('Активность за неделю'),
       'в рейле виджета быть не должно — он рендерится страницей, а не лейаутом',

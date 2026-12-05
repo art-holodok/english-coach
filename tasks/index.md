@@ -7,9 +7,8 @@
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 
-1. [01_mockup_shell_layout.md](todo/01_mockup_shell_layout.md) — оболочка строго по макету: рейл 240px всегда виден (откат трёх состояний и «полосы 44px»), шапка-строка с названием/датой/поиском/темой/аватаром, профиль внизу рейла, `100svh` со скроллом в `main`, контент на всю ширину
-2. [02_mockup_surfaces_tokens.md](todo/02_mockup_surfaces_tokens.md) — перенос `mock.css` в токены продукта: заливка полей + плотность (blur только < 100%), фоны/насыщенность, узоры, 5 акцентов (AA), 4 шрифта, витрина `/design`; дефолт — «чистые темы»
-3. [03_theme_profiles_server.md](todo/03_theme_profiles_server.md) — кастомизация темы в финале: профили на сервере (≤ 3, `409` на 4-й), активный профиль на устройстве (cookie, SSR), панель настроек в шапке, загрузка своего фото фона (2 МБ, `POST /api/files`), `DESIGN.md` §1–2 + D30, e2e `theme-profiles`
+1. [02_mockup_surfaces_tokens.md](todo/02_mockup_surfaces_tokens.md) — перенос `mock.css` в токены продукта: заливка полей + плотность (blur только < 100%), фоны/насыщенность, узоры, 5 акцентов (AA), 4 шрифта, витрина `/design`; дефолт — «чистые темы»
+2. [03_theme_profiles_server.md](todo/03_theme_profiles_server.md) — кастомизация темы в финале: профили на сервере (≤ 3, `409` на 4-й), активный профиль на устройстве (cookie, SSR), панель настроек в шапке, загрузка своего фото фона (2 МБ, `POST /api/files`), `DESIGN.md` §1–2 + D30, e2e `theme-profiles`
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -21,6 +20,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [01_mockup_shell_layout.md](done/01_mockup_shell_layout.md) — оболочка строго по макету `/preview`: рейл 240px всегда виден, шапка-строка (раздел/дата/поиск/тема/аватар), профиль внизу рейла, скролл только в `main`, мобильный drawer; состояния рейла удалены, e2e `shell-rail` (2026-12-05)
 - [03_design_visual_baseline.md](done/03_design_visual_baseline.md) — скриншот-эталоны Playwright (6 снимков: `/`, `/cards`, `/design`), `npm run test:visual` / `test:visual:update` (2026-12-04)
 - [02_design_surfaces_all_screens.md](done/02_design_surfaces_all_screens.md) — поверхности макета на всех экранах: UCard через `app.config.ts` (28px, грань вместо тени), ручные панели, строки/ховер, e2e `design-surfaces` (2026-12-04)
 - [01_design_check_auth.md](done/01_design_check_auth.md) — design-check: режим `--auth` (логин админом через cookie, креды из env/`.env`), скрипт `design:check:local:auth`, доки (2026-12-04)

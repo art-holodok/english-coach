@@ -145,3 +145,16 @@ NO_PROXY='localhost,127.0.0.1,::1' node scripts/design-check.mjs --auth --label 
   --widths 390,1440 --themes light,dark \
   --url http://localhost:3000/ --url http://localhost:3000/preview
 ```
+
+---
+
+## Реализация (batch, 2026-12-05)
+
+- **Что сделано**: `layouts/app.vue` переписан по макету — рейл 240px всегда виден на `lg+` (`surface-panel w-60 p-2.5`, радиус 28), шапка-строка (название раздела `<p>`, дата по-русски из `useState('shell:today-label')`, поиск `surface-row` 208×32 → палитра, `ThemeToggle` 36×36, аватар 32), профиль внизу рейла с меню (Прогресс/Витрина/Админка/Выйти), скролл только в `<main>`, корень `h-[100svh] overflow-hidden`, мобильный drawer с оверлеем, `Escape` и возвратом фокуса. Удалены `shell_rail`, `RAIL_STATES`, `railState*`, `toggleRail/hideRail/showRail`, `data-rail-toggle`, шеврон, зона `w-3`, полоса 44px. Сняты `mx-auto max-w-*` у корней `/cards`, `/dictionary`, `/progress`, `/progress/drill/:topic`, `/chat`, `/chat/:id`, `/reading`, `/reading/:id`.
+- **Файлы**: `apps/frontend/app/layouts/app.vue`, `components/progress/TopicRow.vue`, `pages/{cards/index,dictionary/index,progress/index,progress/drill/[topic],chat/index,chat/[id],reading/index,reading/[id]}.vue`, `e2e/tests/shell-rail.spec.ts` (переписан, 7 кейсов), `e2e/tests/design-visual.spec.ts-snapshots/*` (5 обновлено), `DESIGN.md`, `docs/areas/{frontend-structure,chat,testing}.md`, `docs/tutor/90-state.md`, `README.md`.
+- **Приёмка вида**: PASS (итерация 2, средний уровень). Замеры: рейл 240×860, радиус 28, отступы 14/16/20, зазор 12/16, шапка 36, поиск 208×32, a11y 0 critical/serious, консоль 0, гориз. скролл 0. Найдено и исправлено: `sr-only` внутри `UButton` (`TopicRow.vue`, `chat/[id].vue`) вылезал за `overflow-y-auto` — заменён на `hidden sm:inline`, `/progress`@390 `844 = 844`.
+- **E2E**: `shell-rail` 7/7 (дважды), `page-titles`+`today-home` 8/8, `cards-srs`+`dictionary`+`chat-sessions-profile`+`basic` 15/15, визуальные 6/6 после `test:visual:update`. В спеке скрывается dev-оверлей Nuxt DevTools (`devframes-onboard`, +24px) — артефакт стенда, проверка осталась строгой.
+- **Docs**: обновлены (список выше).
+- **Коммит**: `c639e70`.
+- **Проверка**: `vue-tsc --noEmit` OK, `build:frontend` OK, `design:check:local:auth` 0 проблем, e2e зелёно.
+- **Риски**: `/progress` не подсвечивается в рейле («Прогресс» живёт в меню профиля, в макете раздела нет) — принято как решение; поле поиска 36px на `768` (тап-таргет) против 32 в макете; бейдж `⌘K` — литерал, на Windows показывается ⌘.
