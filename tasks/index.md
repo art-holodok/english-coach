@@ -4,7 +4,12 @@
 
 ## Todo
 
-<!-- очередь пуста: все задачи разобраны 2026-12-04 -->
+<!-- Стартовая точка: коммит 940172f — поверхности surface-panel/surface-row, рейл-«остров» 240px.
+     Задачи идут по порядку: сначала инструмент приёмки, потом сам перенос вида, потом эталон. -->
+
+1. [01_design_check_auth.md](todo/01_design_check_auth.md) — design-check: логин в скрипте (`--auth`), чтобы axe/консоль/раскладка проверяли авторизованные разделы, а не `/login`
+2. [02_design_surfaces_all_screens.md](todo/02_design_surfaces_all_screens.md) — поверхности макета на всех экранах: UCard через `app.config.ts`, ручные панели (`progress`, `chat`, `WeekActivity`), строки, проверка 12 маршрутов
+3. [03_design_visual_baseline.md](todo/03_design_visual_baseline.md) — скриншот-эталоны Playwright (`toHaveScreenshot`) на `/`, `/cards`, `/design` + `npm run test:visual`
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
