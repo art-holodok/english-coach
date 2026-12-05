@@ -22,6 +22,7 @@
  *   node scripts/design-check.mjs --url ... --strict   # падать на любом замечании
  *   node scripts/design-check.mjs --url ... --quick    # быстрая: 1440 + светлая, без снимков
  *   node scripts/design-check.mjs --url ... --no-shots # проверка без записи файлов
+ *   node scripts/design-check.mjs --auth --url http://localhost:3000/cards  # залогиненным админом
  *
  * Флаги:
  *   --url <u>        адрес (можно несколько раз)
@@ -34,10 +35,27 @@
  *   --quick          = --widths 1440 --themes light --no-shots
  *   --json           вывести отчёт в JSON
  *   --resolve h:i    принудительный резолв домена (LAN/ZT-IP, как в ui-check)
+ *   --auth           залогиниться админом перед обходом (иначе гость)
+ *   --login <l>      явный логин (вместе с --password; для отладки)
+ *   --password <p>   явный пароль
+ *
+ * Авторизация (--auth / --login / --password):
+ *   Закрытые разделы (`/cards`, `/dictionary`, `/reading`, `/progress`, `/chat`, `/admin`)
+ *   без cookie открываются как гость (редирект на `/login`) — проверялся бы не тот экран.
+ *   Скрипт делает `POST <origin>/api/auth/login` через `context.request` (общий cookie-jar
+ *   с браузерным контекстом) — токен и пароль не попадают ни в URL, ни в код, ни в вывод.
+ *   Креды по порядку: `--login/--password` → `DESIGN_CHECK_LOGIN`/`DESIGN_CHECK_PASSWORD` →
+ *   `ADMIN_LOGIN`/`ADMIN_PASSWORD` (окружение) → `apps/backend/.env` → `e2e/.env`
+ *   (global-setup e2e нормализует пароль админа на `admin123`). Источники перебираются,
+ *   пока логин не ответит 2xx: «.env устарел» — обычное дело для dev-базы.
+ *   Если логин не удался — предупреждение «проверяю как гость» и обход продолжается
+ *   (публичные страницы проверяются тем же прогоном, код выхода не меняется).
+ *   В артефакты (stdout/stderr, `--json`, имена снимков) попадает только имя источника кредов.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+import { chromium, request } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 
 const opfs = parseArgs(process.argv.slice(2));
@@ -53,11 +71,17 @@ function parseArgs(argv) {
     shots: true,
     out: 'screenshots/design',
     json: false,
+    auth: false,
+    login: '',
+    password: '',
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--url') out.urls.push(argv[++i]);
     else if (a === '--label') out.label = argv[++i];
+    else if (a === '--auth') out.auth = true;
+    else if (a === '--login') out.login = argv[++i] ?? '';
+    else if (a === '--password') out.password = argv[++i] ?? '';
     else if (a === '--widths') out.widths = argv[++i].split(',').map(Number);
     else if (a === '--themes') out.themes = argv[++i].split(',');
     else if (a === '--out') out.out = argv[++i];
@@ -83,6 +107,139 @@ function slug(url) {
   const p = u.pathname === '/' ? 'home' : u.pathname.replace(/^\/|\/$/g, '').replace(/\//g, '-');
   return `${p}`;
 }
+
+// Путь без хвостового слеша: `/cards/` → `/cards`, `/` → `/`. Нужен, чтобы в отчёте
+// показать, что открыт именно запрошенный раздел, а не `/login` после редиректа.
+function pathOf(url) {
+  try {
+    const p = new URL(url).pathname.replace(/\/+$/, '');
+    return p || '/';
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Разбор env-файла `KEY=VALUE` — та же логика, что в `playwright.config.mts`,
+ * продублирована намеренно: скрипт остаётся автономным (без импорта конфига).
+ */
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  const env = {};
+  for (const line of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    env[key] = val.replace(/^"|"$/g, '').replace(/^'|'$/g, '');
+  }
+  return env;
+}
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Режим авторизации: включается только флагами (--auth / --login / --password),
+ * чтобы прогоны без них оставались гостевыми, как раньше.
+ */
+const authEnabled = opfs.auth || Boolean(opfs.login) || Boolean(opfs.password);
+
+/**
+ * Кандидаты в креды по порядку старшинства:
+ *   --login/--password → DESIGN_CHECK_LOGIN/PASSWORD → ADMIN_LOGIN/PASSWORD (окружение)
+ *   → apps/backend/.env → e2e/.env (global-setup e2e нормализует пароль на admin123).
+ * Перебираем по очереди, пока логин не ответит 2xx: dev-базу правит и e2e, и человек
+ * (`npm run create-admin`), так что отдельный `.env` может устареть — это не ошибка входа,
+ * а повод взять следующий источник.
+ */
+function credCandidates() {
+  const backendEnv = loadEnvFile(path.join(ROOT, 'apps/backend/.env'));
+  const e2eEnv = loadEnvFile(path.join(ROOT, 'e2e/.env'));
+  const sources = [
+    { source: 'DESIGN_CHECK_*', login: process.env.DESIGN_CHECK_LOGIN, password: process.env.DESIGN_CHECK_PASSWORD },
+    { source: 'ADMIN_*', login: process.env.ADMIN_LOGIN, password: process.env.ADMIN_PASSWORD },
+    { source: 'apps/backend/.env', login: backendEnv.ADMIN_LOGIN, password: backendEnv.ADMIN_PASSWORD },
+    { source: 'e2e/.env', login: e2eEnv.ADMIN_LOGIN, password: e2eEnv.ADMIN_PASSWORD },
+  ];
+  const useFlags = Boolean(opfs.login || opfs.password);
+  const seen = new Set();
+  return sources
+    .map((s) => ({
+      source: useFlags ? 'флаги --login/--password' : s.source,
+      login: opfs.login || s.login || '',
+      password: opfs.password || s.password || '',
+    }))
+    .filter((c) => {
+      if (!c.login || !c.password) return false;
+      const key = `${c.login}\u0000${c.password}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/**
+ * Логин на origin: `POST /api/auth/login` через API-контекст Playwright.
+ * Ни логин, ни пароль не попадают в возвращаемое наружу описание ошибки.
+ */
+async function loginOrigin(origin, candidates) {
+  if (!candidates.length) {
+    return { ok: false, status: 0, cookies: [], reason: 'креды не найдены (DESIGN_CHECK_*/ADMIN_*/apps/backend/.env)' };
+  }
+  const api = await request.newContext({ baseURL: origin });
+  let failure = '';
+  try {
+    for (const candidate of candidates) {
+      const res = await api.post('/api/auth/login', {
+        data: { login: candidate.login, password: candidate.password },
+        timeout: 15000,
+      });
+      if (res.ok()) {
+        // cookie-jar API-контекста — тот же, что у браузерного: переносим в каждый новый контекст.
+        const { cookies } = await api.storageState();
+        return { ok: true, status: res.status(), source: candidate.source, cookies };
+      }
+      failure = `HTTP ${res.status()} (${candidate.source})`;
+    }
+  } catch (err) {
+    failure = `ошибка запроса: ${err.message.slice(0, 120)}`;
+  } finally {
+    await api.dispose();
+  }
+  return { ok: false, status: 0, cookies: [], reason: failure };
+}
+
+const authByOrigin = new Map();
+const loginLog = [];
+
+if (authEnabled) {
+  const candidates = credCandidates();
+  for (const origin of [...new Set(opfs.urls.map((u) => new URL(u).origin))]) {
+    const login = await loginOrigin(origin, candidates);
+    authByOrigin.set(origin, login.cookies);
+    loginLog.push({
+      origin,
+      ok: login.ok,
+      status: login.status,
+      ...(login.ok ? { source: login.source } : { reason: login.reason }),
+    });
+    if (!opfs.json) {
+      if (login.ok) {
+        console.log(`🔑 Логин ${origin}: OK (HTTP ${login.status}, креды: ${login.source})`);
+      } else {
+        console.log(`⚠️  Логин ${origin}: ${login.reason} — проверяю как гость`);
+      }
+    }
+  }
+}
+
+// Origin'ы, где логин действительно удался: только для них редирект на `/login`
+// считается проблемой (при гостевом обходе — это ожидаемый вид).
+const authedOrigins = new Set(loginLog.filter((l) => l.ok).map((l) => l.origin));
+const authLost = (r) =>
+  authedOrigins.has(new URL(r.url).origin) && pathOf(r.url) !== '/login' && pathOf(r.finalUrl) === '/login';
 
 if (opfs.shots) fs.mkdirSync(opfs.out, { recursive: true });
 
@@ -125,6 +282,18 @@ for (const url of opfs.urls) {
       const host = new URL(url).hostname;
       await context.addCookies([{ name: 'nuxt-color-mode', value: theme, domain: host, path: '/' }]);
 
+      // Cookie сессии админа (если логин прошёл): та же cookie-jar, что у API-контекста.
+      // Фильтр по хосту — на случай прогона по нескольким хостам одного стенда (`localhost`/IP).
+      const sessionCookies = (authByOrigin.get(new URL(url).origin) ?? []).filter((c) => {
+        const domain = String(c.domain || '').replace(/^\./, '');
+        return domain && (host === domain || host.endsWith(`.${domain}`));
+      });
+      if (sessionCookies.length) {
+        await context.addCookies(
+          sessionCookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path || '/' })),
+        );
+      }
+
       const page = await context.newPage();
       const consoleErrors = [];
       const failedRequests = [];
@@ -136,6 +305,8 @@ for (const url of opfs.urls) {
 
       let status = 0;
       let violations = [];
+      let finalUrl = url;
+      let title = '';
       let layout = { vw: width, overflowX: 0, outside: [], small: [] };
       try {
         // 'load' вместо 'networkidle': в dev-режиме HMR держит соединение открытым,
@@ -143,6 +314,9 @@ for (const url of opfs.urls) {
         const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
         status = response?.status() ?? 0;
         await page.waitForTimeout(1200);
+        // Куда фактически попали: `--auth` должен открыть запрошенный раздел, а не `/login`.
+        finalUrl = page.url();
+        title = await page.title();
 
         const axe = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -224,7 +398,20 @@ for (const url of opfs.urls) {
       await context.close();
 
       const serious = violations.filter((v) => ['critical', 'serious'].includes(v.impact));
-      results.push({ name, url, width, theme, status, consoleErrors, failedRequests, violations, layout, serious: serious.length });
+      results.push({
+        name,
+        url,
+        width,
+        theme,
+        status,
+        finalUrl,
+        title,
+        consoleErrors,
+        failedRequests,
+        violations,
+        layout,
+        serious: serious.length,
+      });
     }
   }
 }
@@ -239,12 +426,21 @@ const problems = results.filter(
     r.consoleErrors.length ||
     r.failedRequests.length ||
     r.serious > 0 ||
-    layoutBroken(r),
+    layoutBroken(r) ||
+    // Сессия была, но страница всё равно ушла на /login — значит авторизация не применилась.
+    // При гостевом обходе (логин не удался или не просили) — это ожидаемо, код выхода не меняем.
+    authLost(r),
 );
 const warnings = results.filter((r) => r.violations.length > r.serious || r.layout.small.length);
 
 if (opfs.json) {
-  console.log(JSON.stringify({ results, problems: problems.length, warnings: warnings.length }, null, 2));
+  console.log(
+    JSON.stringify(
+      { auth: { enabled: authEnabled, logins: loginLog }, results, problems: problems.length, warnings: warnings.length },
+      null,
+      2,
+    ),
+  );
 } else {
   for (const r of results) {
     const ok =
@@ -252,9 +448,16 @@ if (opfs.json) {
       !r.consoleErrors.length &&
       !r.failedRequests.length &&
       r.serious === 0 &&
-      !layoutBroken(r);
+      !layoutBroken(r) &&
+      !authLost(r);
     const mark = ok ? '✅' : '⚠️ ';
     console.log(`${mark} ${r.name} — HTTP ${r.status} · ${r.serious} критичных a11y · ${r.consoleErrors.length} ошибок консоли`);
+    if (authEnabled) {
+      // Главное доказательство режима --auth: открыт запрошенный раздел, а не `/login`.
+      console.log(`     открыт: ${r.finalUrl} · title «${r.title}»`);
+    } else if (r.finalUrl && pathOf(r.finalUrl) !== pathOf(r.url)) {
+      console.log(`     редирект: ${r.finalUrl} · title «${r.title}»`);
+    }
     for (const e of r.consoleErrors.slice(0, 3)) console.log(`     console: ${e.slice(0, 160)}`);
     for (const v of r.violations.slice(0, 5)) {
       console.log(`     a11y[${v.impact}] ${v.id}: ${v.help} → ${v.nodes.join(' | ')}`);

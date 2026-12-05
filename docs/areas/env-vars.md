@@ -70,6 +70,16 @@ frontend — `CORS_ORIGIN` у backend.
 Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
 Подробности запуска тестов — `docs/testing.md`.
 
+## Скрипты проверок (`design-check`)
+
+Необязательные переменные окружения самого скрипта (не сервиса):
+
+| Переменная | Дефолт | Описание |
+|---|---|---|
+| `DESIGN_CHECK_LOGIN` / `DESIGN_CHECK_PASSWORD` | пусто | Креды для `design-check --auth`. Не заданы — скрипт берёт `ADMIN_LOGIN`/`ADMIN_PASSWORD` из окружения, затем из `apps/backend/.env`, затем из `e2e/.env`. В артефакты попадает только имя источника кредов, пароль не пишется |
+
+Режим `--auth` и порядок источников — `docs/testing.md` §«Авторизованные разделы (`--auth`)».
+
 ## Прод (`docker/env` на сервере)
 
 | Переменная | Зачем |

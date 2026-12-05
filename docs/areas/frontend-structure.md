@@ -154,6 +154,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Тема в SSR | `plugins/color-mode-ssr.ts` + `app/composables/useThemeMode.ts` |
 
 Проверка перед сдачей — `npm run design:check:local` (3 страницы × 390/768/1440 × light/dark + axe).
+Авторизованные разделы (`/cards`, `/chat`, …) гостевой прогон не открывает — для них `npm run design:check:local:auth`.
 Как запускать и что означают ошибки — `docs/testing.md`.
 
 ## Роуты (file-based, history)
@@ -471,6 +472,7 @@ URL backend (без правок кода).
 | `npm run build:frontend` | `nuxt build` → `.output/` (Nitro server) |
 | `npm run typecheck:frontend` | `nuxt typecheck` (vue-tsc --noEmit) |
 | `npm run design:check:local` | вид + доступность: 3 страницы × 3 ширины × 2 темы, axe-core, скриншоты |
+| `npm run design:check:local:auth` | то же с логином админом (`--auth`): `/cards`, `/dictionary`, `/reading`, `/progress`, `/chat` вместо редиректа на `/login` |
 | `npm run design:check:prod` | то же на проде |
 | `npm run ui:check:local` | быстрая проверка консоли/запросов без axe |
 

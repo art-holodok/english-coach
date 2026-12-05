@@ -192,9 +192,10 @@ cookie. Седьмой кейс — «Активность за неделю» �
 ветки через `POST`/`GET /api/lexemes/word-of-day` (пусто — заглушка и «Добавить слово»);
 «Что подтянуть»; гость видит публичную карточку, а не дашборд. Данные удаляются в `finally`.
 
-Граница с `design:check`: скрипт ходит гостем (`/`, `/login`, `/design` без cookie) и
-состояний рейла не видит — их закрывает этот e2e; axe на авторизованных страницах не
-прогоняется — a11y рейла держится инвариантами e2e и ручным аудитом `design-tester`/`design-reviewer` (`DESIGN.md` §5).
+Граница с `design:check`: по умолчанию скрипт ходит гостем (`/`, `/login`, `/design` без cookie) и
+состояний рейла не видит — их закрывает этот e2e. С `--auth` он логинится админом и прогоняет
+axe и замер раскладки по авторизованным разделам (`npm run design:check:local:auth`), но
+поведение оболочки (bootstrap рейла, hover, палитра команд) по-прежнему держит e2e.
 
 ## Два стиля
 
@@ -264,7 +265,8 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 ```bash
 npm run ui:check:local      # / и /login: консоль, упавшие запросы, HTTP >= 400, скриншоты
 npm run ui:check:prod       # то же на проде
-npm run design:check:local  # ПОЛНЫЙ: 3 страницы × 390/768/1440 × light/dark + axe-core (WCAG A/AA) + замер раскладки, со снимками
+npm run design:check:local  # ПОЛНЫЙ (гость): /, /login, /design × 390/768/1440 × light/dark + axe-core (WCAG A/AA) + замер раскладки, со снимками
+npm run design:check:local:auth  # ПОЛНЫЙ (админ): /, /cards, /dictionary, /reading, /progress, /chat, /design — те же ширины и темы, снимки с меткой local-auth
 npm run design:check:quick  # БЫСТРЫЙ: 1440 + светлая, без снимков (после каждой правки вида)
 npm run design:check:prod
 node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --strict
@@ -277,6 +279,35 @@ node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --
 `design:check:local` — 0 ошибок консоли, 0 critical/serious у axe, 0 проблем раскладки
 (горизонтальный скролл, элементы за границей окна, клики < 36×36 на ширине ≤ 768);
 см. скилл `.pi/skills/design-review/SKILL.md`.
+
+### Авторизованные разделы (`--auth`)
+
+Без cookie `/cards`, `/dictionary`, `/reading`, `/progress`, `/chat`, `/admin` уводят на `/login`
+(или показывают гостевой вид), т.е. проверялся бы не тот экран. Режим авторизации
+включается только флагами (без них поведение прежнее — гость):
+
+```bash
+npm run design:check:local:auth   # 7 разделов × 390/768/1440 × light/dark, 42 снимка, метка local-auth
+node scripts/design-check.mjs --auth --no-shots --url http://localhost:3000/cards
+node scripts/design-check.mjs --auth --label admin --url http://localhost:3000/admin   # админка
+node scripts/design-check.mjs --login <логин> --password <пароль> --quick --url http://localhost:3000/cards   # явные креды (отладка)
+```
+
+Как это работает: логин один раз на origin перед обходом — `POST <origin>/api/auth/login`
+через `context.request` Playwright (общая cookie-jar с браузерным контекстом), полученная
+cookie `auth_token` добавляется в каждый новый контекст. В режиме `--auth` у каждой
+конфигурации печатается строка `открыт: <адрес> · title «…»` — доказательство, что открыт
+запрошенный раздел, а не `/login`. Если логин прошёл, а страница всё равно ушла на `/login`,
+это считается проблемой (код выхода 1).
+
+Креды ищутся по порядку: `--login`/`--password` → `DESIGN_CHECK_LOGIN`/`DESIGN_CHECK_PASSWORD` →
+`ADMIN_LOGIN`/`ADMIN_PASSWORD` (окружение) → `apps/backend/.env` → `e2e/.env`
+(`e2e/global-setup.ts` нормализует пароль админа на `admin123`, поэтому `.env` бэкенда на
+dev-базе часто устарел — источники перебираются, пока логин не ответит 2xx). В выводе —
+только имя источника (`креды: e2e/.env`). **Пароль не пишется ни в stdout/stderr, ни в
+`--json`, ни в имена снимков**; в репозиторий секреты не коммитим. Если логин не удался —
+предупреждение `⚠️ Логин <origin>: … — проверяю как гость`, обход продолжается (публичные
+страницы проверяются тем же прогоном), код выхода не меняется.
 
 В очереди задач вид принимает субагент `design-tester`: сначала числа (axe / консоль /
 раскладка), затем визуальная сборка — обязательные 2 снимка (390 и 1440), +1–2 на
@@ -297,4 +328,5 @@ node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --
 - [ ] `npm run typecheck` — чисто
 - [ ] `npm run test:e2e` — зелёный (для API-правок достаточно соответствующих спек)
 - [ ] `npm run design:check:local` — 0 critical a11y, 0 ошибок консоли (для UI-правок)
+- [ ] `npm run design:check:local:auth` — то же по авторизованным разделам, если правка их касалась
 - [ ] новые проверки не дублируют существующие спеки

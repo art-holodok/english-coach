@@ -60,9 +60,21 @@ defaultContext: fresh
    ```
 
    Своя метка и `--out screenshots/test` — чтобы не затереть снимки других агентов.
-   `design-check` не логинится; закрытые страницы проверяй своим Playwright-скриптом
-   (`page.request.post('/api/auth/login', …)` с кредами `ADMIN_LOGIN`/`ADMIN_PASSWORD`
-   из `e2e/.env`; **не печатай их**).
+   Закрытые разделы (`/cards`, `/dictionary`, `/reading`, `/progress`, `/chat`, `/admin`)
+   проверяй с авторизацией — иначе вместо экрана получишь `/login`:
+
+   ```bash
+   node scripts/design-check.mjs --auth --no-shots --label test --out screenshots/test \
+     --widths 390,1440 --themes light,dark --url http://localhost:3000/<страница>
+   ```
+
+   `--auth` сам берёт креды из `DESIGN_CHECK_*` → `ADMIN_*` → `apps/backend/.env` →
+   `e2e/.env` и печатает только имя источника; `--login`/`--password` — явные значения
+   для отладки. В режиме `--auth` у каждой конфигурации есть строка
+   `открыт: <адрес> · title «…»` — по ней видно, что открыт запрошенный раздел, а не
+   `/login`; редирект на `/login` при удачном логине считается проблемой. Пароль в
+   отчёты не переноси. Свой Playwright-скрипт — только для того, чего `design-check`
+   не умеет (клики, состояния); тогда креды — из `e2e/.env`, **не печатай их**.
 5. **Соответствие требованиям (по коду).** По списку изменённых `.vue`/`main.css`/
    `app.config.ts`:
 

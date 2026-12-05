@@ -85,3 +85,28 @@ NO_PROXY='localhost,127.0.0.1,::1' npm run design:check:local   # гость —
 
 - Скриншот-эталоны и визуальные диффы (отдельная задача 04).
 - Логин через UI-форму и проверка ролей/прав — не нужно, только cookie сессии админа.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: в `scripts/design-check.mjs` добавлен режим `--auth/--login/--password`:
+  логин `POST /api/auth/login` через `request.newContext` (cookie-jar общий с браузерным
+  контекстом), креды перебираются по источникам (`--флаги` → `DESIGN_CHECK_*` →
+  `ADMIN_*` → `apps/backend/.env` → `e2e/.env`), при не-2xx — предупреждение и гостевой
+  обход с прежним кодом выхода. В результат добавлены `finalUrl`/`title`, редирект на
+  `/login` при удавшемся логине — проблема. Пароль не попадает в stdout/stderr/`--json`/
+  имена снимков. Новый скрипт `design:check:local:auth` (7 URL × 390/768/1440 × light/dark).
+- **Файлы**: `scripts/design-check.mjs`, `package.json`, `docs/testing.md`, `DESIGN.md`,
+  `agents.md`, `README.md`, `docs/areas/env-vars.md`, `docs/areas/frontend-structure.md`,
+  `docs/context-index.md`, `.pi/agents/design-tester.md`, `.pi/agents/design-reviewer.md`.
+- **E2E**: н/у — задача меняет инструмент, а не поведение приложения; разделы уже покрыты
+  `basic`, `cards-srs`, `dictionary`, `reading-library`, `progress-drills`, `chat-sessions-profile`.
+- **Docs**: обновлены (см. файлы выше).
+- **Коммит**: `8b9952c`.
+- **Проверка**: `vue-tsc --noEmit` и `npm run typecheck` — 0 ошибок; `--auth --no-shots` на
+  `/cards` и `/chat` — 12/12 конфигураций HTTP 200, редиректов на `/login` нет;
+  `design:check:local` (гость) — те же 18 проверок / 6 проблем, что и до правки;
+  `design:check:local:auth` — 42 проверки, 42 снимка `screenshots/design/local-auth-*.png`.
+- **Известное ограничение**: замер «элементы за окном» ложно срабатывает на индикаторе
+  `UProgress` при 0% (`translateX(-100%)` внутри `overflow-hidden`).

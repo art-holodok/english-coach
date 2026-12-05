@@ -46,6 +46,7 @@ npm run typecheck         # типы frontend + backend
 npm run test:e2e          # Playwright e2e (нужны запущенные сервисы)
 npm run ui:check:local    # рендер страниц: ошибки консоли, упавшие запросы
 npm run design:check:local # вид + доступность: 3 ширины × 2 темы + axe-core
+npm run design:check:local:auth # то же по авторизованным разделам (логин админом, `--auth`)
 ```
 
 ## Деплой

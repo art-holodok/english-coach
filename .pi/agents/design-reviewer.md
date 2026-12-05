@@ -89,9 +89,17 @@ defaultContext: fresh
      --url http://localhost:3000/preview --url http://localhost:3000/design
    ```
 
-   `design-check` не логинится: админка в нём будет страницей входа. Для закрытых
-   маршрутов используй свой Playwright-скрипт: `page.request.post('/api/auth/login',
-   { data: { login, password } })` (креды — `ADMIN_LOGIN`/`ADMIN_PASSWORD` из
+   `design-check` по умолчанию ходит гостем: закрытые маршруты в нём будут страницей
+   входа. Добавь `--auth` (креды сам возьмёт из `DESIGN_CHECK_*` → `ADMIN_*` →
+   `apps/backend/.env` → `e2e/.env`, печатается только имя источника) или явные
+   `--login`/`--password` — **не печатай их**:
+
+   ```bash
+   node scripts/design-check.mjs --auth --no-shots --label audit --url http://localhost:3000/cards
+   ```
+
+   Если нужно больше, чем умеет `design-check` (клики, состояния) — свой Playwright-скрипт:
+   `page.request.post('/api/auth/login', { data: { login, password } })` (креды — из
    `e2e/.env`, **не печатай их**), затем `page.goto`. Только чтение.
 5. **Сценарии и состояния.** Числа не показывают тупики. Отдельным временным
    скриптом в `/tmp` проверь то, что относится к заданию:
