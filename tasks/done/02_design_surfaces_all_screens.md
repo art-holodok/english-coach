@@ -114,3 +114,40 @@ NO_PROXY='localhost,127.0.0.1,::1' npx playwright test --config=playwright.confi
   часть речи у слова дня, оценки времени в плане, переключатель языка — данных нет.
 - Перестройка админки под макет (у неё свой сайдбар и таблицы).
 - Скриншот-эталоны и визуальные диффы — задача 03.
+
+---
+
+## Реализация (batch, 2026-12-04)
+
+- **Что сделано**: UCard переведён на слой панели в `app.config.ts` (`ui.card.slots.root`:
+  радиус `--radius-panel` 28px, фон `--surface-panel-bg`, граница 1px
+  `--surface-panel-border`, внешний ring/shadow заменён inset-гранью
+  `--surface-panel-ring`, `ring-0`; `subtle` сохраняет мягкую подложку). Ручные панели
+  (`progress/SummaryPanel`, `progress/TopicDetail`, `pages/chat/index.vue` — элементы
+  списка занятий, `components/WeekActivity.vue`) переведены на `.surface-panel`; строки
+  (`TopicRow`, `ErrorEventRow`, `DrillResultItem`, `LexemeRow`) — на `.surface-row`;
+  добавлен класс `.surface-hover` и токен `--surface-hover-bg` (slate-100 / slate-700),
+  чтобы ховер был виден в обеих темах. Витрина `/design` дополнена образцами строки,
+  карточки и «карточки со строкой». Попутно по гейтам axe: бейджи с alpha-подложкой
+  (`SummaryPanel`, admin «роль») переведены на `outline`, таблицам админки добавлен
+  `tabindex="0"`.
+- **Файлы**: `apps/frontend/app/app.config.ts`, `app/assets/css/main.css`, `pages/design.vue`,
+  `pages/chat/index.vue`, `pages/admin/{index,files}.vue`, `components/WeekActivity.vue`,
+  `components/dictionary/LexemeRow.vue`, `components/today/Sessions.vue`,
+  `components/progress/{SummaryPanel,TopicDetail,TopicRow,ErrorEventRow,DrillResultItem}.vue`,
+  `DESIGN.md`, `docs/testing.md`, `docs/areas/frontend-structure.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/design-surfaces.spec.ts` — 4 теста зелёно (токены 28/16, UCard =
+  панель, ховер строки в обеих темах, обход 7 рабочих экранов без вложенных панелей и
+  горизонтального скролла).
+- **Docs**: обновлены (`DESIGN.md` §1/§4/§8, `docs/testing.md`,
+  `docs/areas/frontend-structure.md`, `docs/tutor/90-state.md`).
+- **Коммит**: `b91b142`.
+- **Проверка**: `vue-tsc --noEmit` — 0 ошибок; приёмка вида `design-tester` — **PASS**
+  (24 конфигурации, 12 снимков, a11y critical/serious 0, консоль 0, requestfailed 0,
+  гориз. скролл 0; UCard `borderRadius` 28px, фон = панель «Сегодня», `boxShadow` только
+  inset); `design:check:local` — базовая линия 18/6/8 без новых проблем;
+  e2e `cards-srs`, `dictionary`, `progress-drills`, `chat-sessions-profile`, `page-titles`,
+  `today-home`, `shell-rail`, `reading-library`, `reader-word-lookup` — зелёно.
+- **Снимки**: `screenshots/test/test02-{cards,dictionary,chat}-{390,1440}-{light,dark}.png`.
+- **Остаток**: бейджи с alpha-подложкой внутри панелей (`components/today/Plan.vue`) —
+  потенциальный риск контраста 4.2:1 в тёмной теме, вынесено в `DESIGN.md` §8.

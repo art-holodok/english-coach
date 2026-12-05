@@ -163,7 +163,7 @@ async function reload(): Promise<void> {
         <li
           v-for="session in sessions"
           :key="session.id"
-          class="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-elevated p-4"
+          class="surface-panel flex flex-wrap items-center gap-3 p-4"
         >
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium text-highlighted">{{ session.title }}</p>

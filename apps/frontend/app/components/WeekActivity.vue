@@ -64,7 +64,7 @@ function barHeight(count: number): string {
 
 <template>
   <section
-    :class="embedded ? '' : 'rounded-xl border border-default bg-elevated p-4'"
+    :class="embedded ? '' : 'surface-panel p-4'"
     aria-labelledby="week-activity-title"
   >
     <!-- Шапка в одну строку: значение справа от названия, не отдельной строкой -->

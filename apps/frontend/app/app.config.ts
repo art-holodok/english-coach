@@ -17,9 +17,31 @@ export default defineAppConfig({
         size: 'md',
       },
     },
+    // Карточка — та же поверхность, что панель экрана (`DESIGN.md` §1): фон
+    // `--surface-panel-bg`, граница 1px `--surface-panel-border`, радиус 28px
+    // (`--radius-panel`), вместо внешнего ring/shadow-sm — внутренняя световая
+    // грань `--surface-panel-ring`. Задаётся здесь, а не на 23 экранах: иначе
+    // каждая карточка снова станет «серым островом» с радиусом 16px.
+    // `ring-0` обязателен: Nuxt UI рисует границу через ring в варианте
+    // `outline`, и без него внешнее кольцо остаётся поверх нашей границы.
+    // `rounded-[var(--radius-panel)]` перекрывает базовый `rounded-lg` слота
+    // (tailwind-merge снимает конфликт) — блок `--ui-radius` не меняется.
     card: {
       slots: {
-        root: 'rounded-2xl',
+        root: 'rounded-[var(--radius-panel)]',
+      },
+      variants: {
+        variant: {
+          outline: {
+            root: 'bg-[var(--surface-panel-bg)] border border-[color:var(--surface-panel-border)] shadow-[var(--surface-panel-ring)] ring-0',
+          },
+          // Мягкая подложка сохраняется — меняется только рамка: та же граница и
+          // грань, что у панели, вместо внешнего кольца. Заливка — плотный тон
+          // `bg-elevated`, без alpha (`DESIGN.md` §2: полупрозрачных подложек нет).
+          subtle: {
+            root: 'bg-elevated border border-[color:var(--surface-panel-border)] shadow-[var(--surface-panel-ring)] ring-0',
+          },
+        },
       },
     },
     // В Nuxt UI описание в UAlert идёт с opacity-90 — на мягких (soft) фонах

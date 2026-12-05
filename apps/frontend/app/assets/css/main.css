@@ -71,6 +71,11 @@
   --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
   --surface-row-bg: color-mix(in oklab, var(--ui-bg) 72%, transparent);
   --surface-row-border: color-mix(in oklab, var(--ui-border) 60%, transparent);
+  /* Ховер строки/ссылки. Отдельный токен, потому что `bg-elevated/60` на белой
+     панели почти не виден, а `bg-elevated` в тёмной теме совпадает с цветом
+     панели (`slate-800`) — строка не подсвечивается совсем. В светлой теме —
+     ступень подложки, в тёмной — на шаг светлее панели. */
+  --surface-hover-bg: var(--color-slate-100);
 }
 
 /* Тёмная тема: панель светлее холста на пару ступеней, иначе она растворяется
@@ -81,6 +86,7 @@
   --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
   --surface-row-bg: color-mix(in oklab, var(--color-slate-800) 72%, transparent);
   --surface-row-border: rgb(255 255 255 / 0.1);
+  --surface-hover-bg: var(--color-slate-700);
 }
 
 @layer components {
@@ -99,6 +105,17 @@
     border: 1px solid var(--surface-row-border);
     border-radius: var(--radius-row);
     background-color: var(--surface-row-bg);
+  }
+
+  /* Ховер строки и ссылки в списке. Класс, а не `hover:bg-elevated/60`: одна
+     и та же подсветка на светлой и тёмной панели (значение — токен выше).
+     Ставится на сам интерактивный элемент (кнопку/ссылку), не на подложку. */
+  .surface-hover {
+    transition: background-color 150ms;
+  }
+
+  .surface-hover:hover {
+    background-color: var(--surface-hover-bg);
   }
 }
 

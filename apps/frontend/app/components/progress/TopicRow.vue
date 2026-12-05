@@ -37,8 +37,8 @@ const drillLink = computed(() => `/progress/drill/${props.topic.code}`);
 
 <template>
   <div
-    class="rounded-xl border bg-default"
-    :class="isFocused ? 'border-primary' : 'border-default'"
+    class="surface-row"
+    :class="isFocused ? 'border-primary' : ''"
   >
     <div class="flex items-start gap-2 p-3">
       <button

@@ -21,7 +21,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="rounded-lg border border-default bg-default p-3">
+  <div class="surface-row p-3">
     <p class="text-sm text-muted line-through decoration-1">{{ excerpt }}</p>
     <p class="mt-1 text-sm text-highlighted">{{ correction }}</p>
     <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">

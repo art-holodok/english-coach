@@ -148,10 +148,17 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 | Слой | Файл |
 |---|---|
-| Токены (`@theme static`) | `app/assets/css/main.css` |
-| Роли и дефолты компонентов | `app/app.config.ts` |
-| Витрина-эталон вида | `app/pages/design.vue` (`/design`) |
+| Токены (`@theme static`) | `app/assets/css/main.css` — шрифты, палитра, радиусы, роли тем |
+| Поверхности (классы) | `app/assets/css/main.css`, `@layer components`: `.surface-panel` / `.surface-row` / `.surface-hover` + токены `--surface-panel-*`, `--surface-row-*`, `--surface-hover-bg`, `--radius-panel/row` |
+| Роли и дефолты компонентов | `app/app.config.ts` — `ui.colors` и `ui.card` (карточка получает вид панели один раз на весь `UCard`, а не на экранах) |
+| Витрина-эталон вида | `app/pages/design.vue` (`/design`) — в т. ч. образцы панели, строки с ховером и карточки |
 | Тема в SSR | `plugins/color-mode-ssr.ts` + `app/composables/useThemeMode.ts` |
+
+Правило одно: **панель экрана и карточка — один слой** (радиус 28px, граница, внутренняя
+световая грань); ручную панель делают классом `.surface-panel`, строку — `.surface-row`,
+ховер строки/ссылки — `.surface-hover`, а не `hover:bg-elevated/60`. Экран вид карточки
+не переопределяет. Подробности и грабли — `DESIGN.md` §1; совпадение чисел с токенами
+держит e2e `design-surfaces` (`docs/testing.md`).
 
 Проверка перед сдачей — `npm run design:check:local` (3 страницы × 390/768/1440 × light/dark + axe).
 Авторизованные разделы (`/cards`, `/chat`, …) гостевой прогон не открывает — для них `npm run design:check:local:auth`.

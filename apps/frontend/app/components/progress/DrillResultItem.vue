@@ -16,7 +16,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="rounded-xl border border-default bg-default p-3">
+  <div class="surface-row p-3">
     <div class="flex items-start justify-between gap-2">
       <p class="min-w-0 text-sm text-muted">Было: «{{ excerpt }}»</p>
       <UBadge :color="correct ? 'success' : 'neutral'" variant="subtle" size="sm" class="shrink-0">

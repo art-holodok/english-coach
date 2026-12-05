@@ -196,10 +196,14 @@ async function reloadUsers() {
          а гидрация таблицы с асинхронными данными даёт ложные mismatch'и. -->
     <ClientOnly>
       <UCard :ui="{ body: 'p-0 sm:p-0' }">
+        <!-- `tabindex="0"`: на телефоне таблица шире экрана и прокручивается
+             по горизонтали — без фокуса её не пролистать клавиатурой (axe:
+             `scrollable-region-focusable`). Фокус-кольцо у слота `root` уже есть. -->
         <UTable
         :data="users"
         :columns="columns"
         :loading="loading"
+        tabindex="0"
         empty="Пользователей пока нет. Создайте первого!"
       >
         <template #id-cell="{ row }">
@@ -211,9 +215,15 @@ async function reloadUsers() {
         </template>
 
         <template #role-cell="{ row }">
+          <!--
+            `outline`, а не `soft`: плашка роли стоит внутри карточки, а карточка —
+            та же панель (`slate-800` в тёмной теме). Подложка `bg-primary/10`
+            поверх панели даёт акцентному тексту 4.2:1 — ниже AA; `outline` —
+            тот же акцент без заливки и проходит в обеих темах.
+          -->
           <UBadge
             :color="row.original.role === 'admin' ? 'primary' : 'neutral'"
-            variant="soft"
+            variant="outline"
             :icon="row.original.role === 'admin' ? 'i-lucide-shield-check' : 'i-lucide-user'"
           >
             {{ row.original.role === 'admin' ? 'Админ' : 'Пользователь' }}

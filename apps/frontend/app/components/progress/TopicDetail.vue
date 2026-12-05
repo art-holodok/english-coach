@@ -42,7 +42,7 @@ const loadError = computed(() => {
 
 <template>
   <section
-    class="space-y-3 rounded-xl border border-default bg-elevated p-4"
+    class="surface-panel space-y-3 p-4"
     :aria-label="`Примеры ошибок: ${topic.labelRu}`"
   >
     <header class="flex flex-wrap items-center justify-between gap-2">

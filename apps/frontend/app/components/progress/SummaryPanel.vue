@@ -77,7 +77,7 @@ const counters = computed(() => [
       <div
         v-for="skill in skills"
         :key="skill.key"
-        class="rounded-xl border border-default bg-default p-4"
+        class="surface-panel p-4"
       >
         <p class="text-xs uppercase tracking-wider text-muted">{{ skill.label }}</p>
         <p class="mt-1 flex items-baseline gap-2">
@@ -92,7 +92,13 @@ const counters = computed(() => [
           :aria-label="`${skill.label}: ${skill.value} из 100`"
         />
         <p class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-          <UBadge :color="changeColor(skill.change)" variant="subtle" size="sm">
+          <!--
+            Изменение — не "мягкая" плашка (`variant="subtle"` — полупрозрачная
+            подложка `bg-primary/10`): на панели в тёмной теме акцентный текст на
+            такой подложке даёт 4.2:1 и axe валит контраст. `outline` — тот же
+            акцент без заливки — проходит в обеих темах.
+          -->
+          <UBadge :color="changeColor(skill.change)" variant="outline" size="sm">
             {{ changeLabel(skill.change) }}
           </UBadge>
           <span class="text-muted">{{ skill.hint }}</span>
@@ -100,7 +106,7 @@ const counters = computed(() => [
       </div>
     </div>
 
-    <div class="rounded-xl border border-default bg-elevated p-4">
+    <div class="surface-panel p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-sm text-highlighted">
           <template v-if="weekLine">{{ weekLine }}</template>

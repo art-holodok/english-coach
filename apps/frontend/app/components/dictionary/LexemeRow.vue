@@ -49,10 +49,10 @@ const hasTranslation = computed(() => Boolean(props.lexeme.translation?.trim()))
 </script>
 
 <template>
-  <li class="rounded-xl border border-default bg-default">
+  <li class="surface-row">
     <button
       type="button"
-      class="flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:px-4"
+      class="surface-hover flex w-full items-start gap-3 rounded-[var(--radius-row)] px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:px-4"
       :aria-expanded="open"
       @click="emit('toggle', lexeme.id)"
     >

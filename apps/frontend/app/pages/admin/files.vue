@@ -286,10 +286,13 @@ watch(pageSize, () => {
 
     <ClientOnly>
       <UCard :ui="{ body: 'p-0 sm:p-0' }">
+        <!-- `tabindex="0"` — как в таблице пользователей: горизонтальная
+             прокрутка доступна клавиатурой (axe `scrollable-region-focusable`). -->
         <UTable
         :data="items"
         :columns="columns"
         :loading="loading"
+        tabindex="0"
         :empty="search ? 'Файлов не найдено по фильтру.' : 'Файлов пока нет.'"
       >
         <template #fileKey-cell="{ row }">

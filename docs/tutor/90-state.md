@@ -1,6 +1,20 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-04** — компактный выход из админки (`admin_logout_compact`, закрыта):
+> Обновлён: **2026-12-04** — поверхности макета на всех экранах
+> (`02_design_surfaces_all_screens`, закрыта) и `design-check --auth` (`01`, закрыта):
+> `UCard` получает вид панели один раз в `app.config.ts` (`ui.card.slots.root` — радиус
+> `--radius-panel` 28px, фон `--surface-panel-bg`, граница 1px, внешняя тень заменена
+> inset-гранью `--surface-panel-ring`, `ring-0`); ручные панели (`SummaryPanel`,
+> `TopicDetail`, `chat/index`, `WeekActivity`) переведены на класс `.surface-panel`,
+> строки — на `.surface-row`, ховер — на новый `.surface-hover` с токеном
+> `--surface-hover-bg` (в тёмной теме `bg-elevated` сливался с панелью). Витрина `/design`
+> дополнена образцами; новый e2e `design-surfaces` (4 кейса, ожидания — разрешённые
+> токены, жёстко зафиксированы только 28/16). `scripts/design-check.mjs` умеет логиниться
+> (`--auth`, креды из `DESIGN_CHECK_*` → `ADMIN_*` → `.env`), новый скрипт
+> `design:check:local:auth` проверяет 7 авторизованных разделов; axe на них больше не слепая
+> зона. Следующий шаг — скриншот-эталоны (задача 03 в очереди).
+>
+> До этого, 2026-12-04 — компактный выход из админки (`admin_logout_compact`, закрыта):
 > в сайдбаре `app/layouts/admin.vue` широкой кнопки «Выйти» больше нет — вместо неё
 > ghost-иконка `i-lucide-log-out` в строке профиля справа от логина (зона ≥ 36×36,
 > `aria-label`/`title` «Выйти», видимого текста нет, `ThemeToggle` там же); клик → `/login`.

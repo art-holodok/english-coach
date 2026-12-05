@@ -598,11 +598,35 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <p class="mt-1 text-xs text-muted">Только граница и радиус: панель не темнее холста.</p>
         </div>
       </div>
+
+      <!-- Строка-ссылка: наведите мышью — подсветка одна и та же в обеих темах. -->
+      <div class="surface-panel space-y-2 p-4">
+        <p class="text-sm font-medium text-highlighted">Строка с ховером</p>
+        <p class="text-xs text-muted">
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">surface-hover</code>
+          — подсветка наведения отдельным токеном: `hover:bg-elevated/60` на белой панели
+          почти не виден, а `bg-elevated` в тёмной теме совпадает с цветом панели.
+        </p>
+        <NuxtLink
+          to="/dictionary"
+          class="surface-row surface-hover flex items-center justify-between gap-3 px-3 py-2 text-sm text-highlighted"
+        >
+          <span>Строка списка — нажмите или наведите</span>
+          <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
+        </NuxtLink>
+      </div>
     </section>
 
     <!-- Компоненты-обёртки -->
     <section class="space-y-3">
       <h2 class="text-lg font-medium text-highlighted">Карточки</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Карточка — тот же слой, что панель экрана: фон
+        <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--surface-panel-bg</code>,
+        граница 1px, радиус 28px и внутренняя световая грань вместо внешней тени.
+        Вид задан один раз в <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">app.config.ts</code>:
+        экран вид карточки не переопределяет.
+      </p>
       <div class="grid gap-4 sm:grid-cols-2">
         <UCard>
           <template #header>
@@ -624,10 +648,23 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <h3 class="font-medium text-highlighted">Акцентная карточка</h3>
           <p class="mt-2 text-sm text-muted">
             variant="subtle" — для второстепенных блоков, чтобы не конкурировать
-            с основным действием на экране.
+            с основным действием на экране. Мягкая подложка остаётся, радиус и
+            граница — как у панели.
           </p>
         </UCard>
       </div>
+
+      <!-- Строка внутри карточки: второй уровень, отступ от края карточки — не 0. -->
+      <UCard>
+        <h3 class="font-medium text-highlighted">Карточка со строкой внутри</h3>
+        <p class="mt-1 text-sm text-muted">
+          Вложенный уровень — только с зазором: «панель в панели» без отступа не читается.
+        </p>
+        <div class="surface-row mt-3 flex items-center justify-between gap-3 p-3">
+          <span class="text-sm text-highlighted">Строка внутри карточки</span>
+          <UBadge color="neutral" variant="subtle" size="sm">второй уровень</UBadge>
+        </div>
+      </UCard>
     </section>
 
     <!-- Чтение: пункт рейла, карточка книги, настройки, оглавление, текст главы -->

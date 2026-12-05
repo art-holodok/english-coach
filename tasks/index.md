@@ -7,8 +7,7 @@
 <!-- Стартовая точка: коммит 940172f — поверхности surface-panel/surface-row, рейл-«остров» 240px.
      Задачи идут по порядку: сначала инструмент приёмки, потом сам перенос вида, потом эталон. -->
 
-1. [02_design_surfaces_all_screens.md](todo/02_design_surfaces_all_screens.md) — поверхности макета на всех экранах: UCard через `app.config.ts`, ручные панели (`progress`, `chat`, `WeekActivity`), строки, проверка 12 маршрутов
-2. [03_design_visual_baseline.md](todo/03_design_visual_baseline.md) — скриншот-эталоны Playwright (`toHaveScreenshot`) на `/`, `/cards`, `/design` + `npm run test:visual`
+1. [03_design_visual_baseline.md](todo/03_design_visual_baseline.md) — скриншот-эталоны Playwright (`toHaveScreenshot`) на `/`, `/cards`, `/design` + `npm run test:visual`
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -19,6 +18,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [02_design_surfaces_all_screens.md](done/02_design_surfaces_all_screens.md) — поверхности макета на всех экранах: UCard через `app.config.ts` (28px, грань вместо тени), ручные панели, строки/ховер, e2e `design-surfaces` (2026-12-04)
 - [01_design_check_auth.md](done/01_design_check_auth.md) — design-check: режим `--auth` (логин админом через cookie, креды из env/`.env`), скрипт `design:check:local:auth`, доки (2026-12-04)
 
 - [admin_logout_compact.md](done/admin_logout_compact.md) — админка: иконка выхода 36×36 рядом с логином вместо широкой кнопки, e2e в `basic` (2026-12-04)
