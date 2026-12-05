@@ -16,6 +16,15 @@ export default defineAppConfig({
       defaultVariants: {
         size: 'md',
       },
+      // Залитая акцентная кнопка берёт `--accent-solid`, а не `--ui-primary`:
+      // на 500-й ступени акцента белый текст `text-inverted` не дотягивает до AA
+      // (бирюзовый 2.42:1, оранжевый 2.9:1), а `--accent-solid` для этого и
+      // заведён (`main.css`, блок акцентов): светлая 5.47–8.47:1, тёмная
+      // 5.98–9.59:1. Без акцента `--accent-solid` совпадает с `--ui-primary`
+      // (brand-600/brand-400), поэтому дефолтный вид не меняется.
+      // Правится здесь, а не на экранах: кнопок с `variant="solid"` в продукте
+      // много, и ни одна не должна решать контраст сама.
+      compoundVariants: [{ color: 'primary', variant: 'solid', class: 'accent-solid' }],
     },
     // Карточка — та же поверхность, что панель экрана (`DESIGN.md` §1): фон
     // `--surface-panel-bg`, граница 1px `--surface-panel-border`, радиус 28px

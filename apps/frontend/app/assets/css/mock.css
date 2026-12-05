@@ -13,6 +13,20 @@
  * «Стекло» не отдельный вариант заливки: плотность задаётся одним ползунком
  * (--mock-fill-alpha) и действует на любой цвет. 100% — чистый цвет,
  * ниже — полупрозрачная поверхность с размытием.
+ *
+ * ВАЖНО: правила здесь НЕ обёрнуты в @layer — намеренно. Файл подключается
+ * отдельным <link> (страница /preview), и в dev-режиме он попадает в документ
+ * раньше main.css. Блок `@layer components { … }` в нём объявлял порядок слоёв
+ * как theme → components → base → properties → utilities, из-за чего preflight
+ * из `base` (`* { border: 0 solid }`) перебивал продуктовые `.surface-panel`,
+ * `.surface-row`, `.surface-card`, `.surface-muted`, `.input-base`,
+ * `.btn-secondary` — границы пропадали на всех страницах продукта
+ * (tasks/todo/02_mockup_surfaces_tokens.md, регрессия 2026-12-05).
+ * Без @layer правила не могут задавать порядок слоёв и по определению сильнее
+ * любого слоя — так же, как `.accent-ink`/`.accent-solid` в main.css.
+ * Цена: утилиты Tailwind эти классы не перебивают, поэтому на элементе с
+ * классом отсюда не задавайте утилиту того же свойства (границы, фон, радиус,
+ * backdrop-filter, opacity) — на /preview таких сочетаний нет.
  */
 
 @theme {
@@ -24,281 +38,280 @@
   --color-brown-700: #6f4222;
 }
 
-@layer components {
-  /* ------------------------------------------------------------------
-     Поверхности. Панель и строка берут цвет из заливки (--mock-fill),
-     а плотность — из переменной: ползунок «Плотность заливки» подставляет
-     --mock-fill-alpha (своё значение для каждой темы) и --mock-row-alpha
-     (строка внутри панели — заметно легче самой панели).
-     Формула одна для обеих тем, отличия уходят в значения переменных.
-     ------------------------------------------------------------------ */
-  .glass-panel {
-    border: 1px solid color-mix(in oklab, var(--ui-border) 70%, transparent);
-    background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent);
-    border-radius: 1.75rem;
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
-  }
+/* Правила ниже намеренно вне @layer — см. «ВАЖНО» в шапке файла. */
+/* ------------------------------------------------------------------
+   Поверхности. Панель и строка берут цвет из заливки (--mock-fill),
+   а плотность — из переменной: ползунок «Плотность заливки» подставляет
+   --mock-fill-alpha (своё значение для каждой темы) и --mock-row-alpha
+   (строка внутри панели — заметно легче самой панели).
+   Формула одна для обеих тем, отличия уходят в значения переменных.
+   ------------------------------------------------------------------ */
+.glass-panel {
+  border: 1px solid color-mix(in oklab, var(--ui-border) 70%, transparent);
+  background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent);
+  border-radius: 1.75rem;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
+}
 
-  /* Тёмная тема: грань светлее фона, иначе панель растворяется в нём. */
-  .dark .glass-panel {
-    border-color: rgb(255 255 255 / 0.1);
-    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
-  }
+/* Тёмная тема: грань светлее фона, иначе панель растворяется в нём. */
+.dark .glass-panel {
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
+}
 
-  /* Тонкая строка внутри панели (поле поиска, пример фразы). */
-  .glass-row {
-    border: 1px solid color-mix(in oklab, var(--ui-border) 60%, transparent);
-    background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-row-alpha, 72%), transparent);
-    border-radius: 1rem;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
+/* Тонкая строка внутри панели (поле поиска, пример фразы). */
+.glass-row {
+  border: 1px solid color-mix(in oklab, var(--ui-border) 60%, transparent);
+  background-color: color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-row-alpha, 72%), transparent);
+  border-radius: 1rem;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
 
-  .dark .glass-row {
-    border-color: rgb(255 255 255 / 0.1);
-  }
-
-  /* ------------------------------------------------------------------
-     Наборы заливки полей. Класс задаёт только цвет (--mock-fill), плотность
-     общая — её присылает ползунок. Наборы не пересекаются: пастель для
-     светлой темы, глубокие тона для тёмной, поэтому один класс описывает
-     только свою тему.
-     Тёмные тона на пару ступеней светлее холста: при низкой плотности (18%)
-     панель должна быть светлее фона, иначе она сливается с ним.
-     ------------------------------------------------------------------ */
-
-  .fill-theme { --mock-fill: var(--ui-bg); }
-  .fill-mist { --mock-fill: var(--color-sky-50); }
-  .fill-sand { --mock-fill: var(--color-stone-100); }
-  .fill-mint { --mock-fill: var(--color-emerald-50); }
-  .fill-lilac { --mock-fill: var(--color-brand-50); }
-  .fill-graphite { --mock-fill: var(--color-zinc-800); }
-  .fill-night { --mock-fill: var(--color-slate-800); }
-  .fill-pine { --mock-fill: var(--color-emerald-900); }
-  .fill-plum { --mock-fill: var(--color-brand-900); }
-
-  /* Кружок-образец заливки в панели примерки: цвет лежит на шахматке, поэтому
-     видно и оттенок, и плотность (при плотности ниже 100% сквозь цвет
-     просвечивает клетка). */
-  .fill-swatch {
-    background-image:
-      linear-gradient(
-        color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent),
-        color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent)
-      ),
-      repeating-conic-gradient(
-        color-mix(in oklab, var(--ui-text) 14%, transparent) 0% 25%,
-        transparent 0% 50%
-      );
-    background-size: auto, 8px 8px;
-  }
-
-  /* ------------------------------------------------------------------
-     Холст страницы. Раньше цвет приходил из набора «Серый тон» (slate/zinc/
-     gray/stone) — теперь тонирования нет: одна нейтраль на тему, та же
-     ступень, что была дефолтом (slate-300 / slate-950).
-     ------------------------------------------------------------------ */
-  :root {
-    --mock-page-bg: var(--color-slate-300);
-  }
-  .dark {
-    --mock-page-bg: var(--color-slate-950);
-  }
-
-  /* ------------------------------------------------------------------
-     Основной цвет. Только сам акцент: бледных тонов нет — в светлой теме
-     ступени те же по насыщенности, что в тёмной, иначе цвет «сереет» и
-     выглядит грязным. Две переменные на акцент:
-
-     --ui-primary        — сам цвет (кружки-образцы, иконки, заливки, полосы);
-     --mock-accent-ink   — тот же оттенок, но достаточно тёмный/светлый для
-                           мелкого текста на подложке bg-primary/10 (активный
-                           раздел, выбранный вариант в панели);
-     --mock-accent-solid — заливка кнопок с текстом из --ui-text-inverted.
-                           В светлой теме белый текст на яркой ступени акцента
-                           (teal-500, emerald-500, orange-500) не проходит AA,
-                           поэтому кнопка берёт на ступень-две глубже, а не весь
-                           акцент. В тёмной теме текст инвертирован (тёмный),
-                           яркая ступень для него — наоборот, лучше.
-                           Проверено для всех пяти акцентов в обеих темах:
-                           светлая 5.37–8.47:1 (белый), тёмная 5.98–9.57:1
-                           (slate-900) — везде ≥ 4.5:1.
-
-     Кнопка получает заливку через класс accent-solid на себе: он локально
-     переопределяет --ui-primary, поэтому кружки в панели остаются яркими.
-
-     Бирюзовый заменил пару «чёрный/белый»: в обеих темах это цвет, а не
-     инверсия нейтрали, поэтому набор одинаков в светлой и тёмной.
-     ------------------------------------------------------------------ */
-  .accent-indigo {
-    --ui-primary: var(--color-brand-500);
-    --mock-accent-ink: var(--color-brand-700);
-    --mock-accent-solid: var(--color-brand-600);
-  }
-  .dark .accent-indigo {
-    --ui-primary: var(--color-brand-400);
-    --mock-accent-ink: var(--color-brand-200);
-    --mock-accent-solid: var(--color-brand-400);
-  }
-
-  .accent-teal {
-    --ui-primary: var(--color-teal-500);
-    --mock-accent-ink: var(--color-teal-700);
-    --mock-accent-solid: var(--color-teal-700);
-  }
-  .dark .accent-teal {
-    --ui-primary: var(--color-teal-400);
-    --mock-accent-ink: var(--color-teal-200);
-    --mock-accent-solid: var(--color-teal-400);
-  }
-
-  .accent-green {
-    --ui-primary: var(--color-emerald-500);
-    --mock-accent-ink: var(--color-emerald-700);
-    --mock-accent-solid: var(--color-emerald-700);
-  }
-  .dark .accent-green {
-    --ui-primary: var(--color-emerald-400);
-    --mock-accent-ink: var(--color-emerald-200);
-    --mock-accent-solid: var(--color-emerald-400);
-  }
-
-  .accent-brown {
-    --ui-primary: var(--color-brown-500);
-    --mock-accent-ink: var(--color-brown-700);
-    --mock-accent-solid: var(--color-brown-700);
-  }
-  .dark .accent-brown {
-    --ui-primary: var(--color-brown-400);
-    --mock-accent-ink: var(--color-brown-300);
-    --mock-accent-solid: var(--color-brown-400);
-  }
-
-  .accent-orange {
-    --ui-primary: var(--color-orange-500);
-    --mock-accent-ink: var(--color-orange-700);
-    --mock-accent-solid: var(--color-orange-800);
-  }
-  .dark .accent-orange {
-    --ui-primary: var(--color-orange-400);
-    --mock-accent-ink: var(--color-orange-300);
-    --mock-accent-solid: var(--color-orange-400);
-  }
-
-  /* Залитая кнопка: локально подменяет акцент на «твёрдую» ступень, поэтому
-     текст на ней проходит AA, а кружки-образцы в панели остаются яркими.
-     Fallback — только страховка, если `.accent-*` почему-то не дойдёт: ссылка на
-     `--ui-primary` здесь недопустима — это была самоссылка (custom property через
-     саму себя = invalid at computed-value time), из-за которой заливка пропадала
-     и кнопка сливалась с панелью. */
-  .accent-solid { --ui-primary: var(--mock-accent-solid, var(--color-brand-600)); }
-
-  /* ------------------------------------------------------------------
-     Цвет фона: пара «основной + второй» (--wash-a / --wash-b). Ею красится
-     базовый холст (.mock-bg-tint) и краска узора (.pattern-swatch).
-     Пары подобраны по оттенку и насыщенности, а не случайно: пастель для
-     светлой темы, глубокие тона для тёмной. Панель показывает набор
-     текущей темы, выбор хранится для каждой темы отдельно.
-     ------------------------------------------------------------------ */
-  /* «Белый» (светлая) и «Чёрный» (тёмная) — чистый холст: цвет берётся целиком,
-     ползунок «Насыщенность фона» их не разбавляет. */
-  .wash-plain { --wash-a: var(--color-white); --wash-b: var(--color-white); --mock-bg-tint-mix: 100%; }
-  .dark .wash-plain { --wash-a: var(--color-black); --wash-b: var(--color-black); --mock-bg-tint-mix: 100%; }
-
-  .wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
-  .wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
-  .wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
-  .wash-sky { --wash-a: var(--color-sky-300); --wash-b: var(--color-brand-200); }
-  .wash-graphite { --wash-a: var(--color-slate-300); --wash-b: var(--color-zinc-200); }
-  .dark .wash-graphite { --wash-a: var(--color-slate-700); --wash-b: var(--color-zinc-700); }
-
-  .wash-indigo { --wash-a: var(--color-brand-700); --wash-b: var(--color-violet-700); }
-  .wash-pine { --wash-a: var(--color-emerald-700); --wash-b: var(--color-teal-700); }
-  .wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
-  .wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
-
-  /* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх
-     цвета холста темы (--mock-page-bg); доля смеси — ползунок «Насыщенность
-     фона» (--mock-bg-tint-mix, по умолчанию 20%). Никакого градиента и пятен: владелец
-     сказал, что «разводы» на фоне читаются как дефект отрисовки. Слой лежит
-     первым, поверх него — узор или фотография, поэтому «Цвет фона» виден и в
-     режиме узора. Доля цвета умеренная: при плотности заливки 0% панели
-     прозрачны, текст лежит прямо на холсте, и запас до AA должен остаться. */
-  .mock-bg-tint {
-    background-color: color-mix(
-      in oklab,
-      var(--wash-a, var(--ui-primary)) var(--mock-bg-tint-mix, 20%),
-      var(--mock-page-bg)
-    );
-  }
-
-  /* Образец пары фоновых цветов в панели примерки. */
-  .wash-swatch {
-    background-image: linear-gradient(135deg, var(--wash-a, var(--ui-primary)), var(--wash-b, var(--ui-primary)));
-  }
-
-  /* Образец цвета узора: узор берёт основную краску выбранной пары. */
-  .pattern-swatch {
-    background-color: var(--wash-a, var(--ui-primary));
-  }
-
-  /* ------------------------------------------------------------------
-     Узоры фона: только градиенты и маска, без картинок. Цвет приходит
-     переменной, прозрачность — с ползунка. Слой лежит на фоне и не
-     перекрывает контент (pointer-events-none на контейнере в странице).
-     ------------------------------------------------------------------ */
-  .mock-pattern {
-    opacity: var(--mock-pattern-opacity, 0.35);
-  }
-
-  .mock-pattern-dots {
-    background-image: radial-gradient(circle, var(--wash-a, var(--ui-primary)) 1px, transparent 1.5px);
-    background-size: 18px 18px;
-  }
-
-  .mock-pattern-grid {
-    background-image:
-      linear-gradient(to right, var(--wash-a, var(--ui-primary)) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--wash-a, var(--ui-primary)) 1px, transparent 1px);
-    background-size: 32px 32px;
-  }
-
-  .mock-pattern-diagonal {
-    background-image: repeating-linear-gradient(
-      45deg,
-      var(--wash-a, var(--ui-primary)) 0 1px,
-      transparent 1px 12px
-    );
-  }
-
-  .mock-pattern-rings {
-    background-image: repeating-radial-gradient(
-      circle at 30% 30%,
-      var(--wash-a, var(--ui-primary)) 0 1px,
-      transparent 1px 28px
-    );
-  }
-
-  /* Зерно: цветной слой, вырезанный шумом feTurbulence (маска по яркости). */
-  .mock-pattern-grain {
-    background-color: var(--wash-a, var(--ui-primary));
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-
-  /* Шрифты-кандидаты (файлы раздаются с нашего домена через @nuxt/fonts). */
-  .font-manrope { --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif; }
-  .font-rubik { --font-sans: 'Rubik', ui-sans-serif, system-ui, sans-serif; }
-  .font-nunito { --font-sans: 'Nunito Sans', ui-sans-serif, system-ui, sans-serif; }
-  .font-jakarta { --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif; }
+.dark .glass-row {
+  border-color: rgb(255 255 255 / 0.1);
 }
 
 /* ------------------------------------------------------------------
+   Наборы заливки полей. Класс задаёт только цвет (--mock-fill), плотность
+   общая — её присылает ползунок. Наборы не пересекаются: пастель для
+   светлой темы, глубокие тона для тёмной, поэтому один класс описывает
+   только свою тему.
+   Тёмные тона на пару ступеней светлее холста: при низкой плотности (18%)
+   панель должна быть светлее фона, иначе она сливается с ним.
+   ------------------------------------------------------------------ */
+
+.fill-theme { --mock-fill: var(--ui-bg); }
+.fill-mist { --mock-fill: var(--color-sky-50); }
+.fill-sand { --mock-fill: var(--color-stone-100); }
+.fill-mint { --mock-fill: var(--color-emerald-50); }
+.fill-lilac { --mock-fill: var(--color-brand-50); }
+.fill-graphite { --mock-fill: var(--color-zinc-800); }
+.fill-night { --mock-fill: var(--color-slate-800); }
+.fill-pine { --mock-fill: var(--color-emerald-900); }
+.fill-plum { --mock-fill: var(--color-brand-900); }
+
+/* Кружок-образец заливки в панели примерки: цвет лежит на шахматке, поэтому
+   видно и оттенок, и плотность (при плотности ниже 100% сквозь цвет
+   просвечивает клетка). */
+.fill-swatch {
+  background-image:
+    linear-gradient(
+      color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent),
+      color-mix(in oklab, var(--mock-fill, var(--ui-bg)) var(--mock-fill-alpha, 100%), transparent)
+    ),
+    repeating-conic-gradient(
+      color-mix(in oklab, var(--ui-text) 14%, transparent) 0% 25%,
+      transparent 0% 50%
+    );
+  background-size: auto, 8px 8px;
+}
+
+/* ------------------------------------------------------------------
+   Холст страницы. Раньше цвет приходил из набора «Серый тон» (slate/zinc/
+   gray/stone) — теперь тонирования нет: одна нейтраль на тему, та же
+   ступень, что была дефолтом (slate-300 / slate-950).
+   ------------------------------------------------------------------ */
+:root {
+  --mock-page-bg: var(--color-slate-300);
+}
+.dark {
+  --mock-page-bg: var(--color-slate-950);
+}
+
+/* ------------------------------------------------------------------
+   Основной цвет. Только сам акцент: бледных тонов нет — в светлой теме
+   ступени те же по насыщенности, что в тёмной, иначе цвет «сереет» и
+   выглядит грязным. Две переменные на акцент:
+
+   --ui-primary        — сам цвет (кружки-образцы, иконки, заливки, полосы);
+   --mock-accent-ink   — тот же оттенок, но достаточно тёмный/светлый для
+                         мелкого текста на подложке bg-primary/10 (активный
+                         раздел, выбранный вариант в панели);
+   --mock-accent-solid — заливка кнопок с текстом из --ui-text-inverted.
+                         В светлой теме белый текст на яркой ступени акцента
+                         (teal-500, emerald-500, orange-500) не проходит AA,
+                         поэтому кнопка берёт на ступень-две глубже, а не весь
+                         акцент. В тёмной теме текст инвертирован (тёмный),
+                         яркая ступень для него — наоборот, лучше.
+                         Проверено для всех пяти акцентов в обеих темах:
+                         светлая 5.37–8.47:1 (белый), тёмная 5.98–9.57:1
+                         (slate-900) — везде ≥ 4.5:1.
+
+   Кнопка получает заливку через класс accent-solid на себе: он локально
+   переопределяет --ui-primary, поэтому кружки в панели остаются яркими.
+
+   Бирюзовый заменил пару «чёрный/белый»: в обеих темах это цвет, а не
+   инверсия нейтрали, поэтому набор одинаков в светлой и тёмной.
+   ------------------------------------------------------------------ */
+.accent-indigo {
+  --ui-primary: var(--color-brand-500);
+  --mock-accent-ink: var(--color-brand-700);
+  --mock-accent-solid: var(--color-brand-600);
+}
+.dark .accent-indigo {
+  --ui-primary: var(--color-brand-400);
+  --mock-accent-ink: var(--color-brand-200);
+  --mock-accent-solid: var(--color-brand-400);
+}
+
+.accent-teal {
+  --ui-primary: var(--color-teal-500);
+  --mock-accent-ink: var(--color-teal-700);
+  --mock-accent-solid: var(--color-teal-700);
+}
+.dark .accent-teal {
+  --ui-primary: var(--color-teal-400);
+  --mock-accent-ink: var(--color-teal-200);
+  --mock-accent-solid: var(--color-teal-400);
+}
+
+.accent-green {
+  --ui-primary: var(--color-emerald-500);
+  --mock-accent-ink: var(--color-emerald-700);
+  --mock-accent-solid: var(--color-emerald-700);
+}
+.dark .accent-green {
+  --ui-primary: var(--color-emerald-400);
+  --mock-accent-ink: var(--color-emerald-200);
+  --mock-accent-solid: var(--color-emerald-400);
+}
+
+.accent-brown {
+  --ui-primary: var(--color-brown-500);
+  --mock-accent-ink: var(--color-brown-700);
+  --mock-accent-solid: var(--color-brown-700);
+}
+.dark .accent-brown {
+  --ui-primary: var(--color-brown-400);
+  --mock-accent-ink: var(--color-brown-300);
+  --mock-accent-solid: var(--color-brown-400);
+}
+
+.accent-orange {
+  --ui-primary: var(--color-orange-500);
+  --mock-accent-ink: var(--color-orange-700);
+  --mock-accent-solid: var(--color-orange-800);
+}
+.dark .accent-orange {
+  --ui-primary: var(--color-orange-400);
+  --mock-accent-ink: var(--color-orange-300);
+  --mock-accent-solid: var(--color-orange-400);
+}
+
+/* Залитая кнопка: локально подменяет акцент на «твёрдую» ступень, поэтому
+   текст на ней проходит AA, а кружки-образцы в панели остаются яркими.
+   Fallback — только страховка, если `.accent-*` почему-то не дойдёт: ссылка на
+   `--ui-primary` здесь недопустима — это была самоссылка (custom property через
+   саму себя = invalid at computed-value time), из-за которой заливка пропадала
+   и кнопка сливалась с панелью. */
+.accent-solid { --ui-primary: var(--mock-accent-solid, var(--color-brand-600)); }
+
+/* ------------------------------------------------------------------
+   Цвет фона: пара «основной + второй» (--wash-a / --wash-b). Ею красится
+   базовый холст (.mock-bg-tint) и краска узора (.pattern-swatch).
+   Пары подобраны по оттенку и насыщенности, а не случайно: пастель для
+   светлой темы, глубокие тона для тёмной. Панель показывает набор
+   текущей темы, выбор хранится для каждой темы отдельно.
+   ------------------------------------------------------------------ */
+/* «Белый» (светлая) и «Чёрный» (тёмная) — чистый холст: цвет берётся целиком,
+   ползунок «Насыщенность фона» их не разбавляет. */
+.wash-plain { --wash-a: var(--color-white); --wash-b: var(--color-white); --mock-bg-tint-mix: 100%; }
+.dark .wash-plain { --wash-a: var(--color-black); --wash-b: var(--color-black); --mock-bg-tint-mix: 100%; }
+
+.wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
+.wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
+.wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
+.wash-sky { --wash-a: var(--color-sky-300); --wash-b: var(--color-brand-200); }
+.wash-graphite { --wash-a: var(--color-slate-300); --wash-b: var(--color-zinc-200); }
+.dark .wash-graphite { --wash-a: var(--color-slate-700); --wash-b: var(--color-zinc-700); }
+
+.wash-indigo { --wash-a: var(--color-brand-700); --wash-b: var(--color-violet-700); }
+.wash-pine { --wash-a: var(--color-emerald-700); --wash-b: var(--color-teal-700); }
+.wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
+.wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
+
+/* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх
+   цвета холста темы (--mock-page-bg); доля смеси — ползунок «Насыщенность
+   фона» (--mock-bg-tint-mix, по умолчанию 20%). Никакого градиента и пятен: владелец
+   сказал, что «разводы» на фоне читаются как дефект отрисовки. Слой лежит
+   первым, поверх него — узор или фотография, поэтому «Цвет фона» виден и в
+   режиме узора. Доля цвета умеренная: при плотности заливки 0% панели
+   прозрачны, текст лежит прямо на холсте, и запас до AA должен остаться. */
+.mock-bg-tint {
+  background-color: color-mix(
+    in oklab,
+    var(--wash-a, var(--ui-primary)) var(--mock-bg-tint-mix, 20%),
+    var(--mock-page-bg)
+  );
+}
+
+/* Образец пары фоновых цветов в панели примерки. */
+.wash-swatch {
+  background-image: linear-gradient(135deg, var(--wash-a, var(--ui-primary)), var(--wash-b, var(--ui-primary)));
+}
+
+/* Образец цвета узора: узор берёт основную краску выбранной пары. */
+.pattern-swatch {
+  background-color: var(--wash-a, var(--ui-primary));
+}
+
+/* ------------------------------------------------------------------
+   Узоры фона: только градиенты и маска, без картинок. Цвет приходит
+   переменной, прозрачность — с ползунка. Слой лежит на фоне и не
+   перекрывает контент (pointer-events-none на контейнере в странице).
+   ------------------------------------------------------------------ */
+.mock-pattern {
+  opacity: var(--mock-pattern-opacity, 0.35);
+}
+
+.mock-pattern-dots {
+  background-image: radial-gradient(circle, var(--wash-a, var(--ui-primary)) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+}
+
+.mock-pattern-grid {
+  background-image:
+    linear-gradient(to right, var(--wash-a, var(--ui-primary)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wash-a, var(--ui-primary)) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.mock-pattern-diagonal {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--wash-a, var(--ui-primary)) 0 1px,
+    transparent 1px 12px
+  );
+}
+
+.mock-pattern-rings {
+  background-image: repeating-radial-gradient(
+    circle at 30% 30%,
+    var(--wash-a, var(--ui-primary)) 0 1px,
+    transparent 1px 28px
+  );
+}
+
+/* Зерно: цветной слой, вырезанный шумом feTurbulence (маска по яркости). */
+.mock-pattern-grain {
+  background-color: var(--wash-a, var(--ui-primary));
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Шрифты-кандидаты (файлы раздаются с нашего домена через @nuxt/fonts). */
+.font-manrope { --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif; }
+.font-rubik { --font-sans: 'Rubik', ui-sans-serif, system-ui, sans-serif; }
+.font-nunito { --font-sans: 'Nunito Sans', ui-sans-serif, system-ui, sans-serif; }
+.font-jakarta { --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif; }
+
+/* ------------------------------------------------------------------
    Текст акцентным оттенком (активный раздел, выбранный чип, плашка «сейчас»).
-   Намеренно вне @layer components: у Nuxt UI утилита text-primary лежит в
-   слое, а правила из @layer перебиваются утилитами — unlayered-класс сильнее.
+   Вне @layer (как и всё в этом файле): у Nuxt UI утилита text-primary лежит
+   в слое, а unlayered-правило сильнее любого слоя.
    Значение — из --mock-accent-ink (см. блок «Основной цвет»).
    ------------------------------------------------------------------ */
 .accent-ink {

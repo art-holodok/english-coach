@@ -144,3 +144,16 @@ done
 NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- theme-tokens design-surfaces shell-rail today-home
 NO_PROXY='localhost,127.0.0.1,::1' npm run test:visual
 ```
+
+---
+
+## Реализация (batch, 2026-12-05)
+
+- **Что сделано**: `mock.css` перенесён в продуктовые токены/классы `main.css` без префикса — `--surface-fill`, `--surface-fill-alpha` (100%), `--surface-row-alpha` (calc 72%), `--page-bg-tint/-mix`, `--pattern-opacity` (0), `--wash-a/b`, `--accent-ink`, `--accent-solid`, `--accent-on-soft`, `--ui-primary-soft`; классы `fill-*` (5 светлых + 4 тёмных), `wash-*` (5 + 4), `.page-bg-tint`, `.pattern` + 5 `pattern-*`, 5 `accent-*`, `.accent-ink/.accent-solid/.accent-on-soft`, `font-{manrope,rubik,nunito,jakarta}`, `.surface-glass` (blur 24px / строка 12px, `@supports not` → сплошная заливка), `@theme static --color-brown-300…700`. Дефолт «чистые темы» не изменился. `mock.css` подключает только `pages/preview.vue`; его `@layer components` снят (unlayered) — иначе он первым объявлял порядок слоёв `theme → components → base` и preflight гасил все `border` продукта. Витрина `/design`: плотность 100/72/18%, узор, 5 акцентов, 4 шрифта (маркеры `data-*`). `scripts/design-check.mjs` — флаг `--accent <id>`.
+- **Файлы**: `app/assets/css/main.css`, `app/assets/css/mock.css` (снята обёртка `@layer`), `app/pages/design.vue`, `app/pages/preview.vue`, `app/app.config.ts` (solid-primary → `accent-solid`), `app/layouts/app.vue` (`accent-on-soft` на активном пункте), `scripts/design-check.mjs`, `e2e/tests/theme-tokens.spec.ts` (новый, 6 кейсов), `docs/areas/frontend-structure.md`, `docs/testing.md`, `docs/context-index.md`.
+- **Приёмка вида**: PASS (итерация 3). Образцы плотности в тёмной теме 5.86–17.84:1, активный пункт рейла 4.92–7.47 (light) / 5.36–11.87 (dark) для дефолта и 5 акцентов, axe 0 critical/serious, `test:visual` 6/6 без пересоздания. Найдено и исправлено по ходу: контраст образцов (`fill-mist` → `fill-theme`), контраст активного пункта (`--accent-on-soft`/`--ui-primary-soft`), и главная регрессия — порядок CSS-слоёв от `mock.css`.
+- **E2E**: `theme-tokens` 6/6 (12/12 при `--repeat-each=2`), `design-surfaces`+`shell-rail`+`today-home` 17/17, `test:visual` 6/6 (эталоны задачи 01 не тронуты).
+- **Docs**: обновлены (список выше) + зафиксировано правило слоёв.
+- **Коммит**: `fa7c302`.
+- **Проверка**: `vue-tsc`/`typecheck`/`build:frontend` OK, `design:check:local:auth` 0 проблем, e2e зелёно.
+- **Риски/долги**: `--surface-panel-bg` стал мёртвым алиасом; `.pattern-*` без базового `.pattern` рисуется при `--pattern-opacity: 0`; в тёмной теме без класса `accent-*` `--ui-primary` не объявлен (предсуществующий дефект, чинит задача 03); `DESIGN.md` §1–2 («стекла нет», «кастомизации нет») намеренно не тронут — задача 03.

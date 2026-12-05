@@ -21,9 +21,9 @@
 | `tutor/60-owner-guide.md` | Руководство владельца без техники | Что можно самому, когда звать агента |
 | `tutor/70-runbook.md` | **Эксплуатация:** LXC, DuckDNS, ZeroTier, запуск, приёмка, бэкапы, траблшутинг, деплой | При деплое и инцидентах |
 | `tutor/90-state.md` | Текущее состояние и следующий шаг | В начале каждой сессии |
-| `testing.md` | Тесты: e2e (Playwright), ui-check, design-check (гостем и с `--auth`), визуальный эталон-скриншоты, грабли окружения | Перед сдачей кода |
+| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты, грабли окружения | Перед сдачей кода |
 | `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
-| `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API | Работа с UI |
+| `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API, дизайн-токены и правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) | Работа с UI, правки стилей |
 | `areas/backend-api-structure.md` | NestJS: эндпоинты, guard'ы, seeding, env | Работа с API |
 | `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |

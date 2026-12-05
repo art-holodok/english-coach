@@ -1,17 +1,19 @@
 /**
  * main.css — единственный источник дизайн-токенов (Tailwind 4 + Nuxt UI).
  *
- * Здесь только «сырьё»: шрифты, палитра, радиусы. Смысловые роли
- * (primary / neutral / success) назначаются в app.config.ts, а не здесь —
- * так тему можно менять в одном месте, не трогая компоненты.
+ * Здесь «сырьё»: шрифты, палитра, радиусы, поверхности — и наборы вида
+ * (заливка поверхностей с плотностью, цвет холста, узоры, пять акцентов,
+ * четыре шрифта). Смысловые роли (primary / neutral / success) назначаются
+ * в app.config.ts, а не здесь — так тему можно менять в одном месте, не
+ * трогая компоненты.
  *
  * Правило проекта: НИКАКИХ hex-кодов в .vue-файлах. Новый цвет = токен здесь.
  */
 @import "tailwindcss";
 @import "@nuxt/ui";
-/* Оформление страницы примерки /preview (в продуктовых страницах не используется) —
-   импорт строго до остальных правил: CSS требует @import в начале файла. */
-@import "./mock.css";
+/* `mock.css` продукт НЕ импортирует: страница примерки подключает его сама
+   (`pages/preview.vue`), поэтому /preview остаётся независимым эталоном вида,
+   а продуктовые токены и классы живут только здесь (задача 02). */
 
 /* static — важно: без него Tailwind 4 вырезает «неиспользуемые» оттенки, а на них
    ссылается тёмная тема Nuxt UI (--ui-primary: var(--color-brand-400)) → кнопки
@@ -22,6 +24,13 @@
      Кириллица включена явно в nuxt.config (fonts.families.subsets). */
   --font-sans: 'Rubik', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Коричневый акцент (в стандартной палитре Tailwind его нет): класс accent-brown. */
+  --color-brown-300: #d9b193;
+  --color-brown-400: #c08a5c;
+  --color-brown-500: #a86c3c;
+  --color-brown-600: #8a5530;
+  --color-brown-700: #6f4222;
 
   /* Брендовая палитра (совпадает по оттенку с indigo: 600 = #4f46e5). */
   --color-brand-50: #eef2ff;
@@ -37,8 +46,11 @@
   --color-brand-950: #1e1b4b;
 
   /* Мягкая подложка акцента (реплика ученика, аватар): плотный тон вместо
-     alpha-заливки — DESIGN.md §2, полупрозрачного «стекла» в продукте нет.
-     Ступени подбираются по теме ниже; светлая — 50, тёмная — 950. */
+     alpha-заливки — `DESIGN.md` §2. Ступени подбираются по теме ниже;
+     светлая — 50, тёмная — 950.
+     Полупрозрачное «стекло» в продукте появилось, но только как **опция**
+     (плотность заливки < 100% + класс `.surface-glass`, блок «Наборы вида»
+     в конце файла). Дефолт — те же плотные поверхности, что и раньше. */
   --color-primary-soft: var(--ui-primary-soft);
 }
 
@@ -66,10 +78,13 @@
      Значения — только переменные: экран не задаёт цветов, порог `DESIGN.md` §1. */
   --radius-panel: 1.75rem; /* 28px — панель (макет: rounded-[1.75rem]) */
   --radius-row: 1rem; /* 16px — строка/поле внутри панели */
-  --surface-panel-bg: var(--ui-bg);
+  /* Заливка поверхностей читается из --surface-fill (наборы fill-*, блок
+     «Наборы вида» ниже): по умолчанию это фон холста, то есть вид не меняется. */
+  --surface-panel-bg: var(--surface-fill);
   --surface-panel-border: color-mix(in oklab, var(--ui-border) 70%, transparent);
   --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
-  --surface-row-bg: color-mix(in oklab, var(--ui-bg) 72%, transparent);
+  /* Токен строки: то же значение, которое считает сам `.surface-row`. */
+  --surface-row-bg: color-mix(in oklab, var(--surface-fill) var(--surface-row-alpha), transparent);
   --surface-row-border: color-mix(in oklab, var(--ui-border) 60%, transparent);
   /* Ховер строки/ссылки. Отдельный токен, потому что `bg-elevated/60` на белой
      панели почти не виден, а `bg-elevated` в тёмной теме совпадает с цветом
@@ -81,30 +96,61 @@
 /* Тёмная тема: панель светлее холста на пару ступеней, иначе она растворяется
    в фоне; грань сверху почти не видна — только намёк на толщину. */
 :root.dark {
-  --surface-panel-bg: var(--color-slate-800);
   --surface-panel-border: rgb(255 255 255 / 0.1);
   --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
-  --surface-row-bg: color-mix(in oklab, var(--color-slate-800) 72%, transparent);
   --surface-row-border: rgb(255 255 255 / 0.1);
   --surface-hover-bg: var(--color-slate-700);
 }
 
 @layer components {
   /* Панель «Сегодня» и рейла: композиция из макета (`glass-panel`), но без
-     макетных классов и без прозрачности: заливка сплошная, поэтому blur не
-     переносится (он невидим на непрозрачном фоне и стоит кадров на мобильных). */
+     макетных классов. Заливка — из токена `--surface-fill` (цвет набора
+     `fill-*`), а не из `--surface-panel-bg`: это один и тот же цвет, но
+     у панели он всегда следует за плотностью.
+
+     По умолчанию заливка сплошная (`--surface-fill-alpha: 100%`) — вид как
+     раньше, без `backdrop-filter`. Полупрозрачность с размытием включается
+     классом `.surface-glass` (см. ниже): CSS не умеет сравнивать проценты. */
   .surface-panel {
     border: 1px solid var(--surface-panel-border);
     border-radius: var(--radius-panel);
-    background-color: var(--surface-panel-bg);
+    background-color: var(--surface-fill);
     box-shadow: var(--surface-panel-ring);
   }
 
-  /* Строка внутри панели (пример фразы, поля): та же семья, но тоньше. */
+  /* Строка внутри панели (пример фразы, поля): та же семья, но тоньше.
+     Формула повторена здесь, а не взята из `--surface-row-bg`: так плотность,
+     заданная ниже по дереву (образец на витрине, предпросмотр в панели темы),
+     работает локально. Значение при этом то же самое. */
   .surface-row {
     border: 1px solid var(--surface-row-border);
     border-radius: var(--radius-row);
-    background-color: var(--surface-row-bg);
+    background-color: color-mix(
+      in oklab,
+      var(--surface-fill) var(--surface-row-alpha),
+      transparent
+    );
+  }
+
+  /* «Стекло»: плотность заливки ниже 100% (как в макете). CSS не умеет
+     сравнивать проценты, поэтому включение — отдельный класс на корне
+     (его ставит тот, кто управляет плотностью: панель/профиль темы, задача 03).
+     Размытие — из макета: панель 24px, строка 12px. */
+  .surface-glass .surface-panel,
+  .surface-panel.surface-glass {
+    background-color: color-mix(
+      in oklab,
+      var(--surface-fill) var(--surface-fill-alpha),
+      transparent
+    );
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+  }
+
+  .surface-glass .surface-row,
+  .surface-row.surface-glass {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
   }
 
   /* Ховер строки и ссылки в списке. Класс, а не `hover:bg-elevated/60`: одна
@@ -116,6 +162,20 @@
 
   .surface-hover:hover {
     background-color: var(--surface-hover-bg);
+  }
+}
+
+/* Браузер без `backdrop-filter` (старые Safari/Firefox): полупрозрачная
+   заливка без размытия читается как «мутная» — там остаётся сплошная.
+   Правило вне слоя намеренно: иначе оно проиграло бы правилам выше. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .surface-glass .surface-panel,
+  .surface-panel.surface-glass,
+  .surface-glass .surface-row,
+  .surface-row.surface-glass {
+    background-color: var(--surface-fill);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 
@@ -192,3 +252,299 @@
     @apply inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Наборы вида из макета /preview — продуктовые токены и классы (задача 02).
+
+   Перенесены: заливка поверхностей и её плотность (`fill-*`), цвет холста
+   (`wash-*`, `.page-bg-tint`), узоры (`pattern-*`), пять акцентов (`accent-*`)
+   и четыре шрифта (`font-*`). Имён с префиксом `mock-` в продукте нет:
+   `mock.css` остаётся независимым эталоном /preview и продуктовыми
+   страницами не подключается.
+
+   Почему всё это ВНЕ `@layer components`: роли темы объявлены выше без слоя
+   (`:where(:root:not(.dark))`), а любое правило из `@layer` проигрывает
+   unlayered-правилу независимо от специфичности. Классы ставятся на `<html>`
+   (панель настроек темы — задача 03), то есть на тот же элемент, где живут
+   роли, — в слое они бы не сработали вовсе. У `.accent-ink`/`.accent-solid`
+   причина та же, что и в макете: утилита `text-primary` лежит в слое утилит,
+   и unlayered-класс её перебивает.
+
+   Дефолт без настроек = «чистые темы»: плотность заливки 100%, узора нет
+   (`--pattern-opacity: 0`), акцент и шрифт — текущие продуктовые, холст —
+   текущий. Ни один класс ниже по умолчанию не применён.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Дефолты наборов ──────────────────────────────────────────────────
+   Нулевая специфичность (`:where`) намеренная: класс настройки на `<html>`
+   (0,1,0) и любой инлайновый стиль должны перебивать дефолт независимо от
+   порядка правил в файле. */
+:where(:root) {
+  /* Цвет заливки и её плотность. 100% — сплошная поверхность (вид как был),
+     ниже — полупрозрачная с размытием (класс `.surface-glass` на корне). */
+  --surface-fill: var(--ui-bg);
+  --surface-fill-alpha: 100%;
+  /* Строка внутри панели всегда легче панели — 0.72 от общей плотности.
+     `calc`, а не второй ползунок: значение считается из одного числа. */
+  --surface-row-alpha: calc(var(--surface-fill-alpha) * 0.72);
+
+  /* Холст для тонирования (`.page-bg-tint`): базовый цвет темы + доля пары
+     `--wash-a`/`--wash-b`. Без класса холст не меняется. */
+  --page-bg-tint: var(--color-slate-300);
+  --page-bg-tint-mix: 20%;
+
+  /* Прозрачность слоя узора (классы `pattern-*`). 0 — узора нет. */
+  --pattern-opacity: 0;
+
+  /* Акцент по умолчанию — текущий бренд, ступени те же, что у `.accent-indigo`:
+     `--accent-ink` — мелкий текст на подложке `bg-primary/10`,
+     `--accent-solid` — заливка залитых кнопок (оба проходят AA в обеих темах). */
+  --accent-ink: var(--color-brand-700);
+  --accent-solid: var(--color-brand-600);
+
+  /* Текст на плотной подложке акцента (`bg-primary-soft`: активный пункт рейла,
+     реплика в занятии). Без акцента — `--ui-primary`, то есть ровно прежний
+     `text-primary` (brand-600 в светлой, brand-400 в тёмной): дефолтный вид не
+     меняется. Под `.accent-*` переключается на `--accent-ink` — у акцента
+     `--ui-primary` стоит на яркой ступени (500/400) и для мелкого текста ниже AA. */
+  --accent-on-soft: var(--ui-primary);
+
+  /* Пара цветов фона: краска холста и узора. Классы `wash-*` её меняют. */
+  --wash-a: var(--ui-primary);
+  --wash-b: var(--ui-primary);
+}
+
+:where(:root.dark) {
+  /* Тёмные тона на пару ступеней светлее холста: при низкой плотности (18%)
+     панель должна быть светлее фона, иначе сливается с ним. */
+  --surface-fill: var(--color-slate-800);
+  --page-bg-tint: var(--color-slate-950);
+  --accent-ink: var(--color-brand-200);
+  --accent-solid: var(--color-brand-400);
+}
+
+/* Тёмные значения наборов записаны как `.класс:where(.dark, .dark *)`, а не
+   `.dark .класс`: класс живёт на `<html>` (панель настроек, задача 03), а
+   `<html>` не является потомком самого себя — селектор-потомок там не сработал
+   бы. `:where` держит специфичность на уровне базового класса (0,1,0), поэтому
+   побеждает порядок: тёмная строка идёт сразу за светлой. */
+
+/* ── Наборы заливки полей ─────────────────────────────────────────────
+   Класс задаёт только цвет (`--surface-fill`), плотность общая. Наборы не
+   пересекаются: пастель — светлая тема, глубокие тона — тёмная (у `theme`
+   цвет берётся из темы, поэтому он годится обеим). */
+.fill-theme { --surface-fill: var(--ui-bg); }
+.fill-mist { --surface-fill: var(--color-sky-50); }
+.fill-sand { --surface-fill: var(--color-stone-100); }
+.fill-mint { --surface-fill: var(--color-emerald-50); }
+.fill-lilac { --surface-fill: var(--color-brand-50); }
+.fill-graphite { --surface-fill: var(--color-zinc-800); }
+.fill-night { --surface-fill: var(--color-slate-800); }
+.fill-pine { --surface-fill: var(--color-emerald-900); }
+.fill-plum { --surface-fill: var(--color-brand-900); }
+
+/* ── Цвет фона: пара «основной + второй» ───────────────────────────────
+   Ею красится холст (`.page-bg-tint`) и краска узора (`pattern-*`). Пары
+   подобраны по оттенку и насыщенности: пастель для светлой темы, глубокие
+   тона для тёмной. */
+/* «Белый» (светлая) и «Чёрный» (тёмная) — чистый холст: цвет берётся целиком,
+   доля смеси 100%. */
+.wash-plain { --wash-a: var(--color-white); --wash-b: var(--color-white); --page-bg-tint-mix: 100%; }
+.wash-plain:where(.dark, .dark *) { --wash-a: var(--color-black); --wash-b: var(--color-black); --page-bg-tint-mix: 100%; }
+
+.wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
+.wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
+.wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
+.wash-sky { --wash-a: var(--color-sky-300); --wash-b: var(--color-brand-200); }
+.wash-graphite { --wash-a: var(--color-slate-300); --wash-b: var(--color-zinc-200); }
+.wash-graphite:where(.dark, .dark *) { --wash-a: var(--color-slate-700); --wash-b: var(--color-zinc-700); }
+
+.wash-indigo { --wash-a: var(--color-brand-700); --wash-b: var(--color-violet-700); }
+.wash-pine { --wash-a: var(--color-emerald-700); --wash-b: var(--color-teal-700); }
+.wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
+.wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
+
+/* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх цвета
+   холста темы (`--page-bg-tint`), доля — `--page-bg-tint-mix` (20%).
+   Никакого градиента и пятен: «разводы» читаются как дефект отрисовки. */
+.page-bg-tint {
+  background-color: color-mix(
+    in oklab,
+    var(--wash-a) var(--page-bg-tint-mix),
+    var(--page-bg-tint)
+  );
+}
+
+/* ── Узоры фона: только градиенты и маска, без картинок ────────────────
+   Цвет — `--wash-a` выбранной пары, прозрачность — `--pattern-opacity`.
+   Слой лежит поверх холста и под контентом; клики не перехватывает и
+   горизонтального скролла не создаёт (если страница положит его абсолютом
+   в ограниченный контейнер). */
+.pattern {
+  opacity: var(--pattern-opacity);
+  pointer-events: none;
+}
+
+.pattern-dots {
+  background-image: radial-gradient(circle, var(--wash-a) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+}
+
+.pattern-grid {
+  background-image:
+    linear-gradient(to right, var(--wash-a) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wash-a) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.pattern-diagonal {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--wash-a) 0 1px,
+    transparent 1px 12px
+  );
+}
+
+.pattern-rings {
+  background-image: repeating-radial-gradient(
+    circle at 30% 30%,
+    var(--wash-a) 0 1px,
+    transparent 1px 28px
+  );
+}
+
+/* Зерно: цветной слой, вырезанный шумом feTurbulence (маска по яркости). */
+.pattern-grain {
+  background-color: var(--wash-a);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── Основной цвет: пять акцентов ─────────────────────────────────────
+   Только сам акцент: бледных тонов нет — в светлой теме ступени те же по
+   насыщенности, что в тёмной. Три переменные на акцент:
+
+   `--ui-primary`        — сам цвет (кружки-образцы, иконки, заливки, полосы);
+   `--accent-ink`        — тот же оттенок, но достаточно тёмный/светлый для
+                           мелкого текста на подложке `bg-primary/10` (активный
+                           раздел, выбранный чип);
+   `--accent-solid`      — заливка кнопок с текстом из `--ui-text-inverted`.
+                           В светлой теме белый текст на яркой ступени
+                           (teal-500, emerald-500, orange-500) не проходит AA,
+                           поэтому кнопка берёт ступень глубже, а не весь акцент.
+                           В тёмной теме текст инвертирован (тёмный), яркая
+                           ступень для него лучше.
+                           Проверено для всех пяти акцентов в обеих темах:
+                           светлая 5.47–8.47:1 (белый текст на заливке),
+                           тёмная 5.98–9.59:1 (slate-900 на заливке); мелкий
+                           текст `--accent-ink` на `bg-primary/10` —
+                           4.68–7.52:1 (светлая) и 6.44–9.46:1 (тёмная),
+                           везде ≥ 4.5:1.
+   ---------------------------------------------------------------------- */
+/* Подложка акцента (`--ui-primary-soft`) и текст на ней (`--accent-on-soft`)
+   тоже переключаются вместе с оттенком: подложка оставалась индиго-50/950, и на
+   бирюзовом или оранжевом акценте читалась как чужая краска. Светлая — 50-я
+   ступень палитры акцента (плотный тон, не alpha — `DESIGN.md` §2), тёмная — 950-я.
+   У коричневого в палитре только 300–700 (как в макете), поэтому его 50/950
+   получаются смешением: цвет остаётся производной от акцента, новых красок нет.
+   Пары проверены: `--accent-ink` на своей подложке — светлая 4.92–7.47:1,
+   тёмная 9.18–11.87:1, везде ≥ 4.5:1. */
+.accent-indigo {
+  --ui-primary: var(--color-brand-500);
+  --ui-primary-soft: var(--color-brand-50);
+  --accent-ink: var(--color-brand-700);
+  --accent-on-soft: var(--accent-ink);
+  --accent-solid: var(--color-brand-600);
+}
+.accent-indigo:where(.dark, .dark *) {
+  --ui-primary: var(--color-brand-400);
+  --ui-primary-soft: var(--color-brand-950);
+  --accent-ink: var(--color-brand-200);
+  --accent-solid: var(--color-brand-400);
+}
+
+.accent-teal {
+  --ui-primary: var(--color-teal-500);
+  --ui-primary-soft: var(--color-teal-50);
+  --accent-ink: var(--color-teal-700);
+  --accent-on-soft: var(--accent-ink);
+  --accent-solid: var(--color-teal-700);
+}
+.accent-teal:where(.dark, .dark *) {
+  --ui-primary: var(--color-teal-400);
+  --ui-primary-soft: var(--color-teal-950);
+  --accent-ink: var(--color-teal-200);
+  --accent-solid: var(--color-teal-400);
+}
+
+.accent-green {
+  --ui-primary: var(--color-emerald-500);
+  --ui-primary-soft: var(--color-emerald-50);
+  --accent-ink: var(--color-emerald-700);
+  --accent-on-soft: var(--accent-ink);
+  --accent-solid: var(--color-emerald-700);
+}
+.accent-green:where(.dark, .dark *) {
+  --ui-primary: var(--color-emerald-400);
+  --ui-primary-soft: var(--color-emerald-950);
+  --accent-ink: var(--color-emerald-200);
+  --accent-solid: var(--color-emerald-400);
+}
+
+.accent-brown {
+  --ui-primary: var(--color-brown-500);
+  --ui-primary-soft: color-mix(in oklab, var(--color-brown-300) 20%, var(--color-white));
+  --accent-ink: var(--color-brown-700);
+  --accent-on-soft: var(--accent-ink);
+  --accent-solid: var(--color-brown-700);
+}
+.accent-brown:where(.dark, .dark *) {
+  --ui-primary: var(--color-brown-400);
+  --ui-primary-soft: color-mix(in oklab, var(--color-brown-700) 35%, var(--color-black));
+  --accent-ink: var(--color-brown-300);
+  --accent-solid: var(--color-brown-400);
+}
+
+.accent-orange {
+  --ui-primary: var(--color-orange-500);
+  --ui-primary-soft: var(--color-orange-50);
+  --accent-ink: var(--color-orange-700);
+  --accent-on-soft: var(--accent-ink);
+  --accent-solid: var(--color-orange-800);
+}
+.accent-orange:where(.dark, .dark *) {
+  --ui-primary: var(--color-orange-400);
+  --ui-primary-soft: var(--color-orange-950);
+  --accent-ink: var(--color-orange-300);
+  --accent-solid: var(--color-orange-400);
+}
+
+/* Залитая кнопка: локально подменяет акцент на «твёрдую» ступень, поэтому
+   текст на ней проходит AA, а кружки-образцы в панели остаются яркими.
+   Fallback — только страховка, если `.accent-*` почему-то не дойдёт: ссылка
+   на `--ui-primary` здесь была бы самоссылкой (custom property через саму
+   себя = invalid at computed-value time), и заливка пропала бы. */
+.accent-solid { --ui-primary: var(--accent-solid, var(--color-brand-600)); }
+
+/* Текст акцентным оттенком (активный раздел, выбранный чип, плашка «сейчас»).
+   Значение — `--accent-ink`: он подобран под подложку `bg-primary/10`, тогда
+   как `--ui-primary` для мелкого текста местами ниже AA. */
+.accent-ink { color: var(--accent-ink, var(--ui-primary)); }
+
+/* Текст на плотной подложке акцента (`bg-primary-soft`): активный пункт рейла,
+   своя реплика в занятии. Значение — `--accent-on-soft`: без акцента это
+   `--ui-primary` (вид не меняется), под `.accent-*` — `--accent-ink`. Отдельный
+   токен, а не `.accent-ink`, именно ради дефолта: у `--accent-ink` светлая
+   ступень на шаг темнее (`brand-700` против `brand-600`), и активный пункт без
+   настроек выглядел бы иначе. */
+.accent-on-soft { color: var(--accent-on-soft, var(--ui-primary)); }
+
+/* ── Шрифты-кандидаты ─────────────────────────────────────────────────
+   Файлы раздаются с нашего домена через `@nuxt/fonts` (в `nuxt.config.ts`
+   уже включены Manrope, Rubik, Nunito Sans, Plus Jakarta Sans, subsets
+   latin + cyrillic) — запросов в Google из браузера нет. Класс меняет
+   `--font-sans` на `<html>`; продуктовый шрифт — Rubik (дефолт `@theme`). */
+.font-manrope { --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif; }
+.font-rubik { --font-sans: 'Rubik', ui-sans-serif, system-ui, sans-serif; }
+.font-nunito { --font-sans: 'Nunito Sans', ui-sans-serif, system-ui, sans-serif; }
+.font-jakarta { --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif; }

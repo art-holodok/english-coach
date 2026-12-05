@@ -29,8 +29,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 ├── app/
 │   ├── app.vue                 # Корень: брендинг (useHead) + NuxtLayout/NuxtPage
 │   ├── app.config.ts           # Смысловой слой дизайн-системы: роли цветов + дефолты компонентов
-│   ├── assets/css/main.css     # Токены (@theme static): шрифты, палитра, радиус, контрастные ступени
-│   ├── assets/css/mock.css     # Макетный слой: заливки/фоны/узоры/шрифты ТОЛЬКО для /preview
+│   ├── assets/css/main.css     # Токены (@theme static) + наборы вида продукта: шрифты, палитра, радиусы,
+│   │                           #   заливка поверхностей и плотность, фоны/узоры, 5 акцентов, 4 шрифта
+│   ├── assets/css/mock.css     # Макетный слой /preview: импортируется страницей (в продукте не подключается)
 │   ├── pages/
 │   │   ├── index.vue           # «Сегодня»: гостю — публичная карточка (SSR user count), вошедшему — дашборд по макету (components/today/*)
 │   │   ├── login.vue           # Форма входа (middleware: guest)
@@ -151,7 +152,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Токены (`@theme static`) | `app/assets/css/main.css` — шрифты, палитра, радиусы, роли тем |
 | Поверхности (классы) | `app/assets/css/main.css`, `@layer components`: `.surface-panel` / `.surface-row` / `.surface-hover` + токены `--surface-panel-*`, `--surface-row-*`, `--surface-hover-bg`, `--radius-panel/row` |
 | Роли и дефолты компонентов | `app/app.config.ts` — `ui.colors` и `ui.card` (карточка получает вид панели один раз на весь `UCard`, а не на экранах) |
-| Витрина-эталон вида | `app/pages/design.vue` (`/design`) — в т. ч. образцы панели, строки с ховером и карточки |
+| Наборы вида (заливка, фоны, узоры, акценты, шрифты) | `app/assets/css/main.css`, блок «Наборы вида» — вне `@layer` (см. ниже) |
+| Витрина-эталон вида | `app/pages/design.vue` (`/design`) — в т. ч. образцы панели, строки с ховером, карточки, плотности заливки, узоров, акцентов и шрифтов |
 | Тема в SSR | `plugins/color-mode-ssr.ts` + `app/composables/useThemeMode.ts` |
 
 Правило одно: **панель экрана и карточка — один слой** (радиус 28px, граница, внутренняя
@@ -159,6 +161,86 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 ховер строки/ссылки — `.surface-hover`, а не `hover:bg-elevated/60`. Экран вид карточки
 не переопределяет. Подробности и грабли — `DESIGN.md` §1; совпадение чисел с токенами
 держит e2e `design-surfaces` (`docs/testing.md`).
+
+### Наборы вида: заливка, фоны, узоры, акценты, шрифты (задача 02)
+
+Всё «макетное» разнообразие перенесено из `mock.css` в продуктовые токены и классы
+`main.css` — **без префикса `mock-`** и числами макета. `mock.css` продукт не
+импортирует: его подключает сама страница примерки (`pages/preview.vue`), поэтому
+`/preview` остаётся независимым эталоном для сверки, а не источником вида продукта.
+
+| Что | Токены | Классы (ставятся на `<html>`) |
+|---|---|---|
+| Заливка поверхностей и её плотность | `--surface-fill`, `--surface-fill-alpha`, `--surface-row-alpha` (= `calc(--surface-fill-alpha * 0.72)`), `--surface-panel-bg` = `--surface-fill`, `--surface-row-bg` | `fill-theme`, `fill-mist`, `fill-sand`, `fill-mint`, `fill-lilac` (светлая), `fill-graphite`, `fill-night`, `fill-pine`, `fill-plum` (тёмная) |
+| Полупрозрачные поверхности («стекло») | те же | `.surface-glass` (на корне; панель — `blur(24px)`, строка — `blur(12px)`) |
+| Цвет холста | `--wash-a`, `--wash-b`, `--page-bg-tint`, `--page-bg-tint-mix` | `wash-plain`, `wash-lavender`, `wash-mint`, `wash-sand`, `wash-sky`, `wash-graphite` (светлая), `wash-indigo`, `wash-pine`, `wash-amber`, `wash-berry` (тёмная) + `.page-bg-tint` |
+| Узоры фона | `--pattern-opacity`, `--wash-a` (краска) | `pattern-dots`, `pattern-grid`, `pattern-diagonal`, `pattern-rings`, `pattern-grain` + базовый `.pattern` (opacity + `pointer-events: none`) |
+| Акцент | `--accent-ink`, `--accent-solid` (+ `--ui-primary`) | `accent-indigo`, `accent-teal`, `accent-green`, `accent-brown`, `accent-orange`, а также `.accent-ink` (текст) и `.accent-solid` (залитая кнопка) |
+| Шрифт | `--font-sans` | `font-rubik` (дефолт), `font-manrope`, `font-nunito`, `font-jakarta` |
+| Коричневый акцент | `--color-brown-300…700` в `@theme static` | `accent-brown` |
+
+- **Дефолт без настроек = «чистые темы»**: `--surface-fill` = `--ui-bg` (светлая) /
+  `slate-800` (тёмная), плотность `100%` (панель сплошная, `backdrop-filter` нет),
+  `--pattern-opacity: 0` (слой узора не рисуется), акцент и шрифт — текущие продуктовые,
+  холст — текущий. Ни один класс по умолчанию не применён; визуальные эталоны
+  (`test:visual`) от переноса не меняются.
+- **Почему блок «Наборы вида» лежит вне `@layer components`**: роли темы
+  (`--ui-primary` и т.п.) объявлены в `main.css` **без слоя** — `:where(:root:not(.dark))`.
+  Любое правило из `@layer` проигрывает unlayered-правилу независимо от специфичности,
+  поэтому классы, которые ставятся на `<html>` (туда же, где роли), в слое просто не
+  сработали бы. По той же причине `.accent-ink`/`.accent-solid` вне слоя: утилита
+  `text-primary` лежит в слое утилит, и unlayered-класс её перебивает.
+- **Дефолты наборов — с нулевой специфичностью** (`:where(:root)`, `:where(:root.dark)`):
+  тогда класс настройки или инлайновое значение перебивают дефолт независимо от порядка
+  правил в файле. Тёмные значения записаны как `.класс:where(.dark, .dark *)`, а не
+  `.dark .класс`: класс стоит на `<html>`, а он не является потомком самого себя.
+- **Плотность заливки < 100%** включает «стекло» классом `.surface-glass` на корне:
+  CSS не умеет сравнивать проценты, поэтому включение — отдельный класс (его ставит
+  панель настроек темы, задача 03), а не значение переменной. Без `backdrop-filter`
+  (`@supports not (…)`) остаётся сплошная заливка.
+- **Пять акцентов проходят AA в обеих темах**: мелкий текст `--accent-ink` на подложке
+  `bg-primary/10` — 4.68–7.52:1 (светлая) и 6.44–9.46:1 (тёмная); текст на залитой
+  кнопке `--accent-solid` — 5.47–8.47:1 (белый) и 5.98–9.59:1 (`slate-900`). Проверка —
+  `scripts/design-check.mjs --accent <indigo|teal|green|brown|orange>`: класс `accent-*`
+  ставится на `<html>` до замеров axe (снимки получают суффикс `-accent-<id>`).
+- **`.surface-panel`/`.surface-row` читают заливку из токенов**: при `100%` фон —
+  сплошной `--surface-fill` (плюс `--surface-panel-border`/`--surface-panel-ring` как
+  раньше), ниже — `color-mix(in oklab, var(--surface-fill) var(--surface-fill-alpha),
+  transparent)`. Строка всегда легче панели: доля — `--surface-row-alpha`. Формула строки
+  посчитана на самом элементе, поэтому плотность, заданная в поддереве (образец на
+  витрине, предпросмотр в панели), работает локально.
+- **Витрина `/design`** показывает наборы собой (секция «Поверхности»: плотность
+  100/72/18%, пять узоров, кружки пяти акцентов с названиями и парой «текст на подложке +
+  залитая кнопка», четыре шрифта): классы ставятся на образцы, глобально ничего не
+  включается.
+
+### Правило CSS-слоёв: `mock.css` — только `/preview` и **без `@layer`**
+
+Регрессия 2026-12-05 (задача 02), стоит помнить перед любой правкой стилей:
+
+- **Подключение**: `nuxt.config.ts` → `css: ['~/assets/css/main.css']` — это единственный глобальный
+  файл. `mock.css` импортирует **только страница** (`pages/preview.vue`: `import '~/assets/css/mock.css'`),
+  глобально он не подключён нигде и в продукт не попадает.
+- **Его правила обязаны быть unlayered** (сейчас так и есть, «ВАЖНО» в шапке файла). Обёртка
+  `@layer components { … }` в нём **фиксировала порядок слоёв** (`theme → components → base →
+  properties → utilities`) для всего документа: в dev `mock.css` попадает в документ раньше
+  `main.css`, и preflight из `base` (`* { border: 0 solid }`) гасил все `border` продукта —
+  `.surface-panel`, `.surface-row`, `.surface-card`, `.surface-muted`, `.input-base`,
+  `.btn-secondary` — на **всех** страницах, хотя `mock.css` там даже не подключён.
+- **Канонический порядок в продукте**: `theme → base → components → utilities` — его задают
+  импорты `main.css` (`@import "tailwindcss"` + `@import "@nuxt/ui"`). Ни один файл,
+  подключаемый отдельно (`<link>`, `import` в компоненте), не должен объявлять свой `@layer`:
+  порядок объявляется один раз на документ — тем, кто сделал это первым.
+- **Цена unlayered**: утилиты Tailwind такие классы не перебивают. На элементе с классом из
+  `mock.css` не задавайте утилиту того же свойства (границы, фон, радиус, `backdrop-filter`,
+  `opacity`) — на `/preview` таких сочетаний нет. В `main.css` по той же причине вне слоя лежат
+  «Наборы вида» и `.accent-ink`/`.accent-solid` (см. ниже).
+- **Проверка, что не вернулось**: e2e `theme-tokens.spec.ts` (кейс `/` вошедшим — рамка 1px у
+  `.surface-panel`) и `design-surfaces.spec.ts`; запуск — `docs/testing.md`.
+
+Числа наборов держит e2e `theme-tokens.spec.ts` (6 кейсов: дефолт, плотность, акценты, шрифты,
+узор, главная вошедшим; форматы цветов — через пробник, не под `rgb`), поверхности —
+`design-surfaces.spec.ts` — подробности в `docs/testing.md`.
 
 Проверка перед сдачей — `npm run design:check:local` (3 страницы × 390/768/1440 × light/dark + axe).
 Авторизованные разделы (`/cards`, `/chat`, …) гостевой прогон не открывает — для них `npm run design:check:local:auth`.
@@ -292,8 +374,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Файл | Роль |
 |---|---|
 | `app/pages/preview.vue` | композиция макета + панель примерки (`UPopover`, `chipClass()`, `aria-pressed`) |
-| `app/assets/css/mock.css` | макетная палитра: `fill-*`, `wash-*`, `mock-bg-tint`, `mock-pattern-*`, `accent-*` (+ `accent-solid`, `accent-ink`), `font-*`, `--mock-page-bg` |
+| `app/assets/css/mock.css` | макетная палитра: `fill-*`, `wash-*`, `mock-bg-tint`, `mock-pattern-*`, `accent-*` (+ `accent-solid`, `accent-ink`), `font-*`, `--mock-page-bg`. Правила — **вне `@layer`**, см. «Правило CSS-слоёв» выше |
 | `public/mock/bg-photo.jpg` | демо-фон режима «Изображение» |
+
+`mock.css` подключается **самой страницей** (`import '~/assets/css/mock.css'` в
+`preview.vue`), а не через `main.css` и не глобально (`nuxt.config.ts` → `css: ['~/assets/css/main.css']`):
+в продукте этого файла нет, поэтому классы `mock-*` ни на один продуктовый экран не попадают
+(перенос значений — блок «Наборы вида» в `main.css`, имена без префикса `mock-`). Его правила при этом
+**намеренно вне `@layer`** — иначе они задавали бы порядок слоёв всему документу и гасили `border`
+продукта (регрессия 2026-12-05, разбор — «Правило CSS-слоёв» выше).
 
 **Дефолт — две чистые темы**: белый холст со светлыми карточками и чёрный холст с
 графитовыми карточками (`fill: theme` / `night`), плотность 100% (поверхности непрозрачные),

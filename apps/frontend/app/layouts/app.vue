@@ -285,7 +285,7 @@ onUnmounted(() => {
               :to="section.to"
               :aria-current="isActive(section.to) ? 'page' : undefined"
               class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
-              :class="isActive(section.to) ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:text-highlighted'"
+              :class="isActive(section.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted'"
             >
               <UIcon :name="section.icon" class="size-4 shrink-0" aria-hidden="true" />
               <span class="truncate">{{ section.label }}</span>
@@ -310,7 +310,7 @@ onUnmounted(() => {
             :to="link.to"
             :aria-current="isActive(link.to) ? 'page' : undefined"
             class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
-            :class="isActive(link.to) ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:text-highlighted'"
+            :class="isActive(link.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted'"
           >
             <UIcon :name="link.icon" class="size-4 shrink-0" aria-hidden="true" />
             <span class="truncate">{{ link.label }}</span>

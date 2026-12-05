@@ -43,6 +43,43 @@ const typeScale = [
 const buttonColors = ['primary', 'secondary', 'success', 'warning', 'error', 'info', 'neutral'] as const;
 const buttonVariants = ['solid', 'outline', 'soft', 'subtle', 'ghost', 'link'] as const;
 
+/* ── Наборы вида (задача 02): плотность заливки, узоры, акценты, шрифты ──
+   Витрина показывает их собой: классы ставятся на образцы, а не на `<html>`,
+   поэтому глобально ничего не включается. Значения (цвета, проценты) живут
+   в токенах `main.css` («Наборы вида»), в разметке нет ни одного hex-цвета. */
+const fillDensities = [
+  { value: 100, label: '100%', glass: false, note: 'сплошная — дефолт продукта' },
+  { value: 72, label: '72%', glass: true, note: 'стекло: размытие 24px' },
+  { value: 18, label: '18%', glass: true, note: 'стекло: почти прозрачная' },
+] as const;
+
+const showcasePatterns = [
+  { id: 'dots', label: 'Точки' },
+  { id: 'grid', label: 'Сетка' },
+  { id: 'diagonal', label: 'Диагональ' },
+  { id: 'rings', label: 'Кольца' },
+  { id: 'grain', label: 'Зерно' },
+] as const;
+
+/** Акценты: у каждого две пары текста, которые держит AA (`--accent-ink`/`--accent-solid`). */
+const showcaseAccents = [
+  { id: 'indigo', label: 'Индиго' },
+  { id: 'teal', label: 'Бирюзовый' },
+  { id: 'green', label: 'Зелёный' },
+  { id: 'brown', label: 'Коричневый' },
+  { id: 'orange', label: 'Оранжевый' },
+] as const;
+
+const showcaseFonts = [
+  { id: 'rubik', label: 'Rubik', note: 'продуктовый (--font-sans)' },
+  { id: 'manrope', label: 'Manrope', note: 'кандидат' },
+  { id: 'nunito', label: 'Nunito Sans', note: 'кандидат' },
+  { id: 'jakarta', label: 'Plus Jakarta Sans', note: 'кандидат' },
+] as const;
+
+/** Прозрачность узора на образце: дефолт продукта — 0 (слой не рисуется). */
+const showcasePatternOpacity = '0.35';
+
 const demoUser = reactive({ login: 'student', password: 'secret', role: 'user' });
 const roleItems = [
   { label: 'Пользователь', value: 'user' },
@@ -614,6 +651,152 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <span>Строка списка — нажмите или наведите</span>
           <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
         </NuxtLink>
+      </div>
+
+      <!--
+        Плотность заливки: одна настройка на любой цвет, своя для светлой и тёмной
+        темы. 100% — сплошная панель (так продукт выглядит без настроек), ниже —
+        полупрозрачная с размытием. Подложка образцов тонированная (`wash-mint` +
+        `.page-bg-tint`) — иначе прозрачность на белом холсте не видна.
+        Набор заливки — `fill-theme` (цвет из темы): пастель `fill-mist` в тёмной
+        теме давала светлую панель с белым `text-highlighted` (1.06:1). Теперь
+        текст на образце читается в обеих темах при всех трёх плотностях
+        (5.5–17.8:1), цвет у трёх образцов один и тот же — меняется только плотность.
+      -->
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-sm font-medium text-highlighted">Плотность заливки: 100% / 72% / 18%</p>
+        <p class="mt-1 max-w-2xl text-xs text-muted">
+          Токены <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--surface-fill</code>
+          (цвет набора <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">fill-*</code>) и
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--surface-fill-alpha</code>
+          (плотность). При 100% панель сплошная и без размытия; ниже — полупрозрачная
+          с размытием, которое включает класс
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">surface-glass</code>
+          на корне (CSS не умеет сравнивать проценты). Строка внутри всегда легче панели:
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--surface-row-alpha</code>
+          — 0.72 от плотности.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+          <div
+            v-for="density in fillDensities"
+            :key="density.value"
+            class="wash-mint fill-theme page-bg-tint rounded-xl p-3"
+            :class="density.glass ? 'surface-glass' : ''"
+            :style="{
+              '--surface-fill-alpha': `${density.value}%`,
+              '--surface-row-alpha': `${Math.round(density.value * 0.72)}%`,
+            }"
+            :data-fill-density="density.value"
+          >
+            <div class="surface-panel p-3">
+              <p class="text-sm font-medium text-highlighted">{{ density.label }}</p>
+              <div class="surface-row mt-2 px-2 py-1 text-xs text-muted">строка внутри панели</div>
+              <p class="mt-2 text-xs text-muted">{{ density.note }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!--
+        Узор фона: только градиенты и SVG-маска, без картинок. Дефолт продукта —
+        прозрачность 0 (слоя нет вообще); на витрине прозрачность задана локально,
+        иначе образец был бы пустым. Цвет узора — пара `--wash-a`/`--wash-b`.
+      -->
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-sm font-medium text-highlighted">Узор фона</p>
+        <p class="mt-1 max-w-2xl text-xs text-muted">
+          Классы
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">pattern-dots / grid / diagonal / rings / grain</code>
+          и токен <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--pattern-opacity</code>
+          (по умолчанию 0 — узора нет). Цвет узора берётся из пары
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--wash-a</code> /
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--wash-b</code>
+          (классы <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">wash-*</code>),
+          холст — <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">page-bg-tint</code>.
+          Слой не перехватывает клики и не создаёт горизонтального скролла.
+        </p>
+        <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div v-for="pattern in showcasePatterns" :key="pattern.id">
+            <div class="wash-lavender page-bg-tint relative h-16 overflow-hidden rounded-lg border border-default">
+              <span
+                class="pattern absolute inset-0"
+                :class="`pattern-${pattern.id}`"
+                :style="{ '--pattern-opacity': showcasePatternOpacity }"
+                :data-pattern="pattern.id"
+                aria-hidden="true"
+              />
+            </div>
+            <p class="mt-1 text-xs text-muted">{{ pattern.label }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!--
+        Акценты: у каждого три переменные (`--ui-primary`, `--accent-ink`,
+        `--accent-solid`). Ниже ровно те две пары, по которым проверяется AA:
+        мелкий текст на подложке `bg-primary/10` и текст на залитой кнопке.
+      -->
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-sm font-medium text-highlighted">Акценты: 5 наборов, оба текста — AA</p>
+        <p class="mt-1 max-w-2xl text-xs text-muted">
+          Класс <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">accent-*</code>
+          на корне меняет <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--ui-primary</code>
+          (кружки, иконки, полосы),
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--accent-ink</code>
+          (мелкий текст на подложке) и
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--accent-solid</code>
+          (заливка залитой кнопки с инвертированным текстом). Контраст всех пяти в обеих
+          темах держит <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">design-check --accent &lt;id&gt;</code>.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div
+            v-for="accent in showcaseAccents"
+            :key="accent.id"
+            class="space-y-2 rounded-lg border border-default p-3"
+            :class="`accent-${accent.id}`"
+            :data-accent="accent.id"
+          >
+            <div class="flex items-center gap-2">
+              <span
+                class="size-5 shrink-0 rounded-full"
+                :style="{ backgroundColor: 'var(--ui-primary)' }"
+                aria-hidden="true"
+              />
+              <span class="truncate text-xs font-medium text-highlighted">{{ accent.label }}</span>
+            </div>
+            <p class="accent-ink w-fit rounded bg-primary/10 px-1.5 py-0.5 text-xs">{{ accent.id }}</p>
+            <UButton block class="accent-solid">{{ accent.label }}</UButton>
+          </div>
+        </div>
+      </div>
+
+      <!--
+        Шрифты: класс `font-*` меняет `--font-sans`, поэтому образцу нужен ещё и
+        `font-family: var(--font-sans)` — иначе он унаследовал бы шрифт страницы.
+      -->
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-sm font-medium text-highlighted">Шрифты: 4 кандидата</p>
+        <p class="mt-1 max-w-2xl text-xs text-muted">
+          Класс <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">font-*</code>
+          на корне меняет <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--font-sans</code>.
+          Все четыре раздаются локально (<code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">@nuxt/fonts</code>,
+          subsets latin + cyrillic) — запросов в Google нет. Продуктовый шрифт — Rubik.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            v-for="font in showcaseFonts"
+            :key="font.id"
+            class="rounded-lg border border-default p-3"
+            :class="`font-${font.id}`"
+            :style="{ fontFamily: 'var(--font-sans)' }"
+            :data-font="font.id"
+          >
+            <p class="text-xs uppercase tracking-wider text-muted">{{ font.label }}</p>
+            <p class="mt-1 text-lg font-medium text-highlighted">English Coach</p>
+            <p class="text-sm text-muted">Личный репетитор</p>
+            <p class="mt-1 text-xs text-muted">{{ font.note }}</p>
+          </div>
+        </div>
       </div>
     </section>
 

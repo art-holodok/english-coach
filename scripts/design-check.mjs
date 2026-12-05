@@ -36,6 +36,12 @@
  *   --json           вывести отчёт в JSON
  *   --resolve h:i    принудительный резолв домена (LAN/ZT-IP, как в ui-check)
  *   --auth           залогиниться админом перед обходом (иначе гость)
+ *   --accent <id>    акцент вида (indigo|teal|green|brown|orange): ставит класс
+ *                    `accent-<id>` на `<html>` ДО замеров — axe и раскладка
+ *                    проверяются на том же виде, что увидит человек с этим
+ *                    акцентом (панель настроек темы ставит класс туда же).
+ *                    Снимки получают суффикс `-accent-<id>`, чтобы не затирать
+ *                    комплект дефолтного вида.
  *   --login <l>      явный логин (вместе с --password; для отладки)
  *   --password <p>   явный пароль
  *
@@ -60,6 +66,15 @@ import AxeBuilder from '@axe-core/playwright';
 
 const opfs = parseArgs(process.argv.slice(2));
 
+/** Акценты вида (`accent-*` в `main.css`). Флаг `--accent` берёт один из них. */
+const ACCENTS = ['indigo', 'teal', 'green', 'brown', 'orange'];
+
+if (opfs.accent && !ACCENTS.includes(opfs.accent)) {
+  console.warn(
+    `⚠️  --accent ${opfs.accent}: нет в списке (${ACCENTS.join(', ')}) — проверяю как есть`,
+  );
+}
+
 function parseArgs(argv) {
   const out = {
     urls: [],
@@ -72,6 +87,7 @@ function parseArgs(argv) {
     out: 'screenshots/design',
     json: false,
     auth: false,
+    accent: '',
     login: '',
     password: '',
   };
@@ -80,6 +96,9 @@ function parseArgs(argv) {
     if (a === '--url') out.urls.push(argv[++i]);
     else if (a === '--label') out.label = argv[++i];
     else if (a === '--auth') out.auth = true;
+    // Акцент: любое значение, кроме пустого. Неизвестный id не падение — проверяем,
+    // что видит человек; список нужен только для предупреждения в выводе.
+    else if (a === '--accent') out.accent = argv[++i] ?? '';
     else if (a === '--login') out.login = argv[++i] ?? '';
     else if (a === '--password') out.password = argv[++i] ?? '';
     else if (a === '--widths') out.widths = argv[++i].split(',').map(Number);
@@ -277,7 +296,10 @@ const results = [];
 for (const url of opfs.urls) {
   for (const width of opfs.widths) {
     for (const theme of opfs.themes) {
-      const name = `${opfs.label ? opfs.label + '-' : ''}${slug(url)}-${width}-${theme}`;
+      // Имя проверки и снимка: с --accent получает суффикс, чтобы комплект
+      // дефолтного вида (и его скриншоты) не затирался прогоном по акцентам.
+      const baseName = `${opfs.label ? opfs.label + '-' : ''}${slug(url)}-${width}-${theme}`;
+      const name = opfs.accent ? `${baseName}-accent-${opfs.accent}` : baseName;
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       const host = new URL(url).hostname;
       await context.addCookies([{ name: 'nuxt-color-mode', value: theme, domain: host, path: '/' }]);
@@ -314,6 +336,14 @@ for (const url of opfs.urls) {
         const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
         status = response?.status() ?? 0;
         await page.waitForTimeout(1200);
+
+        // --accent: акцент ставится классом на <html> ДО замеров (axe и
+        // раскладка) — ровно так же, как это делает панель настроек темы
+        // (задача 03). Гидрация уже прошла, класс не снимется.
+        if (opfs.accent) {
+          await page.evaluate((id) => document.documentElement.classList.add(`accent-${id}`), opfs.accent);
+          await page.waitForTimeout(150);
+        }
         // Куда фактически попали: `--auth` должен открыть запрошенный раздел, а не `/login`.
         finalUrl = page.url();
         title = await page.title();
@@ -436,12 +466,19 @@ const warnings = results.filter((r) => r.violations.length > r.serious || r.layo
 if (opfs.json) {
   console.log(
     JSON.stringify(
-      { auth: { enabled: authEnabled, logins: loginLog }, results, problems: problems.length, warnings: warnings.length },
+      {
+        auth: { enabled: authEnabled, logins: loginLog },
+        accent: opfs.accent || null,
+        results,
+        problems: problems.length,
+        warnings: warnings.length,
+      },
       null,
       2,
     ),
   );
 } else {
+  if (opfs.accent) console.log(`🎨 Акцент: ${opfs.accent} (класс accent-${opfs.accent} на <html>)\n`);
   for (const r of results) {
     const ok =
       r.status === 200 &&
