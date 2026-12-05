@@ -330,20 +330,39 @@ async function reload(): Promise<void> {
   await refresh();
 }
 
-defineShortcuts(
-  {
+/**
+ * Шорткаты экрана.
+ *
+ * `Esc` объявлен **только пока открыты настройки**: Nuxt UI на каждом
+ * совпадении делает `preventDefault()`, а reka-ui закрывает слой лишь при
+ * `!defaultPrevented`. Безусловный `escape` съедал бы `Esc` у слоёв оболочки —
+ * например, у панели «Настройки вида» в шапке (`ThemePanel`): она оставалась бы
+ * открытой (критерий 13 задачи `03_theme_profiles_server`). Пока закрывать
+ * нечего, `Esc` остаётся им (шорткат самой оболочки в `layouts/app.vue` тоже
+ * условный — только на открытый drawer).
+ */
+type CardsShortcuts = Record<string, (() => void) | { handler: () => void }>;
+
+const shortcuts = computed<CardsShortcuts>(() => {
+  const config: CardsShortcuts = {
     space: () => primaryAction(),
     enter: () => primaryAction(),
     1: () => quickAction('again'),
     2: () => quickAction('hard'),
     3: () => quickAction('good'),
     4: () => quickAction('easy'),
-    escape: () => {
-      if (settingsOpen.value) settingsOpen.value = false;
-    },
-  },
-  { layoutIndependent: true },
-);
+  };
+  if (settingsOpen.value) {
+    config.escape = {
+      handler: () => {
+        settingsOpen.value = false;
+      },
+    };
+  }
+  return config;
+});
+
+defineShortcuts(shortcuts, { layoutIndependent: true });
 </script>
 
 <template>

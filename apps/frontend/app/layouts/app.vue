@@ -179,21 +179,37 @@ const paletteGroups = computed<PaletteGroup[]>(() => {
 });
 
 /**
- * Горячая клавиша палитры. `meta_k` в Nuxt UI сам превращается в Ctrl+K на
- * не-Mac: своих слушателей `keydown` не пишем. `usingInput: true` — чтобы
- * сочетание срабатывало и из поля ввода.
+ * Шорткаты оболочки.
+ *
+ * `meta_k` в Nuxt UI сам превращается в Ctrl+K на не-Mac: своих слушателей
+ * `keydown` не пишем. `usingInput: true` — чтобы сочетание срабатывало и из
+ * поля ввода.
+ *
+ * `escape` объявлен **только пока открыт мобильный drawer**, и это не
+ * оптимизация: Nuxt UI на каждом совпадении делает `preventDefault()`, а
+ * reka-ui закрывает слой лишь при `!defaultPrevented`. Безусловный обработчик
+ * съедал `Escape` у всех поповеров и диалогов оболочки: панель «Настройки вида»
+ * (`ThemePanel`) не закрывалась с клавиатуры (критерий 13 задачи
+ * `03_theme_profiles_server`), хотя это штатное поведение `UPopover`.
+ * Пока закрывать нечего, `Escape` остаётся слоям reka-ui; когда drawer открыт,
+ * поведение прежнее — закрыть его и вернуть фокус на «бургер».
  */
-defineShortcuts({
-  meta_k: {
-    handler: () => {
-      paletteOpen.value = !paletteOpen.value;
+type LayoutShortcuts = Record<string, { handler: () => void; usingInput?: boolean }>;
+
+const shortcuts = computed<LayoutShortcuts>(() => {
+  const config: LayoutShortcuts = {
+    meta_k: {
+      handler: () => {
+        paletteOpen.value = !paletteOpen.value;
+      },
+      usingInput: true,
     },
-    usingInput: true,
-  },
-  escape: () => {
-    if (railOpen.value) closeRail();
-  },
+  };
+  if (railOpen.value) config.escape = { handler: () => closeRail() };
+  return config;
 });
+
+defineShortcuts(shortcuts);
 
 /**
  * Закрытие мобильного drawer с возвратом фокуса на «бургер».
@@ -403,6 +419,11 @@ onUnmounted(() => {
               aria-keyshortcuts="Meta+K"
               @click="paletteOpen = true"
             />
+
+            <!-- Настройки вида (профили, акцент, заливка, фон, шрифт): кнопка
+                 справа от поиска, слева от темы. Панель живёт в поповере и
+                 правит `<html>`, поэтому её место — оболочка, а не экран. -->
+            <ThemePanel />
 
             <!-- Один компонент темы на всё приложение (русская подпись, 36×36). -->
             <ThemeToggle />

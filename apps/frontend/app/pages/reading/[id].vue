@@ -273,17 +273,6 @@ onBeforeUnmount(() => {
   void saveProgress(true);
 });
 
-/**
- * Esc закрывает оглавление и поповер слова. Стрелки и PageDown не перехватываем —
- * это штатная прокрутка браузера, и ломать её своими обработчиками нельзя (`DESIGN.md` §3).
- */
-defineShortcuts({
-  escape: () => {
-    tocOpen.value = false;
-    closeLookup(false);
-  },
-});
-
 /* ───────────────────────── слово в контексте ───────────────────────── */
 
 /**
@@ -398,6 +387,32 @@ function closeLookup(remember = true): void {
   picked.value = null;
   anchor.value = null;
 }
+
+/**
+ * `Esc` закрывает оглавление и поповер слова — но только пока есть что закрывать.
+ * Стрелки и PageDown не перехватываем — это штатная прокрутка браузера, и ломать
+ * её своими обработчиками нельзя (`DESIGN.md` §3).
+ *
+ * Почему условно: Nuxt UI на каждом совпадении шортката делает `preventDefault()`,
+ * а reka-ui закрывает слой лишь при `!defaultPrevented`. Безусловный `escape`
+ * съедал бы клавишу у слоёв оболочки — например, панель «Настройки вида» в шапке
+ * (`ThemePanel`) не закрывалась бы с клавиатуры (критерий 13 задачи
+ * `03_theme_profiles_server`). Пока закрывать нечего, `Esc` остаётся им.
+ */
+const escapeShortcuts = computed(() =>
+  tocOpen.value || popoverOpen.value || drawerOpen.value
+    ? {
+        escape: {
+          handler: () => {
+            tocOpen.value = false;
+            closeLookup(false);
+          },
+        },
+      }
+    : {},
+);
+
+defineShortcuts(escapeShortcuts);
 
 /**
  * Пользователь ткнул в слово или выделил фразу.

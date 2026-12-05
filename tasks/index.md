@@ -7,7 +7,6 @@
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 
-1. [03_theme_profiles_server.md](todo/03_theme_profiles_server.md) — кастомизация темы в финале: профили на сервере (≤ 3, `409` на 4-й), активный профиль на устройстве (cookie, SSR), панель настроек в шапке, загрузка своего фото фона (2 МБ, `POST /api/files`), `DESIGN.md` §1–2 + D30, e2e `theme-profiles`
 
 ## NeedInfo
 <!-- задачи, ожидающие ответа. Вопросы — внутри файла -->
@@ -19,6 +18,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [03_theme_profiles_server.md](done/03_theme_profiles_server.md) — профили вида на сервере (≤3, `409` на 4-й), активный профиль в cookie на устройстве с SSR-применением, панель «Настройки вида» в шапке, фото фона 2 МБ (`POST /api/files`, локальный fallback без S3), `DESIGN.md` §1–2 + D30, e2e `theme-profiles` (2026-12-05)
 - [02_mockup_surfaces_tokens.md](done/02_mockup_surfaces_tokens.md) — поверхности по макету: токены `main.css` (заливка + плотность/blur, `wash-*`, `.page-bg-tint`, `pattern-*`, 5 акцентов AA, 4 шрифта), `mock.css` только для `/preview`, витрина `/design`, e2e `theme-tokens` (2026-12-05)
 - [01_mockup_shell_layout.md](done/01_mockup_shell_layout.md) — оболочка строго по макету `/preview`: рейл 240px всегда виден, шапка-строка (раздел/дата/поиск/тема/аватар), профиль внизу рейла, скролл только в `main`, мобильный drawer; состояния рейла удалены, e2e `shell-rail` (2026-12-05)
 - [03_design_visual_baseline.md](done/03_design_visual_baseline.md) — скриншот-эталоны Playwright (6 снимков: `/`, `/cards`, `/design`), `npm run test:visual` / `test:visual:update` (2026-12-04)

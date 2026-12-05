@@ -23,9 +23,10 @@
 ### FilesModule
 
 - `file.service.ts` — `uploadFileWithRandomName()`, `uploadFile()`, `getFileStream()`, `deleteFile()`, `getSignedDownloadUrl()` (presigned GET), `getPresignedUploadUrl()` (presigned PUT без объекта-маркера), `updateFileMeta()`, `getFileSize()`, `getFileInfo()`, `listFiles()`
-- `files.controller.ts` — все эндпоинты `/api/files/*` (JWT)
+- `files.controller.ts` — все эндпоинты `/api/files/*` (JWT); лимиты загрузки: тело до `MAX_UPLOAD_BYTES` (100 МБ), а для `image/*` — только png/jpeg/webp (`ALLOWED_IMAGE_TYPES`) и не больше `MAX_IMAGE_BYTES` (2 МБ → `413`, чужой тип → `400` с русским текстом)
 - `entities/file.entity.ts` — таблица `file` (fileKey unique, originalName, size, contentType, inStorage, userId, createdAt, updatedAt)
-- `s3.config.ts` — `loadS3ConfigFromEnv()` (читает `S3_*` env, `useFactory` в модуле)
+- `s3.config.ts` — `loadS3ConfigFromEnv()` (читает `S3_*` env, `useFactory` в модуле), `isS3Configured()` — выбор режима
+- `local-storage.ts` — локальный резерв: `uploadsDir()` (по умолчанию `apps/backend/data/uploads`), `saveLocalFile()`, `createLocalReadStream()`, `localFileSize()`, `removeLocalFile()`; используется, когда S3 не настроен (dev/e2e), presigned-ручки тогда → `501`
 - `file.utils.ts` — `buildContentDisposition()` (RFC 5987 кодирование имён)
 - `dto/` — `ListFilesQueryDto`, `PresignedUploadRequestDto`, `PresignedDownloadQueryDto`, `UpdateFileMetaRequestDto`
 - AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), без sharp/ресайза
@@ -89,6 +90,16 @@
 - `dto/progress.dto.ts` — `ListErrorsQueryDto` (topic/`sinceDays`/limit/offset), `CreateEssayDistillDto` (`text` ≤8000)
 - `dto/drill.dto.ts` — `DrillTasksQueryDto`, `AttemptDrillDto` (`answers[]` по `eventId` **или** `templateIndex`, `answer` ≤ 300)
 - Миграции: `migrations/1796600000000-AddErrorTracking.ts` (4 таблицы + `learner_profile.level_signals_json`), `migrations/1796700000000-AddDrillAttempts.ts` (`drill_attempts` + уникальный ключ `(topic_code, started_at)`)
+
+### ThemeProfilesModule
+
+- `theme-profiles.service.ts` — `list()` (порядок `id ASC`, отдаёт `{ items, limit }`), `create()` (`THEME_PROFILE_LIMIT = 3` — счёт после `trim`, 4-й → `409 { code: 'PROFILE_LIMIT' }`), `update()` (`name?`/`settings?`, настройки сливаются с текущими), `remove()`; чужой/несуществующий id → `404 THEME_PROFILE_NOT_FOUND`; везде `where: { id, userId }` — изоляция по пользователю
+- `theme-profiles.controller.ts` — `GET/POST/PATCH/DELETE /api/theme-profiles` (JWT на контроллере); «сделать активным» ручки нет — активный профиль живёт на устройстве (cookie `theme_profile`)
+- `theme-tune.ts` — белый список настроек и `normalizeThemeTune()`/`parseThemeTune()` (`DEFAULT_TUNE`): неизвестное или битое → дефолт. **Зеркало** фронтового `app/utils/theme-tune.ts` — при правке контракта меняются оба файла
+- `dto/create-theme-profile.dto.ts` / `dto/update-theme-profile.dto.ts` — `name` (1–40 после `trim`), `settings` — `Record<string, unknown>` (намеренно не вложенный DTO: мусор в настройках — не `400`, а дефолт)
+- `entities/theme-profile.entity.ts` — таблица `theme_profiles` (`user_id` FK → `user` CASCADE, индекс `IDX_theme_profiles_user_id`, `name` varchar(40), `settings_json` text)
+- Миграция: `migrations/1796800000000-AddThemeProfiles.ts`
+- Профили не трогают `files`: фото (`settings.photo = { fileId, url }`) при удалении профиля остаётся
 
 ### AppOpensModule
 

@@ -27,6 +27,25 @@ function parseIntOrDefault(value: string | undefined, defaultValue: number): num
   return Number.isFinite(n) && n > 0 ? n : defaultValue;
 }
 
+/**
+ * Задан ли S3 целиком.
+ *
+ * Если хотя бы одно из четырёх обязательных значений пусто (`endpoint`, `bucket`,
+ * `accessKey`, `secretKey`) — S3 использовать нельзя (SDK падает на валидации
+ * команды: `No value provided for input HTTP label: Bucket`). В этом случае
+ * `FileService` переключается на локальный диск (`files/local-storage.ts`):
+ * dev/e2e-стенд работает без MinIO. Прод задаёт все четыре значения —
+ * поведение там не меняется.
+ */
+export function isS3Configured(config: S3Config): boolean {
+  return Boolean(
+    (config.endpoint || '').trim() &&
+      (config.bucket || '').trim() &&
+      (config.accessKey || '').trim() &&
+      (config.secretKey || '').trim(),
+  );
+}
+
 export function loadS3ConfigFromEnv(): S3Config {
   const endpoint = process.env.S3_ENDPOINT || '';
   const publicUrl = process.env.S3_PUBLIC_URL || endpoint;

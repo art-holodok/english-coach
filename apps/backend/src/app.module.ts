@@ -15,6 +15,7 @@ import { LlmModule } from './llm/llm.module';
 import { ProfileModule } from './profile/profile.module';
 import { ChatModule } from './chat/chat.module';
 import { ErrorsModule } from './errors/errors.module';
+import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -35,6 +36,7 @@ import { UsersService } from './users/users.service';
     ProfileModule,
     ChatModule,
     ErrorsModule,
+    ThemeProfilesModule,
   ],
 })
 export class AppModule implements OnModuleInit {

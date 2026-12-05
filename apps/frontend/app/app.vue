@@ -11,14 +11,22 @@ import { useBranding } from '~/composables/useBranding';
  * без неё очередь уведомлений некуда рисовать. Своей разметки она не добавляет
  * (провайдеры + телепорт), поэтому оболочка и отступы не меняются.
  * Сейчас тост один — «Добавлено в словарь» из читалки.
+ *
+ * `ThemeBackdrop` — слой фона из профиля вида (холст, узор, фото): `fixed`,
+ * `pointer-events-none`, `aria-hidden`. Обёртка `isolate` нужна, чтобы `-z-10`
+ * слоя не ушёл под фон `body` (один контекст наложения на всё приложение).
+ * На чистых темах слой не рисует ничего — вид не меняется ни на пиксель.
  */
 useBranding();
 </script>
 
 <template>
   <UApp>
-    <NuxtLayout>
-      <NuxtPage />
-    </NuxtLayout>
+    <div class="isolate">
+      <ThemeBackdrop />
+      <NuxtLayout>
+        <NuxtPage />
+      </NuxtLayout>
+    </div>
   </UApp>
 </template>

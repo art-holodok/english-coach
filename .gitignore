@@ -75,6 +75,11 @@ docker/volumes/
 # --- Библиотека чтения: файлы книг (рантайм-данные, не в git) ---
 apps/backend/data/books/
 
+# --- Файлы при локальном режиме хранилища (S3 не настроен, dev/e2e) ---
+# Каталог `apps/backend/data/uploads` (или `UPLOADS_DIR`): фото фона профиля темы и
+# прочие загрузки через `POST /api/files`.
+apps/backend/data/uploads/
+
 # --- Читалка: офлайн-словарь StarDict (артефакт, качается `npm run dict:fetch`) ---
 # Файлы ~8 МБ, в git не нужны: собираются скриптом локально и в Dockerfile.frontend.
 apps/frontend/public/dict/

@@ -22,7 +22,14 @@ const navItems = computed(() => [
 </script>
 
 <template>
-  <div class="min-h-dvh bg-default">
+  <!--
+    Корень без своей заливки: холст рисует `body` (`main.css`), а поверх него —
+    слой фона из профиля вида (`ThemeBackdrop` в `app.vue`). Иначе непрозрачный
+    `bg-default` перекрыл бы и фото, и узор фона на публичных страницах.
+    В чистых темах вид тот же: светлая — `#fff` (как `bg-default`), тёмная —
+    холст `body` (тот же, что у оболочки).
+  -->
+  <div class="min-h-dvh">
     <header
       class="sticky top-0 z-40 border-b border-default bg-default/80 backdrop-blur-xl"
     >

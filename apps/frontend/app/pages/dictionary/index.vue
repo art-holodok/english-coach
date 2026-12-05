@@ -319,15 +319,15 @@ async function reload(): Promise<void> {
 /**
  * `Esc` закрывает открытый диалог страницы: форму и подтверждение удаления.
  *
- * Почему своими силами: в `layouts/app.vue` есть безусловный `escape`-шорткат
- * (закрывает мобильный рейл), а Nuxt UI на каждом совпадении делает
- * `preventDefault()`. reka-ui закрывает слой только при `!defaultPrevented` —
- * то есть ни шит, ни модалка по `Esc` сами не закроются. Тот же обход уже
- * сделан в `cards/index.vue`, `reading/index.vue` и `reading/[id].vue`.
+ * Почему своими силами: Nuxt UI на каждом совпадении шортката делает
+ * `preventDefault()`, а reka-ui закрывает слой только при `!defaultPrevented` —
+ * то есть ни шит, ни модалка по `Esc` сами не закроются, пока страница не
+ * закроет их сама. Тот же приём — в `cards/index.vue`, `reading/index.vue`,
+ * `reading/[id].vue` и `chat/[id].vue`.
  *
  * Шорткат объявлен только пока диалог открыт: пока их нет, `Esc` остаётся
- * оболочке (не отбираем `preventDefault` зря). `usingInput: true` — чтобы
- * `Esc` из поля формы тоже закрывал её.
+ * слоям reka-ui и оболочке (не отбираем `preventDefault` зря). `usingInput: true` —
+ * чтобы `Esc` из поля формы тоже закрывал её.
  */
 const dialogOpen = computed(() => formOpen.value || deleteOpen.value);
 

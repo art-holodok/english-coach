@@ -208,3 +208,19 @@ NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- today-home page-titles ca
 # визуальные эталоны — на чистых темах
 NO_PROXY='localhost,127.0.0.1,::1' npm run test:visual
 ```
+
+---
+
+## Реализация (batch, 2026-12-05)
+
+- **Что сделано**:
+  - **Бэкенд**: сущность `theme_profiles` (+миграция `AddThemeProfiles1796800000000`, FK на пользователя с `CASCADE`, индекс), модуль `theme-profiles` — `GET/POST/PATCH/DELETE /api/theme-profiles` под `JwtAuthGuard`, серверный лимит **3** (`409 { code: 'PROFILE_LIMIT' }`), `404` на чужой id, порядок `id ASC`, валидация настроек по белому списку (битое → дефолт), `PATCH` сливает с текущими. `POST /api/files`: изображения ≤ **2 МБ** и только png/jpeg/webp (`413`/`400` с русским текстом), прочие файлы до 100 МБ; **локальное хранилище как fallback**, когда S3 не настроен (`UPLOADS_DIR`, по умолчанию `apps/backend/data/uploads`), `presigned-*` → `501`.
+  - **Фронтенд**: `app/utils/theme-tune.ts` (белый список-зеркало, `DEFAULT_TUNE`, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`), `app/composables/useThemeProfile.ts` (cookie `theme_profile` = id на год, черновик `theme_draft`, CRUD, человеческие тексты ошибок), `app/plugins/theme-profile.ts` (SSR: классы и переменные на `<html>` через `useHead` — без вспышки и ошибок гидрации), `app/components/ThemePanel.vue` (кнопка «Настройки вида» 36×36 в шапке, `UPopover` 288px/70vh, контролы + профили, «Сохранить» + черновик, disabled «Создать» при 3), `app/components/ThemeBackdrop.vue` (слой холста/узора/фото, `pointer-events-none`). Чистые темы = **без классов и inline-переменных** на `<html>`.
+  - **Контраст**: текстовый токен `--accent-text` (все 5 акцентов AA в светлой теме на `/admin`), `--ui-text-muted: slate-300` под `fill-pine`/`fill-plum` в тёмной (`:is` вместо `:where` для приоритета над `.accent-*`).
+- **Файлы**: `apps/backend/src/theme-profiles/**`, `migrations/1796800000000-AddThemeProfiles.ts`, `files/{files.controller,file.service,s3.config,local-storage,entities/file.entity}.ts`, `app.module.ts`, `database/entities.ts`, `.env` (`UPLOADS_DIR`), `.gitignore`; `apps/frontend/app/{utils,composables,plugins,components,layouts,assets/css/main.css,app.vue}`; `e2e/tests/theme-profiles.spec.ts` (новый, 9), `e2e/tests/reading-library.spec.ts` (устойчивый заголовок), 6 эталонов.
+- **Приёмка вида**: PASS (3 итерации). Панель 288×630 с внутренней прокруткой, кнопка 36×36, `aria-pressed`, `Escape`; SSR-классы при активном профиле на 14 конфигурациях, консоль 0; axe 0 critical/serious после правок контраста (`/admin` light 4.77–7.73, `fill-pine`/`plum` 4.89–9.10); фото 3 МБ → текстовая ошибка в панели, 0 запросов.
+- **E2E**: функциональные **72/72** (`theme-profiles` 9, `theme-tokens` 6, `design-surfaces`, `shell-rail`, `today-home`, `page-titles`, `cards-srs`, `dictionary`, `chat-sessions-profile`, `reading-library`, `reader-word-lookup`, `progress-drills`, `basic`); `test:visual` 6/6 дважды (эталоны пересозданы от финального состояния).
+- **Docs**: `DESIGN.md` §1–2 (стекло через плотность, кастомизация — фича) + §4 панель + §5 + §6 + §8, `docs/tutor/10-decisions.md` (**D30**), `docs/testing.md`, `docs/areas/{frontend-structure,backend-api-structure,backend-modules,database-structure,database-entities-learning,env-vars}.md`, `docs/context-index.md`, `docs/tutor/90-state.md`.
+- **Коммит**: `c3b129b`.
+- **Проверка**: `typecheck` (front+back) OK, `build:backend`/`build:frontend` OK, живой API (`409`/`404`/`413`/`201`), e2e зелёно.
+- **Решения/риски**: гость видит чистые темы — профили принадлежат пользователю, ручка под JWT (осознанно, зафиксировано в доках); `bg: 'image'` без фото → холст темы; файл фото при удалении профиля не удаляется (может быть занят другим профилем); Postgres-ветка миграции локально не прогонялась; `test:visual` снимается на чистых темах.

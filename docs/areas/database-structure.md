@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`), профили вида — ThemeProfile (кастомизация темы, D30 — `docs/areas/backend-api-structure.md` §Theme Profiles).
 
 ## Ключевые файлы
 
@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -32,6 +32,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/profile/entities/learner-profile.entity.ts` | LearnerProfile entity (одна строка: уровень, история, сигналы уровня, цели, частые ошибки, методика) |
 | `apps/backend/src/chat/entities/` | Session / SessionMessage entity (занятия и реплики диалога) |
 | `apps/backend/src/errors/entities/` | ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob entity (учёт ошибок и очередь разбора, D29) |
+| `apps/backend/src/theme-profiles/entities/theme-profile.entity.ts` | ThemeProfile entity (профили вида: `user_id`, `name`, `settings_json`; ≤ 3 на пользователя) |
 
 ## Сущности
 
@@ -81,6 +82,8 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796321838373-AddLlmCalls.ts` — `llm_calls` (+ `IDX_llm_calls_created_at`) — журнал вызовов LLM и дневной лимит токенов.
 - `1796500000000-AddChatSessionsProfile.ts` — `learner_profile`, `sessions`, `session_messages` (+ `IDX_sessions_occurred_at`, `IDX_session_messages_session_id`) — профиль ученика и занятия с репетитором.
 - `1796600000000-AddErrorTracking.ts` — `error_topics`, `error_events`, `progress_snapshots`, `distill_jobs` (+ `IDX_error_topics_code`, `IDX_error_events_topic_created`, `UQ_error_events_source_topic_excerpt`, `IDX_progress_snapshots_period_start`, `UQ_distill_jobs_source`, `IDX_distill_jobs_status`) и `learner_profile.level_signals_json` — учёт ошибок, прогресс и уровень (D29).
+- `1796700000000-AddDrillAttempts.ts` — `drill_attempts` (+ уникальный ключ `(topic_code, started_at)`) — идемпотентность мини-отработок.
+- `1796800000000-AddThemeProfiles.ts` — `theme_profiles` (`id`, `user_id` FK → `user` `ON DELETE CASCADE`, `name` varchar(40), `settings_json` text default `'{}'`, `created_at`/`updated_at`; индекс `IDX_theme_profiles_user_id`) — профили вида (D30). Один файл, диалект-агностик (SQLite/Postgres ветки), `down` снимает индекс и таблицу. Колонки — `database-entities-learning.md` §ThemeProfile.
 
 ## Seeding
 

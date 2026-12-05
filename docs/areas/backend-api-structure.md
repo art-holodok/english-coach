@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов в S3), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,10 +10,10 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule, LlmModule, ProfileModule, ChatModule, ErrorsModule, ThemeProfilesModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
-| `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка) |
+| `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка; без S3 — локальный диск `data/uploads`) |
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
 | `apps/backend/src/lexemes/` | Словарь: список с поиском/фильтрами/прогрессом, ручное добавление, правка, мягкое удаление (JWT) |
@@ -23,6 +23,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
+| `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -240,6 +241,29 @@ FSRS-детали, счётчики дня, идемпотентность и э
 после продуктивной оценки и из `POST /api/progress/essay`. Нигде нет `await`
 дистилляции в HTTP-хендлере.
 
+### Theme Profiles
+
+Профили вида — сохранённая кастомизация темы (D30). Все ручки под JWT и работают
+только со строками своего `user_id`; чужой профиль отвечает `404`, как
+несуществующий (`403` не выдаёт, что запись есть). «Активный» профиль на сервере
+**не** хранится — устройство помнит только его `id` (cookie `theme_profile`).
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/theme-profiles` | JWT | `{ items: [{ id, name, settings, createdAt, updatedAt }], limit: 3 }`, порядок `id ASC` |
+| POST | `/api/theme-profiles` | JWT | `{ name, settings? }` → **201** + профиль; 4-й → **409** `{ code: 'PROFILE_LIMIT', message: 'Достигнут лимит 3 профиля' }` |
+| PATCH | `/api/theme-profiles/:id` | JWT | `{ name?, settings? }` → обновлённый профиль; чужой id → **404** (`THEME_PROFILE_NOT_FOUND`) |
+| DELETE | `/api/theme-profiles/:id` | JWT | **204** без тела; чужой id → **404** |
+
+`name` — 1–40 символов после `trim` (иначе `400`). `settings` проверяются
+**белым списком** (`theme-profiles/theme-tune.ts`): неизвестный акцент/набор/
+шрифт/режим, отсутствующие поля, битый JSON — заменяются дефолтом («чистые темы»),
+а не дают `500`; ответ всегда содержит полный корректный объект. `PATCH settings`
+сливается с текущими значениями профиля (можно прислать только изменённое). Лимит
+считает сервер (`count` после `trim`), поэтому его не обойти вторым устройством.
+Фото фона в `settings.photo` — `{ fileId, url }`; сам файл живёт в `files` и при
+удалении профиля **не удаляется** (на него может ссылаться другой профиль).
+
 ### Files
 
 Все эндпоинты под JWT. `fileKey` передаётся через query (`?fileKey=...`) для поддержки ключей со слэшами (напр. `uploads/abc_.png`). Прямая загрузка — multipart-поле `file`.
@@ -247,13 +271,28 @@ FSRS-детали, счётчики дня, идемпотентность и э
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | GET | `/api/files` | JWT | Список файлов (фильтр `search` по fileKey — подстрока, пагинация `limit`/`offset`) → `{ items, total }` |
-| POST | `/api/files` | JWT | Прямая загрузка (multipart `file`, рандомное имя) → `{ fileKey, fileId }` (`inStorage=true`) |
+| POST | `/api/files` | JWT | Прямая загрузка (multipart `file`, рандомное имя) → `{ fileKey, fileId }` (`inStorage=true`); изображения — 2 МБ и только png/jpeg/webp |
 | POST | `/api/files/presigned-upload` | JWT | Presigned PUT-URL (создаёт `FileEntity`, `inStorage=false`) → `{ url, fileKey, fileId }` |
-| POST | `/api/files/update-meta` | JWT | Подтянуть size/contentType из `headObject`, поставить `inStorage=true` |
+| POST | `/api/files/update-meta` | JWT | Подтянуть size/contentType из `headObject` (локально — `stat`), поставить `inStorage=true` |
 | GET | `/api/files/presigned-url?fileKey=&disposition=&expiresIn=&filename=` | JWT | Presigned GET-URL → `{ url }` |
 | GET | `/api/files/stream?fileKey=` | JWT | Стрим файла (`inline` Content-Disposition) |
 | GET | `/api/files/download?fileKey=` | JWT | Скачивание (`attachment` Content-Disposition) |
-| DELETE | `/api/files?fileKey=` | JWT | Удалить объект в S3 + запись в БД |
+| DELETE | `/api/files?fileKey=` | JWT | Удалить объект в хранилище + запись в БД |
+
+**Хранилище — S3 или локальный диск.** Если `S3_ENDPOINT`/`S3_BUCKET`/
+`S3_ACCESS_KEY`/`S3_SECRET_KEY` заданы — S3, как раньше. Если хотя бы одно пусто
+(dev/e2e без MinIO) — файлы пишутся в `UPLOADS_DIR` (по умолчанию
+`apps/backend/data/uploads`) с тем же `FileEntity`; `stream`/`download`/`DELETE`
+работают так же. Только presigned-ручки в локальном режиме отвечают **`501`**
+с текстом «Хранилище S3 не настроено» (клиенту — `POST /api/files` + `stream`).
+Подробности — `docs/areas/env-vars.md`.
+
+**Лимиты загрузки.** Потолок тела у multer — 100 МБ (страховка от гигантских тел; этим
+эндпоинтом грузит и админка `/admin/files`). Правило для изображений действует только на
+`image/*`: не больше **2 МБ** (иначе `413` «Файл больше 2 МБ — уменьшите изображение») и
+только `png`/`jpeg`/`webp` (иначе `400` «Такой формат изображения не подойдёт — загрузите
+PNG, JPEG или WebP»). Клиент проверяет то же до отправки (`PHOTO_MAX_BYTES`,
+`PHOTO_TYPES`), но сервер не верит клиенту.
 
 **List query**: `search?`, `limit?` (1..200), `offset?` (≥0)
 **Presigned-upload request**: `{ originalFileName?, contentType?, fileKey?, expiresIn? (1..3600) }`

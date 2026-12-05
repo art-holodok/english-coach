@@ -20,6 +20,7 @@ compose читает его через `--env-file env`.
 | `DB_SYNCHRONIZE` | `true` | `true` — схема из сущностей (dev), `false` — миграции (прод) |
 | `DB_SQLITE_PATH` | `./data/database.sqlite` | Путь к файлу SQLite (в докере — `/data/tutor.sqlite`) |
 | `BOOKS_DIR` | пусто | Куда складывать файлы книг (EPUB/FB2). Пусто = папка `books/` рядом с файлом SQLite (в докере — `/data/books`, тот же том, что и база). Отдельная переменная нужна только чтобы унести файлы книг в другое место — в проде дефолт уже правильный, поэтому в `docker/env` её можно не задавать |
+| `UPLOADS_DIR` | пусто | Куда складывать файлы в локальном режиме хранилища (когда S3 не настроен — dev/e2e). Пусто = папка `uploads/` рядом с файлом SQLite, т.е. `apps/backend/data/uploads` (в докере — `/data/uploads`). В проде не нужна: там задан S3 |
 | `DB_HOST` / `DB_PORT` / `DB_USERNAME` / `DB_PASSWORD` / `DB_DATABASE` | — | Только для `DB_TYPE=postgres` (опция, в проде не используется) |
 | `JWT_SECRET` | `dev-secret-change-me` | **Обязательно менять в проде** |
 | `COOKIE_SECURE` | пусто | `true` в проде (HTTPS); в dev включается автоматически как `false` |
@@ -34,6 +35,15 @@ compose читает его через `--env-file env`.
 | `S3_KEY_PREFIX` | пусто | Префикс для генерируемых имён |
 | `S3_UPLOAD_EXPIRES` / `S3_DOWNLOAD_EXPIRES` | `600` / `86400` | Срок жизни presigned PUT/GET, сек |
 | `S3_FORCE_PATH_STYLE` | `true` | `true` для MinIO/самохоста |
+
+**Локальный режим хранилища.** Если хотя бы одно из `S3_ENDPOINT`, `S3_BUCKET`,
+`S3_ACCESS_KEY`, `S3_SECRET_KEY` пусто, модуль `files` пишет файлы не в S3, а в
+`UPLOADS_DIR` (по умолчанию `apps/backend/data/uploads`, вне git). Так работает
+dev/e2e-стенд без MinIO: `POST /api/files`, `GET /api/files/stream|download`,
+`DELETE` и `GET /api/files` ведут себя одинаково в обоих режимах, а
+`presigned-url`/`presigned-upload` отвечают `501` «Хранилище S3 не настроено».
+Как только все четыре значения заданы — снова S3, без перезапуска логики:
+режим выбирается один раз при старте (`FileService`, см. `files/s3.config.ts`).
 | `OPENROUTER_API_KEY` | пусто | Ключ LLM-провайдера (OpenRouter). Только на сервере: наружу маска, в логи/ответы не попадает |
 | `LLM_PROXY_URL` | пусто | HTTP CONNECT-прокси для LLM-трафика — VPN-gateway (D27). Пусто = напрямую (на проде провайдеры ответят 403) |
 | `LLM_MODELS` | `meta-llama/llama-3.3-70b-instruct:free, ...` | Модели через запятую, **порядок = приоритет**. Разрешены только `:free`: платные игнорируются на старте. free-модели депрекейтятся — список меняется здесь, а не в коде |

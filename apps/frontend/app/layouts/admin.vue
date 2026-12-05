@@ -56,7 +56,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex min-h-dvh bg-default">
+  <!--
+    Холст лейаута намеренно **без** своей заливки: канвас рисует `body`
+    (`main.css`), а поверх него — слой фона из профиля вида
+    (`ThemeBackdrop` в `app.vue`). С `bg-default` слой фона карточки-фото и
+    узор не были бы видны совсем: непрозрачный корень перекрывал бы их.
+  -->
+  <div class="flex min-h-dvh">
     <!-- Затемнение под мобильным drawer -->
     <div
       v-if="sidebarOpen"

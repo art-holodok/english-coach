@@ -27,7 +27,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 ├── nuxt.config.ts              # modules (@nuxt/ui), runtimeConfig, colorMode, icon, порт dev-сервера
 ├── tsconfig.json               # extends .nuxt/tsconfig.json
 ├── app/
-│   ├── app.vue                 # Корень: брендинг (useHead) + NuxtLayout/NuxtPage
+│   ├── app.vue                 # Корень: брендинг (useHead) + ThemeBackdrop + NuxtLayout/NuxtPage (обёртка `isolate`)
 │   ├── app.config.ts           # Смысловой слой дизайн-системы: роли цветов + дефолты компонентов
 │   ├── assets/css/main.css     # Токены (@theme static) + наборы вида продукта: шрифты, палитра, радиусы,
 │   │                           #   заливка поверхностей и плотность, фоны/узоры, 5 акцентов, 4 шрифта
@@ -60,6 +60,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
+│   │   ├── ThemePanel.vue      # Панель «Настройки вида»: профили ≤ 3, акцент, заливка/плотность, фон, узор, шрифт (UPopover)
+│   │   ├── ThemeBackdrop.vue   # Слой фона профиля (тонирование холста, узор, фото): fixed, -z-10, pointer-events-none
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю»: только представление, данные — пропом `stats`
 │   │   ├── today/              # Главная по макету: Dashboard (данные), Greeting, Stats, Plan, Sessions, Word, WeakSpots
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
@@ -74,6 +76,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useReaderPrefs.ts   # Типографика читалки в cookie `reading-prefs` (SSR без мигания)
 │   │   ├── useCardsMode.ts     # Режим повторения в cookie `cards-mode` (`self` / `choice`)
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
+│   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort/hourOfDay с фиксированной таймзоной (SSR-safe)
@@ -86,6 +89,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*`, подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
+│   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
@@ -96,6 +100,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── guest.ts            # /login: редирект /admin, если уже авторизован
 │   └── plugins/
 │       ├── color-mode-ssr.ts   # Класс light/dark на <html> уже в SSR (без мигания)
+│       ├── theme-profile.ts    # Классы и переменные профиля вида на <html> в SSR (после цветовой темы)
 │       ├── pwa.client.ts       # Регистрация /sw.js — только в проде
 │       └── app-opens.client.ts # Отметка «приложение открыли»: один POST за сессию (client-only)
 ├── server/routes/
@@ -154,6 +159,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Роли и дефолты компонентов | `app/app.config.ts` — `ui.colors` и `ui.card` (карточка получает вид панели один раз на весь `UCard`, а не на экранах) |
 | Наборы вида (заливка, фоны, узоры, акценты, шрифты) | `app/assets/css/main.css`, блок «Наборы вида» — вне `@layer` (см. ниже) |
 | Витрина-эталон вида | `app/pages/design.vue` (`/design`) — в т. ч. образцы панели, строки с ховером, карточки, плотности заливки, узоров, акцентов и шрифтов |
+| Профили вида (кастомизация) | `app/utils/theme-tune.ts` → `composables/useThemeProfile.ts` → `plugins/theme-profile.ts` → `components/ThemePanel.vue` / `ThemeBackdrop.vue` (карта — следующая секция) |
 | Тема в SSR | `plugins/color-mode-ssr.ts` + `app/composables/useThemeMode.ts` |
 
 Правило одно: **панель экрана и карточка — один слой** (радиус 28px, граница, внутренняя
@@ -196,7 +202,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `.dark .класс`: класс стоит на `<html>`, а он не является потомком самого себя.
 - **Плотность заливки < 100%** включает «стекло» классом `.surface-glass` на корне:
   CSS не умеет сравнивать проценты, поэтому включение — отдельный класс (его ставит
-  панель настроек темы, задача 03), а не значение переменной. Без `backdrop-filter`
+  `plugins/theme-profile.ts` по активному профилю, задача 03), а не значение переменной. Без `backdrop-filter`
   (`@supports not (…)`) остаётся сплошная заливка.
 - **Пять акцентов проходят AA в обеих темах**: мелкий текст `--accent-ink` на подложке
   `bg-primary/10` — 4.68–7.52:1 (светлая) и 6.44–9.46:1 (тёмная); текст на залитой
@@ -213,6 +219,37 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   100/72/18%, пять узоров, кружки пяти акцентов с названиями и парой «текст на подложке +
   залитая кнопка», четыре шрифта): классы ставятся на образцы, глобально ничего не
   включается.
+
+### Слои профиля вида: токены → профиль → панель → оболочка/фон (D30)
+
+Карта, где что живёт. Правила (что можно менять, гейты, грабли) — `DESIGN.md`
+§1–2, §4, §6; контракт API — `docs/areas/backend-api-structure.md`.
+
+| Слой | Файл | Роль |
+|---|---|---|
+| 1. Токены и наборы | `app/assets/css/main.css` (блок «Наборы вида», вне `@layer`) | дефолт «чистых тем» + классы `fill-*`, `wash-*`, `pattern-*`, `accent-*`, `font-*`, `.surface-glass`, токены `--surface-fill(-alpha)`, `--accent-*` |
+| 2. Модель и белый список | `app/utils/theme-tune.ts` | `DEFAULT_TUNE`, `normalizeTune`, `tuneToHtmlClasses`/`tuneToInlineStyle`/`tuneToBackdrop`; **зеркало** серверного `theme-profiles/theme-tune.ts` (списки правятся в двух файлах) |
+| 3. Состояние | `app/composables/useThemeProfile.ts` | cookie `theme_profile` (id активного), черновик `theme_draft`, CRUD `/api/theme-profiles`, ошибки человеческим текстом; источник для SSR — `useState` |
+| 4. Применение | `app/plugins/theme-profile.ts` → `useHead({ htmlAttrs })` | классы и inline-переменные на `<html>` **уже в SSR**; на чистых темах — ничего (нет ни классов, ни атрибута `style`) |
+| 5. Правка | `app/components/ThemePanel.vue` + кнопка в шапке `layouts/app.vue` | контролы и профили (≤ 3), «Сохранить» + черновик |
+| 6. Фон | `app/components/ThemeBackdrop.vue` в `app.vue` | тонирование холста, узор или фото отдельным слоем |
+
+- **Почему фон — отдельный слой, а не классы на `<html>`**: `.page-bg-tint` и
+  `pattern-*` красят фон самого элемента, а `<html>` перекрыт непрозрачным `body`;
+  `.pattern` вдобавок задаёт `opacity` — на корне документа полупрозрачной стала
+  бы вся страница. Поэтому фон рисует `ThemeBackdrop`: `fixed inset-0` (без
+  горизонтального скролла), `pointer-events-none` (клики не перехватывает),
+  `aria-hidden` (декорация), `-z-10`. Обёртка `isolate` в `app.vue` создаёт один
+  контекст наложения на всё приложение — без неё `-z-10` ушёл бы под фон `body`.
+- **Почему плагин, а не компонент**: классы на `<html>` нужны на каждой странице
+  (рабочие разделы, `/login`, гостевая `/`, админка), в том числе там, где панели
+  нет; только клиентские классы дали бы вспышку чистых тем и mismatch гидрации.
+- **Гость видит чистые темы**: профили принадлежат пользователю (`user_id`), ручки
+  под JWT, поэтому на `/login` и гостевой `/` профиль не применяется и лишний
+  запрос не делается — это следствие модели данных, а не баг.
+- `/preview` по-прежнему независим: свой `Tune`, свой cookie `preview-tune`, свой
+  `mock.css`; продуктовый `theme-tune` — более широкая модель (четыре режима фона
+  и фото). Сверка — глазами, импортов в обе стороны нет.
 
 ### Правило CSS-слоёв: `mock.css` — только `/preview` и **без `@layer`**
 
@@ -287,6 +324,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) |
 | `components/today/*` | «Сегодня» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
+| `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида») |
 
 - **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Сегодня» (`/`),
   «Чтение» (`/reading`, иконка `i-lucide-book-open`), «Занятия» (`/chat`,
@@ -300,8 +338,12 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 - **Шапка — строка** (`mockup_shell_layout`): слева название текущего раздела (по
   маршруту, `<p>` — `h1` остаётся в контенте) и дата дня по-русски (`Среда, 3 декабря`;
   строку считает сервер и передаёт через `useState` — гидрация без рассинхрона),
-  справа поле поиска (`surface-row` 208px, `⌘K` открывает ту же палитру), `ThemeToggle`
-  и аватар 32px. Кнопки настроек вида в шапке нет — она в задаче `03_theme_profiles_server`.
+  справа поле поиска (`surface-row` 208px, `⌘K` открывает ту же палитру), кнопка
+  «Настройки вида» (`ThemePanel`, `i-lucide-sliders-horizontal`), `ThemeToggle` и
+  аватар 32px. `Escape` в оболочке объявлен **только пока открыт мобильный drawer**
+  (`usingInput`): `defineShortcuts` на совпадении делает `preventDefault()`, и безусловный
+  обработчик съедал `Escape` у слоёв reka-ui — панель «Настройки вида» не закрывалась
+  с клавиатуры. Пока закрывать нечего, `Escape` остаётся поповерам.
 - **Профиль внизу рейла:** аватар 28px, имя и роль (`Администратор`/`Ученик` — уровень
   бэкенд пока не отдаёт); меню профиля (`Прогресс`, `Витрина`, `Админка`, `Выйти`)
   открывается с него, поэтому выход ровно в одном месте.
@@ -493,7 +535,24 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   (значение берётся из cookie — на сервере `useColorMode()` ещё не разрешён).
 - В компонентах используем `useThemeMode()`, а не `useColorMode()`: иначе сервер и
   клиент рендерят разную тему → «Hydration completed but contains mismatches».
-- Переключатель — `UColorModeButton` (Nuxt UI). Своих плагинов/композаблов темы нет.
+- Переключатель — `components/ThemeToggle.vue` (36×36, русские `aria-label`); он же
+  в админке и на витрине `/design`.
+
+### Профиль вида на `<html>` (поверх темы)
+
+- Плагин `plugins/theme-profile.ts` в том же SSR-проходе ставит на `<html>` классы
+  наборов (`accent-*`, `fill-*`, `font-*`, `.surface-glass`) и числовые переменные
+  (плотность, насыщенность, прозрачность) из активного профиля — до первого кадра,
+  поэтому нет ни вспышки чистых тем, ни «Hydration completed but contains
+  mismatches».
+- `class` и `style` идут через `useHead({ htmlAttrs })`: unhead склеивает их с
+  классом `light`/`dark` из `color-mode-ssr.ts`.
+- На «чистых темах» (`theme_profile` нет или id битый/удалён) атрибута `style` нет
+  вовсе, классов наборов тоже — вид задают дефолтные токены `main.css`.
+- Источник состояния на рендере — `useState`, cookie — только хранилище для
+  следующих заходов; список профилей грузится на SSR один раз для вошедшего.
+- Фон (тонирование, узор, фото) — не на `<html>`, а слоем `ThemeBackdrop` в
+  `app.vue`: карта и причины — секция «Слои профиля вида» выше.
 
 ## Composables: SSR-правила (module-level → keyed-singleton)
 

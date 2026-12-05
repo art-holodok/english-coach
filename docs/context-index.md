@@ -13,7 +13,7 @@
 | `design-ideas.md` | Backlog идей по виду (не задачи): шум на фоне, дрейф, пресеты вида | Когда ищешь, что улучшить в виде |
 | `tutor/README.md` | Обзор проекта, как продолжить | Точка входа в проектную часть |
 | `tutor/00-context.md` | Владелец, боли, устройства, ограничения | Понять «почему так» |
-| `tutor/10-decisions.md` | Журнал решений D1–D29 (D13 заменено D28) | Перед изменением архитектуры |
+| `tutor/10-decisions.md` | Журнал решений D1–D30 (D13 заменено D28; D30 — кастомизация темы профилями) | Перед изменением архитектуры |
 | `tutor/20-architecture.md` | Топология, модули, данные, офлайн-механика | Проектирование модулей |
 | `tutor/30-ai-and-agents.md` | LLM, learner profile, pi-worker, инструменты | Работа с AI-частью |
 | `tutor/40-scope.md` | Этапы v1, приёмка, вне скоупа | Планирование задач |
@@ -21,15 +21,15 @@
 | `tutor/60-owner-guide.md` | Руководство владельца без техники | Что можно самому, когда звать агента |
 | `tutor/70-runbook.md` | **Эксплуатация:** LXC, DuckDNS, ZeroTier, запуск, приёмка, бэкапы, траблшутинг, деплой | При деплое и инцидентах |
 | `tutor/90-state.md` | Текущее состояние и следующий шаг | В начале каждой сессии |
-| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты, грабли окружения | Перед сдачей кода |
+| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида и `theme-profiles` — профили и панель), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты (снимаются на чистых темах), грабли окружения | Перед сдачей кода |
 | `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
-| `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API, дизайн-токены и правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) | Работа с UI, правки стилей |
-| `areas/backend-api-structure.md` | NestJS: эндпоинты, guard'ы, seeding, env | Работа с API |
+| `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API, дизайн-токены, правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) и слои профиля вида (токены → `theme-tune`/`useThemeProfile` → плагин → панель → `ThemeBackdrop`) | Работа с UI, правки стилей |
+| `areas/backend-api-structure.md` | NestJS: эндпоинты (в т.ч. профили вида `/api/theme-profiles`), guard'ы, seeding, env | Работа с API |
 | `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM: режимы БД, миграции, seeding, скрипты | Изменения схемы |
 | `areas/database-entities.md` | Таблицы библиотеки, словаря и карточек (колонки, ограничения, индексы) | Добавление/правка сущности |
-| `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек и `llm_calls` | Ошибки/прогресс/чат и `settings` |
+| `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек, `llm_calls` и `theme_profiles` | Ошибки/прогресс/чат, `settings` и профили вида |
 | `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
 | `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление) | Перевод слова и работа со словарём |

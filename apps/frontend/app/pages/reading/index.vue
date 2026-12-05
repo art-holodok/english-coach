@@ -86,20 +86,30 @@ function askDelete(book: BookListItem): void {
 }
 
 /**
- * `Esc` закрывает диалог удаления. Своими силами это нужно потому, что в
- * `layouts/app.vue` есть безусловный `escape`-шорткат (закрывает мобильный
- * рейл), а Nuxt UI на каждом совпадении делает `preventDefault()`. reka-ui же
- * закрывает слой только при `!defaultPrevented` — то есть сама модалка по `Esc`
- * не закроется, пока страница не сделает этого сама (так уже сделано в
- * читалке `pages/reading/[id].vue` для оглавления). Поведение layout при этом
- * не меняем: остальные страницы `Esc` по-прежнему отдают оболочке.
+ * `Esc` закрывает диалог удаления — и только пока он открыт.
+ *
+ * Почему своими силами: Nuxt UI на каждом совпадении шортката делает
+ * `preventDefault()`, а reka-ui закрывает слой только при `!defaultPrevented` —
+ * то есть сама модалка по `Esc` не закроется. Почему условно: пока закрывать
+ * нечего, `Esc` не перехватываем — иначе он не доходил бы до слоёв оболочки
+ * (панель «Настройки вида» в шапке, `ThemePanel`).
  */
-defineShortcuts({
-  escape: () => {
-    // Пока идёт удаление, диалог не закрываем — как и кнопку «Отмена».
-    if (deleteOpen.value && !deleting.value) deleteOpen.value = false;
-  },
+type PageShortcuts = Record<string, { handler: () => void }>;
+
+const pageShortcuts = computed<PageShortcuts>(() => {
+  if (!deleteOpen.value) return {} as PageShortcuts;
+
+  return {
+    escape: {
+      handler: () => {
+        // Пока идёт удаление, диалог не закрываем — как и кнопку «Отмена».
+        if (!deleting.value) deleteOpen.value = false;
+      },
+    },
+  };
 });
+
+defineShortcuts(pageShortcuts);
 
 async function removeBook(): Promise<void> {
   const book = pendingDelete.value;

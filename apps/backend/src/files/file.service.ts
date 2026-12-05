@@ -5,6 +5,8 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  NotImplementedException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,8 +25,16 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import * as mime from 'mime-types';
 import * as detectContentType from 'detect-content-type';
 import { FileEntity } from './entities/file.entity';
-import { S3_CONFIG, S3Config } from './s3.config';
+import { S3_CONFIG, S3Config, isS3Configured } from './s3.config';
 import { PresignedUploadRequestDto } from './dto/presigned-upload-request.dto';
+import {
+  createLocalReadStream,
+  ensureUploadsDir,
+  localFileSize,
+  removeLocalFile,
+  saveLocalFile,
+  uploadsDir,
+} from './local-storage';
 
 export interface UploadResult {
   fileKey: string;
@@ -41,17 +51,42 @@ export interface SignedDownloadUrlOptions {
   expiresIn?: number;
 }
 
+/**
+ * Хранилище файлов: S3, а если S3 не настроен — локальный диск.
+ *
+ * Режим определяется один раз на старте по `S3_*` (`isS3Configured`): пустые
+ * `endpoint`/`bucket`/`accessKey`/`secretKey` → локальный каталог
+ * `<uploadsDir>` (по умолчанию `apps/backend/data/uploads`, см.
+ * `local-storage.ts`). Запись в БД (`FileEntity`) в обоих режимах одинаковая,
+ * поэтому `GET /api/files`, `stream`/`download` и `DELETE` ведут себя одинаково.
+ *
+ * Что не работает в локальном режиме: presigned-ссылки (их нечем подписывать) —
+ * ручки отвечают `501` с русским текстом вместо `500`.
+ */
 @Injectable()
-export class FileService {
+export class FileService implements OnModuleInit {
   private readonly logger = new Logger(FileService.name);
-  private readonly s3: S3Client;
+  /** `true` — S3 сконфигурирован (прод); `false` — локальный диск (dev/e2e). */
+  private readonly s3Enabled: boolean;
+  private readonly s3: S3Client | null;
   /** Отдельный клиент для presigned-URL'ов — может указывать на публичный домен. */
-  private readonly presignS3: S3Client;
+  private readonly presignS3: S3Client | null;
 
   constructor(
     @Inject(S3_CONFIG) private readonly config: S3Config,
     @InjectRepository(FileEntity) private readonly files: Repository<FileEntity>,
   ) {
+    this.s3Enabled = isS3Configured(config);
+
+    if (!this.s3Enabled) {
+      this.s3 = null;
+      this.presignS3 = null;
+      this.logger.warn(
+        `S3 не настроен (S3_ENDPOINT/S3_BUCKET/S3_ACCESS_KEY/S3_SECRET_KEY) — файлы пишутся локально в ${uploadsDir()}`,
+      );
+      return;
+    }
+
     const baseClientConfig = {
       region: config.region,
       credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
@@ -64,6 +99,18 @@ export class FileService {
       config.publicUrl && config.publicUrl !== config.endpoint
         ? new S3Client({ ...baseClientConfig, endpoint: config.publicUrl })
         : this.s3;
+  }
+
+  /** Режим работы хранилища — для логов/диагностики. */
+  get isLocal(): boolean {
+    return !this.s3Enabled;
+  }
+
+  /** В локальном режиме каталог создаётся на старте, чтобы первая запись не падала. */
+  async onModuleInit(): Promise<void> {
+    if (!this.s3Enabled) {
+      await ensureUploadsDir();
+    }
   }
 
   // ───────────────────────────── загрузка ─────────────────────────────
@@ -84,12 +131,15 @@ export class FileService {
       (this.tryDetectContentType(fileBuffer) as string) ||
       'application/octet-stream';
 
-    await this.putObject(key, fileBuffer, contentType);
+    const stored = await this.putObject(key, fileBuffer, contentType);
     const entity = await this.files.save(
       this.files.create({
         fileKey: key,
         originalName: opts.originalFileName ?? null,
         contentType,
+        // Размер в S3-режиме добирается позже через `update-meta` (headObject);
+        // локально он известен сразу — это не меняет контракт ручек.
+        size: stored.size,
         inStorage: true,
         userId: opts.userId ?? null,
       }),
@@ -114,12 +164,13 @@ export class FileService {
       (this.tryDetectContentType(fileBuffer) as string) ||
       'application/octet-stream';
 
-    await this.putObject(key, fileBuffer, contentType);
+    const stored = await this.putObject(key, fileBuffer, contentType);
     const entity = await this.files.save(
       this.files.create({
         fileKey: key,
         originalName: opts.originalFileName ?? null,
         contentType,
+        size: stored.size,
         inStorage: true,
         userId: opts.userId ?? null,
       }),
@@ -129,11 +180,20 @@ export class FileService {
 
   // ───────────────────────── чтение / удаление ─────────────────────────
 
-  /** Стрим объекта из S3. */
+  /** Стрим файла: из S3 или с локального диска. */
   async getFileStream(fileKey: string): Promise<Readable> {
     const key = this.normalizeKey(fileKey);
+
+    if (this.isLocal) {
+      const stream = await createLocalReadStream(key);
+      if (!stream) {
+        throw new NotFoundException(`File "${key}" not found in storage`);
+      }
+      return stream;
+    }
+
     try {
-      const output = await this.s3.send(
+      const output = await this.s3!.send(
         new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
       );
       // В v3 Body — Readable | ReadableStream | Blob. В node-окружении это Readable.
@@ -151,11 +211,19 @@ export class FileService {
     }
   }
 
-  /** Удалить объект и запись в БД. */
+  /** Удалить объект (S3 или локальный файл) и запись в БД. */
   async deleteFile(fileKey: string): Promise<{ deleted: boolean }> {
     const key = this.normalizeKey(fileKey);
+
+    if (this.isLocal) {
+      await removeLocalFile(key);
+      await this.files.delete({ fileKey: key });
+      this.logger.log(`Deleted local file "${key}"`);
+      return { deleted: true };
+    }
+
     try {
-      await this.s3.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
+      await this.s3!.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
     } catch (err) {
       throw this.mapS3Error(err, `deleteFile(${key})`);
     }
@@ -166,11 +234,18 @@ export class FileService {
 
   // ───────────────────────── presigned ─────────────────────────
 
-  /** Presigned GET-URL для скачивания/стрима. */
+  /**
+   * Presigned GET-URL для скачивания/стрима.
+   *
+   * В локальном режиме не подписываем (нечем): `501` с русским текстом и
+   * подсказкой, как получить файл без S3 — `GET /api/files/stream?fileKey=…`.
+   */
   async getSignedDownloadUrl(
     fileKey: string,
     opts: SignedDownloadUrlOptions = {},
   ): Promise<{ url: string }> {
+    this.assertS3Available('presigned-ссылки');
+
     const key = this.normalizeKey(fileKey);
     const entity = await this.files.findOne({ where: { fileKey: key } });
     if (!entity) {
@@ -186,15 +261,23 @@ export class FileService {
         : undefined,
       ResponseContentType: entity.contentType ?? undefined,
     });
-    const url = await getSignedUrl(this.presignS3, command, { expiresIn });
+    const url = await getSignedUrl(this.presignS3!, command, { expiresIn });
     return { url };
   }
 
-  /** Presigned PUT-URL + создание записи (inStorage=false). Без пустого объекта-маркера. */
+  /**
+   * Presigned PUT-URL + создание записи (inStorage=false). Без пустого объекта-маркера.
+   *
+   * В локальном режиме — `501` (см. `getSignedDownloadUrl`) без создания записи,
+   * чтобы не оставлять `inStorage=false` зомби: клиент должен грузить через
+   * `POST /api/files` (multipart).
+   */
   async getPresignedUploadUrl(
     user: { id: number } | null,
     body: PresignedUploadRequestDto,
   ): Promise<PresignedUploadResult> {
+    this.assertS3Available('presigned-загрузка');
+
     const ext = this.resolveExtension(body.originalFileName, body.contentType);
     let key = body.fileKey
       ? this.normalizeKey(body.fileKey)
@@ -280,15 +363,31 @@ export class FileService {
     return { items, total };
   }
 
-  /** Подтянуть size/contentType из headObject, проставить inStorage=true. */
+  /**
+   * Подтянуть size/contentType и проставить inStorage=true.
+   *
+   * В S3 — `headObject`; локально — `stat` файла на диске (contentType известен из сущности).
+   */
   async updateFileMeta(fileKey: string): Promise<void> {
     const key = this.normalizeKey(fileKey);
     const entity = await this.files.findOne({ where: { fileKey: key } });
     if (!entity) {
       throw new NotFoundException(`File "${key}" not found`);
     }
+
+    if (this.isLocal) {
+      const size = await localFileSize(key);
+      if (size === undefined) {
+        throw new NotFoundException(`File "${key}" not found in storage`);
+      }
+      entity.size = String(size);
+      entity.inStorage = true;
+      await this.files.save(entity);
+      return;
+    }
+
     try {
-      const head = await this.s3.send(
+      const head = await this.s3!.send(
         new HeadObjectCommand({ Bucket: this.config.bucket, Key: key }),
       );
       if (head.ContentLength != null) {
@@ -308,15 +407,26 @@ export class FileService {
     }
   }
 
-  /** Размер объекта: из сущности, иначе через headObject (с сохранением). */
+  /** Размер файла: из сущности, иначе `headObject` (S3) / `stat` (локально) с сохранением. */
   async getFileSize(fileKey: string): Promise<string | undefined> {
     const key = this.normalizeKey(fileKey);
     const entity = await this.files.findOne({ where: { fileKey: key } });
     if (entity?.size) {
       return entity.size;
     }
+
+    if (this.isLocal) {
+      const size = await localFileSize(key);
+      const asString = size != null ? String(size) : undefined;
+      if (entity && asString) {
+        entity.size = asString;
+        await this.files.save(entity);
+      }
+      return asString;
+    }
+
     try {
-      const head = await this.s3.send(
+      const head = await this.s3!.send(
         new HeadObjectCommand({ Bucket: this.config.bucket, Key: key }),
       );
       const size = head.ContentLength != null ? String(head.ContentLength) : undefined;
@@ -384,9 +494,29 @@ export class FileService {
     return `${disposition}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
   }
 
-  private async putObject(key: string, buffer: Buffer, contentType: string): Promise<void> {
+  /**
+   * Запись в хранилище: S3 `putObject` или файл на диске.
+   * Возвращает размер (`null` для S3 — он появится позже через `update-meta`).
+   */
+  private async putObject(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<{ size: string | null }> {
+    if (this.isLocal) {
+      try {
+        const bytes = await saveLocalFile(key, buffer);
+        return { size: String(bytes) };
+      } catch (err: any) {
+        this.logger.error(`saveLocalFile(${key}) failed: ${err?.message || err}`);
+        throw new InternalServerErrorException(
+          `Не удалось сохранить файл локально: ${err?.message || err}`,
+        );
+      }
+    }
+
     try {
-      await this.s3.send(
+      await this.s3!.send(
         new PutObjectCommand({
           Bucket: this.config.bucket,
           Key: key,
@@ -394,9 +524,19 @@ export class FileService {
           ContentType: contentType,
         }),
       );
+      return { size: null };
     } catch (err) {
       throw this.mapS3Error(err, `putObject(${key})`);
     }
+  }
+
+  /** Rus-ошибка вместо `500`, если ручка требует S3, а он не настроен. */
+  private assertS3Available(feature: string): void {
+    if (this.s3Enabled) return;
+    throw new NotImplementedException(
+      `Хранилище S3 не настроено — ${feature} недоступны. ` +
+        'Загружайте файлы через POST /api/files, читайте через GET /api/files/stream|download',
+    );
   }
 
   private mapS3Error(err: any, context: string): Error {

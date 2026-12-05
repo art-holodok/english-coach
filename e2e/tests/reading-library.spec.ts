@@ -47,9 +47,25 @@ const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'f
 const RUN_ID = `${Date.now().toString(36)}-${process.pid.toString(36)}`;
 const uniqueTitle = (kind: string) => `E2E Reading ${kind} ${RUN_ID}`;
 
-/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
+/**
+ * Ждём **настоящей** гидрации Vue: до неё клики уходят мимо обработчиков.
+ *
+ * `#__nuxt.__vue_app__` появляется раньше, чем заканчивается гидрация: страницы
+ * с `await useAsyncData` в `setup` гидрируются асинхронно внутри `<Suspense>`
+ * (на стенде разрыв — ~120 мс в dev). Клик в этот зазор теряется молча (кнопка
+ * «нажата», обработчика ещё нет), поэтому ждём флаг самой Nuxt:
+ * `$nuxt.isHydrating` снимается только когда закрылись все отложенные гидрации
+ * (`deferHydration` в `nuxt-root`/`nuxt-layout`/`nuxt-page`).
+ */
 async function waitForHydration(page: Page) {
-  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+  await page.waitForFunction(
+    () => {
+      const app = (document.querySelector('#__nuxt') as any)?.__vue_app__;
+      return Boolean(app?.$nuxt) && app.$nuxt.isHydrating === false;
+    },
+    null,
+    { timeout: 20_000, polling: 20 },
+  );
 }
 
 async function getAdminToken(): Promise<string> {

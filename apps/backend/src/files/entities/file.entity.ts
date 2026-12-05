@@ -7,10 +7,14 @@ import {
 } from 'typeorm';
 
 /**
- * Запись о файле в S3. Создаётся при прямой загрузке и при запросе presigned-URL.
+ * Запись о файле в хранилище. Создаётся при прямой загрузке и при запросе presigned-URL.
+ *
+ * Хранилище выбирает `FileService` по настройкам S3: бакет задан — S3, иначе
+ * локальный диск (`apps/backend/data/uploads`, см. `local-storage.ts`). Запись
+ * в БД одинаковая в обоих режимах, поэтому список/стрим/удаление ведут себя одинаково.
  *
  * `inStorage = false` после presigned-upload (файл ещё не залит) и `true`
- * после прямой загрузки / вызова update-meta (headObject подтвердил наличие).
+ * после прямой загрузки / вызова update-meta (headObject/stat подтвердил наличие).
  */
 @Entity('file')
 export class FileEntity {
