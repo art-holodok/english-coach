@@ -139,8 +139,8 @@ function focusRailToggle(attempt = 0): void {
  */
 const railWidthClass = computed(() => {
   if (railIcons.value) return 'lg:w-16';
-  if (railHidden.value) return 'lg:w-0 lg:border-r-0';
-  return 'lg:w-64';
+  if (railHidden.value) return 'lg:w-0 lg:ml-0 lg:border-0 lg:p-0 lg:bg-transparent lg:shadow-none';
+  return 'lg:w-60';
 });
 
 /**
@@ -203,7 +203,7 @@ const isActive = (to?: string) => sectionPathMatches(to, route.path);
  * `md` давал 32px — ниже порога и в мобильном drawer, и на планшете.
  */
 const railItemClass = computed(() =>
-  railIcons.value ? 'justify-start lg:justify-center' : 'justify-start',
+  railIcons.value ? 'justify-start rounded-xl lg:justify-center' : 'justify-start rounded-xl',
 );
 
 /**
@@ -329,13 +329,14 @@ onUnmounted(() => {
 
     <!--
       Рейл: на `lg+` закреплён и живёт в трёх состояниях, ниже `lg` — выезжает
-      по кнопке в мобильной полосе и всегда развёрнут.
+      по кнопке в мобильной полосе и всегда развёрнут. Вид — панель-«остров» из
+      макета `/preview`: отступ от краёв 14px, ширина 240px, радиус 28px.
     -->
     <aside
       id="app-rail"
-      class="fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-default bg-default transition-[transform,width,visibility] duration-200 lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0 lg:overflow-hidden"
+      class="surface-panel fixed inset-y-3.5 left-3.5 z-50 flex w-60 shrink-0 flex-col p-2.5 transition-[transform,width,visibility] duration-200 lg:sticky lg:top-5 lg:inset-auto lg:my-5 lg:ml-5 lg:h-[calc(100dvh-2.5rem)] lg:translate-x-0 lg:overflow-hidden"
       :class="[
-        railOpen ? 'translate-x-0' : '-translate-x-full',
+        railOpen ? 'translate-x-0' : '-translate-x-[110%]',
         railWidthClass,
         railVisibilityClass,
       ]"
@@ -348,8 +349,8 @@ onUnmounted(() => {
             class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1.5 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
             :class="railIcons ? 'lg:flex-none lg:justify-center lg:p-0' : ''"
           >
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-inverted">
-              <UIcon name="i-lucide-notebook-pen" class="size-5" />
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-inverted">
+              <UIcon name="i-lucide-notebook-pen" class="size-4" />
             </span>
             <span class="min-w-0" :class="railIcons ? 'lg:sr-only' : ''">
               <span class="block truncate text-sm font-semibold text-highlighted">{{ brandTitle }}</span>
@@ -421,8 +422,11 @@ onUnmounted(() => {
               :title="section.soon ? 'Раздел появится на следующих этапах' : undefined"
               color="neutral"
               size="lg"
-              :variant="isActive(section.to) ? 'soft' : 'ghost'"
-              :class="[railItemClass, isActive(section.to) ? 'text-primary' : '']"
+              variant="ghost"
+              :class="[
+                railItemClass,
+                isActive(section.to) ? 'bg-primary-soft font-medium text-primary' : '',
+              ]"
               block
             >
               <!-- Подпись не удаляется из DOM: в «иконках» она остаётся
@@ -454,8 +458,11 @@ onUnmounted(() => {
               :icon="link.icon"
               color="neutral"
               size="lg"
-              :variant="isActive(link.to) ? 'soft' : 'ghost'"
-              :class="[railItemClass, isActive(link.to) ? 'text-primary' : '']"
+              variant="ghost"
+              :class="[
+                railItemClass,
+                isActive(link.to) ? 'bg-primary-soft font-medium text-primary' : '',
+              ]"
               block
             >
               <span :class="railIcons ? 'lg:sr-only' : ''">{{ link.label }}</span>
@@ -574,7 +581,7 @@ onUnmounted(() => {
       <!-- Прокручивается содержимое; рейл остаётся на месте. Своих колонок у
            оболочки нет: раскладку раздела задаёт страница — так «Активность за
            неделю» появляется только там, где её вставила главная. -->
-      <div class="flex min-w-0 flex-1 flex-col p-3.5 sm:p-4 lg:p-6">
+      <div class="flex min-w-0 flex-1 flex-col p-3.5 sm:p-4 lg:p-5">
         <main class="min-w-0 flex-1">
           <slot />
         </main>

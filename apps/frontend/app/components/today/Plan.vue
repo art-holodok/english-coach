@@ -100,7 +100,7 @@ const summary = computed(() =>
           class="flex size-6 shrink-0 items-center justify-center rounded-full border"
           :class="
             item.state === 'done'
-              ? 'border-transparent bg-default text-success'
+              ? 'border-transparent bg-success/15 text-success'
               : item.state === 'current'
                 ? 'border-primary text-primary'
                 : 'border-default text-muted'

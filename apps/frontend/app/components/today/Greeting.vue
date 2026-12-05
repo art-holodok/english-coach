@@ -21,7 +21,7 @@ defineProps<{
 </script>
 
 <template>
-  <section class="rounded-xl border border-default bg-elevated px-4 py-3.5 sm:px-5">
+  <section class="surface-panel px-4 py-3.5 sm:px-5">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div class="min-w-0">
         <p class="text-xs tracking-wider text-muted uppercase">Сегодня</p>

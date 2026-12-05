@@ -48,7 +48,7 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
 
       <p
         v-if="word.context"
-        class="mt-2 rounded-lg border border-default bg-default px-2.5 py-2 text-sm text-muted"
+        class="surface-row mt-2 px-2.5 py-2 text-sm text-muted"
       >
         <template v-if="highlighted">{{ highlighted.before }}<span class="text-highlighted">{{ highlighted.match }}</span>{{ highlighted.after }}</template>
         <template v-else>{{ word.context }}</template>

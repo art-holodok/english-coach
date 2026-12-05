@@ -26,7 +26,7 @@ defineProps<{
 
 <template>
   <section
-    class="grid grid-cols-2 divide-y divide-default rounded-xl border border-default bg-elevated sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+    class="surface-panel grid grid-cols-2 divide-y divide-default sm:grid-cols-4 sm:divide-x sm:divide-y-0"
     aria-label="Показатели дня"
   >
     <div

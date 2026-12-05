@@ -11,7 +11,7 @@ import axios from 'axios';
 // состояние рейла приходит с сервера, а не дорисовывается после гидрации).
 //
 // Что покрыто:
-//   1. дефолт — рейл развёрнут (256px), верхней шапки нет, контент от верха,
+//   1. дефолт — рейл развёрнут (240px, «остров» с отступом 20px), верхней шапки нет, контент от верха,
 //      горизонтального скролла нет, «Найти»/профиль/тема — в рейле (тема 36×36
 //      с русской подписью);
 //   2. шеврон `[data-rail-toggle]` → «иконки» (64px), подписи уходят в `sr-only`
@@ -25,7 +25,7 @@ import axios from 'axios';
 //   5. «Найти» в рейле и Ctrl+K открывают одну и ту же палитру (⌘K здесь —
 //      переключатель: то же сочетание закрывает и открывает её снова);
 //   6. на 390 полоса ≤ 44px без названия раздела, гамбургер открывает drawer,
-//      который всегда развёрнут (256px) — cookie состояния на `<lg` не влияет.
+//      который всегда развёрнут (240px) — cookie состояния на `<lg` не влияет.
 //   7. виджет «Активность за неделю» живёт только на главной: в остальных разделах
 //      оболочки его нет (`week_activity_home_only`), а шапка виджета — одна строка
 //      (строки «Сегодня: N» больше нет: число за сегодня — в `aria-label` графика),
@@ -58,8 +58,8 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 // Режим задаётся в `e2e/.env`; `e2e/fixtures.ts` подгружает его до чтения здесь.
 const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'false';
 
-/** Ширины рейла из задачи (`lg:w-64` / `lg:w-16` / `lg:w-0`). */
-const RAIL_EXPANDED = 256;
+/** Ширины рейла по макету `/preview`: «остров» 240px, иконки 64px, скрыт 0px. */
+const RAIL_EXPANDED = 240;
 const RAIL_ICONS = 64;
 const RAIL_HIDDEN = 0;
 
@@ -174,7 +174,7 @@ const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 /* ═══════════════════════ состояния рейла (UI) ═══════════════════════ */
 
 uiDescribe('Оболочка: рейл в трёх состояниях (UI)', () => {
-  test('по умолчанию рейл развёрнут (256px), верхней шапки нет, горизонтального скролла нет', async ({
+  test('по умолчанию рейл развёрнут (240px), верхней шапки нет, горизонтального скролла нет', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -193,10 +193,11 @@ uiDescribe('Оболочка: рейл в трёх состояниях (UI)', (
     expect(Math.round(mainBox!.y), 'контент начинается от верха (только отступ 24px)')
       .toBeLessThanOrEqual(32);
 
-    // Рейл приклеен к верхнему краю — вертикаль не тратится на шапку.
+    // Рейл — «остров»: 20px от верхнего края (макет /preview), не на всю высоту вплотную.
     const railBox = await rail.boundingBox();
     expect(railBox, 'рейл должен быть виден').not.toBeNull();
-    expect(Math.round(railBox!.y), 'рейл начинается от верхнего края').toBe(0);
+    expect(Math.round(railBox!.y), 'рейл начинается с отступом 20px от верха').toBe(20);
+    expect(Math.round(railBox!.x), 'рейл с отступом 20px от левого края').toBe(20);
     expect(Math.round(railBox!.width)).toBe(RAIL_EXPANDED);
 
     // Горизонтального скролла нет.
@@ -413,7 +414,7 @@ uiDescribe('Оболочка: рейл в трёх состояниях (UI)', (
 /* ═══════════════════════ мобильная полоса и drawer ═══════════════════════ */
 
 uiDescribe('Оболочка: мобильная полоса и drawer (UI, 390px)', () => {
-  test('полоса ≤ 44px без названия раздела, гамбургер открывает drawer 256px — cookie не влияет', async ({
+  test('полоса ≤ 44px без названия раздела, гамбургер открывает drawer 240px — cookie не влияет', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -449,7 +450,7 @@ uiDescribe('Оболочка: мобильная полоса и drawer (UI, 390
     const rail = railOf(page);
     await expect(rail, 'закрытый drawer спрятан').toBeHidden();
 
-    // ── Гамбургер открывает drawer: всегда развёрнутый, 256px ──
+    // ── Гамбургер открывает drawer: всегда развёрнутый, 240px ──
     await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
     await expect(hamburger).toHaveAttribute('aria-controls', 'app-rail');
     await hamburger.click();

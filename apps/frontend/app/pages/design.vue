@@ -579,6 +579,27 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
       </p>
     </section>
 
+    <!-- Поверхности из макета /preview: панель экрана и строка внутри неё. -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Поверхности</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Панель экрана — <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">surface-panel</code>
+        (радиус 28px, граница 70%, световая грань сверху), строка внутри —
+        <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">surface-row</code> (16px).
+        Значения живут в токенах `main.css`, экран цветов не задаёт.
+      </p>
+      <div class="surface-panel grid gap-3 p-4 sm:grid-cols-2">
+        <div class="surface-row p-4">
+          <p class="text-sm font-medium text-highlighted">Строка внутри панели</p>
+          <p class="mt-1 text-xs text-muted">Поле, пример фразы, образец — та же семья, но тоньше.</p>
+        </div>
+        <div class="p-4">
+          <p class="text-sm font-medium text-highlighted">Панель без строки</p>
+          <p class="mt-1 text-xs text-muted">Только граница и радиус: панель не темнее холста.</p>
+        </div>
+      </div>
+    </section>
+
     <!-- Компоненты-обёртки -->
     <section class="space-y-3">
       <h2 class="text-lg font-medium text-highlighted">Карточки</h2>

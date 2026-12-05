@@ -53,6 +53,53 @@
      текст: для primary (#6366f1) это 4.4:1 — ниже нормы, axe это ловит.
      Поэтому в светлой теме роли смещены на более тёмные ступени;
      проверяется автоматически: `npm run design:check:local`. */
+
+  /* Поверхности из макета `/preview` (перенос вида 2026-12-04).
+
+     Раньше панель была `bg-elevated` (серый slate-100) с радиусом 12px.
+     В макете панель светлее холста: тот же цвет, что и фон страницы, но с
+     тонкой границей и световой гранью сверху, а радиус крупный — 28px.
+     Поэтому панель — отдельный слой, а не `--ui-bg-elevated`: этот токен
+     остаётся «утопленным» (поля, скелетоны, строки внутри панели), иначе
+     все поверхности слились бы в один цвет.
+
+     Значения — только переменные: экран не задаёт цветов, порог `DESIGN.md` §1. */
+  --radius-panel: 1.75rem; /* 28px — панель (макет: rounded-[1.75rem]) */
+  --radius-row: 1rem; /* 16px — строка/поле внутри панели */
+  --surface-panel-bg: var(--ui-bg);
+  --surface-panel-border: color-mix(in oklab, var(--ui-border) 70%, transparent);
+  --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
+  --surface-row-bg: color-mix(in oklab, var(--ui-bg) 72%, transparent);
+  --surface-row-border: color-mix(in oklab, var(--ui-border) 60%, transparent);
+}
+
+/* Тёмная тема: панель светлее холста на пару ступеней, иначе она растворяется
+   в фоне; грань сверху почти не видна — только намёк на толщину. */
+:root.dark {
+  --surface-panel-bg: var(--color-slate-800);
+  --surface-panel-border: rgb(255 255 255 / 0.1);
+  --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.07);
+  --surface-row-bg: color-mix(in oklab, var(--color-slate-800) 72%, transparent);
+  --surface-row-border: rgb(255 255 255 / 0.1);
+}
+
+@layer components {
+  /* Панель «Сегодня» и рейла: композиция из макета (`glass-panel`), но без
+     макетных классов и без прозрачности: заливка сплошная, поэтому blur не
+     переносится (он невидим на непрозрачном фоне и стоит кадров на мобильных). */
+  .surface-panel {
+    border: 1px solid var(--surface-panel-border);
+    border-radius: var(--radius-panel);
+    background-color: var(--surface-panel-bg);
+    box-shadow: var(--surface-panel-ring);
+  }
+
+  /* Строка внутри панели (пример фразы, поля): та же семья, но тоньше. */
+  .surface-row {
+    border: 1px solid var(--surface-row-border);
+    border-radius: var(--radius-row);
+    background-color: var(--surface-row-bg);
+  }
 }
 
 /* Роли светлой темы. Нулевая специфичность (:where) — намеренно: тогда палитру

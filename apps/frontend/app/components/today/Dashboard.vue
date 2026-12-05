@@ -156,7 +156,7 @@ const focus = computed(() => progress.value?.focus ?? []);
 
     <!-- Одна панель с разделами: слева план и занятия, справа слово дня,
          слабые места и активность за неделю (макет `/preview`). -->
-    <section class="grid rounded-xl border border-default bg-elevated lg:grid-cols-3">
+    <section class="surface-panel grid lg:grid-cols-3">
       <div class="flex min-w-0 flex-col lg:col-span-2">
         <TodayPlan :due="due" :new-remaining="newRemaining" :loading="queueLoading" />
         <TodaySessions :sessions="sessions" :today="today" :loading="sessionsLoading" />
