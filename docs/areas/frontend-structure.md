@@ -229,7 +229,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|---|
 | 1. Токены и наборы | `app/assets/css/main.css` (блок «Наборы вида», вне `@layer`) | дефолт «чистых тем» + классы `fill-*`, `wash-*`, `pattern-*`, `accent-*`, `font-*`, `.surface-glass`, токены `--surface-fill(-alpha)`, `--accent-*` |
 | 2. Модель и белый список | `app/utils/theme-tune.ts` | `DEFAULT_TUNE`, `normalizeTune`, `tuneToHtmlClasses`/`tuneToInlineStyle`/`tuneToBackdrop`; **зеркало** серверного `theme-profiles/theme-tune.ts` (списки правятся в двух файлах) |
-| 3. Состояние | `app/composables/useThemeProfile.ts` | cookie `theme_profile` (id активного), черновик `theme_draft`, CRUD `/api/theme-profiles`, ошибки человеческим текстом; источник для SSR — `useState` |
+| 3. Состояние | `app/composables/useThemeProfile.ts` | cookie `theme_profile` (id активного), черновик `theme_draft`, CRUD `/api/theme-profiles`, ошибки человеческим текстом, `resetThemeSession` (сброс при входе/выходе); источник для SSR — `useState` |
 | 4. Применение | `app/plugins/theme-profile.ts` → `useHead({ htmlAttrs })` | классы и inline-переменные на `<html>` **уже в SSR**; на чистых темах — ничего (нет ни классов, ни атрибута `style`) |
 | 5. Правка | `app/components/ThemePanel.vue` + кнопка в шапке `layouts/app.vue` | контролы и профили (≤ 3), «Сохранить» + черновик |
 | 6. Фон | `app/components/ThemeBackdrop.vue` в `app.vue` | тонирование холста, узор или фото отдельным слоем |
@@ -247,6 +247,12 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 - **Гость видит чистые темы**: профили принадлежат пользователю (`user_id`), ручки
   под JWT, поэтому на `/login` и гостевой `/` профиль не применяется и лишний
   запрос не делается — это следствие модели данных, а не баг.
+- **Профили не делятся видом между собой**: `createProfile` при активном профиле
+  отправляет `DEFAULT_TUNE` (иначе правки профиля A молча уезжали в новый B), а
+  текущий черновик берёт только когда профиль не выбран. Вход и выход аккаунта
+  вызывают `resetThemeSession` (`useAuth`): cookie `theme_profile`/`theme_draft` и
+  `useState` — общие на браузер, а профили — на пользователя; при входе список
+  грузится заново, активный id остаётся (чужой отфильтрует `activeProfile`).
 - `/preview` по-прежнему независим: свой `Tune`, свой cookie `preview-tune`, свой
   `mock.css`; продуктовый `theme-tune` — более широкая модель (четыре режима фона
   и фото). Сверка — глазами, импортов в обе стороны нет.

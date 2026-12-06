@@ -82,6 +82,22 @@ const atLimit = computed(() => (profiles.value?.length ?? 0) >= limit.value);
 const profileCount = computed(() => profiles.value?.length ?? 0);
 const themeName = computed(() => (isDark.value ? 'тёмная' : 'светлая'));
 
+/**
+ * С какой базы начинается новый профиль — и почему именно так.
+ *
+ * Пока профиль не выбран, «Создать профиль» сохраняет текущий вид (черновик).
+ * Если профиль уже активен — новый начинается с чистых тем: иначе правки прежнего
+ * профиля молча уезжали бы в новый («настройки одного профиля переехали в другой»).
+ */
+const createBaseHint = computed(() => {
+  if (activeId.value) {
+    return 'Новый профиль начинается с чистых тем — настройки и правки текущего профиля в него не переносятся.';
+  }
+  return dirty.value
+    ? 'В новый профиль попадут текущие настройки вида.'
+    : 'Новый профиль начнётся с чистых тем.';
+});
+
 /** Набор текущей темы: значения светлой и тёмной хранятся раздельно. */
 const fills = computed(() => (isDark.value ? FILLS_DARK : FILLS_LIGHT));
 const bgColors = computed(() => (isDark.value ? BG_COLORS_DARK : BG_COLORS_LIGHT));
@@ -394,6 +410,11 @@ function removePhoto(): void {
                   Отмена
                 </UButton>
               </div>
+              <!-- Основа нового профиля — до нажатия, не после: человек должен
+                   знать, что правки текущего профиля с собой не забираются. -->
+              <p v-if="mode === 'create'" class="text-xs text-muted">
+                {{ createBaseHint }}
+              </p>
             </form>
 
             <!-- Удаление: подтверждение в самой панели -->

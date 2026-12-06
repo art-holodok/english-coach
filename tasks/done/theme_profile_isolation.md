@@ -88,3 +88,14 @@ cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- theme-profile
 3. выход → вход вторым пользователем (создать через `POST /users`): на `<html>` нет
    `accent-teal`, cookie `theme_profile`/`theme_draft` не от первого аккаунта, панель пуста;
 4. возврат первым пользователем: профиль A на месте и снова применяется.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: `resetThemeSession({ keepActive })` в `useThemeProfile` (обнуляет список/активный id/черновик/ошибки и удаляет cookie `theme_profile`/`theme_draft`); новый профиль при активном другом создаётся из `DEFAULT_TUNE` (черновик A не переезжает); `useAuth.logout` сбрасывает тему, `login` сбрасывает черновик и перезагружает профили; в форме создания — подпись про чистые темы. Бэкенд и контракт не тронуты.
+- **Файлы**: `composables/useThemeProfile.ts`, `composables/useAuth.ts`, `components/ThemePanel.vue`.
+- **E2E**: `e2e/tests/theme-profiles.spec.ts` — 14 тестов зелёно (переключение A→B→A, брошенный черновик, создание из чистых тем, смена аккаунта вторым пользователем, возврат первого); эталоны обновлены.
+- **Docs**: `docs/areas/frontend-structure.md`.
+- **Коммит**: `5ec474f`.
+- **Проверка**: vue-tsc OK; design-tester PASS (подпись читается, панель 288px, 0 critical a11y, консоль 0).

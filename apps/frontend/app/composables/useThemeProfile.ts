@@ -39,6 +39,10 @@ import {
  * Список профилей грузится один раз на SSR-рендер для авторизованного
  * пользователя (плагин) и принудительно обновляется при открытии панели
  * (`refresh`): так панель видит правки, сделанные на другом устройстве.
+ *
+ * Профили принадлежат пользователю, а cookie/`useState` — браузеру, поэтому вход
+ * и выход аккаунта сбрасывают сессию вида (`resetThemeSession`, см. `useAuth`):
+ * иначе второй аккаунт на том же устройстве видел бы вид первого.
  */
 
 /** Профиль вида в ответе API (`settings` — уже нормализованный объект). */
@@ -250,6 +254,33 @@ export function useThemeProfile() {
   }
 
   /**
+   * Сброс сессии вида на этом устройстве (выход из аккаунта, вход другим).
+   *
+   * Зачем: профили принадлежат пользователю (сервер изолирует их по `user_id`),
+   * а cookie `theme_profile`/`theme_draft` и `useState` — общие на браузер. Без
+   * сброса второй аккаунт на том же устройстве получал бы список, активный
+   * профиль и черновик первого (до первого `refresh()` в панели).
+   *
+   * `keepActive: true` — оставить выбранный профиль (cookie `theme_profile`): при
+   * входе **того же** пользователя вид восстанавливается сам, а чужой/удалённый id
+   * отфильтрует `activeProfile` (настройки берём из списка, не из cookie). Сам
+   * список всё равно обнуляется и грузится заново — он принадлежит пользователю.
+   */
+  function resetThemeSession(options: { keepActive?: boolean } = {}): void {
+    profiles.value = null;
+    if (!options.keepActive) {
+      activeId.value = null;
+      activeCookie.value = null;
+    }
+    draft.value = null;
+    draftCookie.value = null;
+    error.value = null;
+    loading.value = false;
+    // Лимит приходит в ответе `GET /theme-profiles` — он тоже про пользователя.
+    limit.value = PROFILE_LIMIT;
+  }
+
+  /**
    * Выбрать активный профиль: cookie id + мгновенное применение.
    *
    * Классы на `<html>` пересчитываются из `activeTune`, поэтому вид меняется в
@@ -339,9 +370,15 @@ export function useThemeProfile() {
   /**
    * Создать профиль и сделать его активным.
    *
-   * Настройки — текущий вид (черновик), поэтому «покрасил и сохранил» работает
-   * и без заранее выбранного профиля. Лимит проверяет сервер; интерфейс
-   * дублирует проверку, чтобы не показывать `409` там, где он известен заранее.
+   * Основа нового профиля:
+   *   - профиль ещё не выбран (`activeId === null`) — текущий вид (черновик),
+   *     поэтому «покрасил и сохранил» работает и без заранее выбранного профиля;
+   *   - профиль уже активен — **чистые темы** (`DEFAULT_TUNE`). Иначе правки
+   *     профиля A молча уезжали в новый профиль B, и человек видел «настройки A
+   *     переехали в B». В панели это подписано в форме создания.
+   *
+   * Лимит проверяет сервер; интерфейс дублирует проверку, чтобы не показывать
+   * `409` там, где он известен заранее.
    */
   async function createProfile(name: string): Promise<ThemeProfile | null> {
     const trimmed = name.trim();
@@ -358,12 +395,15 @@ export function useThemeProfile() {
       return null;
     }
 
+    // Свежая копия дефолта: отправлять ссылку на общий объект нельзя.
+    const base = activeId.value === null ? effectiveTune.value : normalizeTune(DEFAULT_TUNE);
+
     loading.value = true;
     error.value = null;
     try {
       const created = await api.request<ThemeProfile>('/theme-profiles', {
         method: 'POST',
-        body: { name: trimmed, settings: effectiveTune.value },
+        body: { name: trimmed, settings: base },
       });
       replaceInList(created);
       activeId.value = created.id;
@@ -498,6 +538,8 @@ export function useThemeProfile() {
     refresh,
     selectProfile,
     clearProfile,
+    // сессия вида на устройстве
+    resetThemeSession,
     // правки
     updateTune,
     patchTune,

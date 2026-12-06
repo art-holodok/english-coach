@@ -45,6 +45,21 @@ import { randomFillSync } from 'node:crypto';
 //      остаются токенными — то есть `design-surfaces.spec.ts` продолжает мерить
 //      «чистые темы» и остаётся верным, а вид под профилем покрыт здесь.
 //
+// Изоляция профилей (`tasks/todo/theme_profile_isolation.md`):
+//  10. UI: A (`accent: teal`) → черновик в A → B (`accent: orange`) → A: классы на
+//      `<html>` разные, черновик A не появляется в B (cookie `theme_draft` пуста),
+//      а возврат к A показывает **сохранённый** A; на сервере настройки не тронуты;
+//  11. UI: правка A без «Сохранить» → уход в B → возврат к A: сохранённые акцент,
+//      шрифт и плотность A, брошенных правок нет (и на сервере их тоже нет);
+//  12. UI: создание профиля при активном другом начинается с **чистых тем**
+//      (`DEFAULT_TUNE`), а не с черновика активного (подпись в форме + сервер);
+//  13. UI: «Выйти» → cookie `theme_profile`/`theme_draft` удалены, вход вторым
+//      пользователем (`POST /users` с уникальным логином прогона) → на `<html>` нет
+//      `accent-teal`, в SSR-разметке первой строки `<html>` тоже, в панели — только
+//      его профили;
+//  14. UI: возврат первым пользователем → профиль A на месте (список с сервера)
+//      и снова применяется на `<html>`.
+//
 // ПОЧЕМУ так:
 //   * API-часть — axios без браузера: лимит и валидация живут на сервере, браузер
 //     для них не нужен, и такая проверка работает при `E2E_USE_BROWSER=false`;
@@ -73,7 +88,16 @@ import { randomFillSync } from 'node:crypto';
 //   * ошибки ищем в `p[role="alert"]` внутри панели (так их рендерит `ThemePanel`),
 //     а не по консоли: критерий задачи — «понятная ошибка в панели, не в консоль»;
 //   * у каждого теста свой контекст (`connectedPage`), поэтому cookie `theme_profile`
-//     и `theme_draft` не протекают между кейсами.
+//     и `theme_draft` не протекают между кейсами;
+//   * смену аккаунта делаем **через интерфейс** (меню профиля в рейле → «Выйти»):
+//     сброс темы живёт в `useAuth.logout/login`, и обойти его запросом `POST /auth/logout`
+//     значило бы проверять не то поведение, на котором ломался сценарий владельца;
+//   * второго пользователя создаём и убираем через API (`POST /users` + `DELETE`),
+//     логин — уникальный на прогон: иначе повторный запуск после падения получил бы
+//     `409` на создании, а «мусорный» пользователь остался бы на стенде;
+//   * «нет чужой темы в SSR» проверяем по **первому тегу `<html …>`**, а не по всему
+//     ответу: в dev CSS может приехать инлайном, и подстрока `accent-teal` нашлась бы
+//     в правилах стилей, даже когда класс не навешен.
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
@@ -97,6 +121,12 @@ const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 const LIMIT_HINT = `Достигнут лимит ${PROFILE_LIMIT} профиля`;
 /** Cookie активного профиля: id, а не настройки. */
 const ACTIVE_COOKIE = 'theme_profile';
+/** Cookie несохранённых правок: правки принадлежат устройству так же, как и выбор. */
+const DRAFT_COOKIE = 'theme_draft';
+
+/** Пароль второго пользователя прогона (логин уникален, пароль можно держать постоянным). */
+const SECOND_USER_PASSWORD = 'e2e-theme-pass-123';
+
 /** Подпись кнопки панели в шапке оболочки (`aria-label` в `ThemePanel.vue`). */
 const PANEL_BUTTON = 'Настройки вида';
 
@@ -155,6 +185,37 @@ async function resetProfiles(token: string): Promise<void> {
   }
 }
 
+/**
+ * Токен произвольного пользователя: тот же `POST /auth/login`, что делает форма.
+ *
+ * Нужен, чтобы готовить данные второго аккаунта (его профили) **до** входа в браузере:
+ * SSR увидит список сразу, без гонки `refresh()` в панели.
+ */
+async function tokenFor(login: string, password: string): Promise<string> {
+  const res = await axios.post('/auth/login', { login, password }, API);
+  expect(res.status, `вход «${login}» через API`).toBe(200);
+  return res.data.access_token as string;
+}
+
+/** Уникальность логина на прогон: повтор после падения не должен ловить `409`. */
+function uniqueLogin(prefix = 'e2e_theme'): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Второй аккаунт на этом устройстве (`POST /users` — только через админский токен). */
+async function createApiUser(login: string, password: string): Promise<{ id: number; login: string }> {
+  const res = await axios.post('/users', { login, password, role: 'user' }, auth(token));
+  expect(res.status, `POST /users («${login}»)`).toBe(201);
+  return { id: res.data.id as number, login: res.data.login as string };
+}
+
+/** Убрать пользователя прогона (его профили уезжают каскадом по FK `ON DELETE CASCADE`). */
+async function deleteApiUser(id: number): Promise<void> {
+  const res = await axios.delete(`/users/${id}`, auth(token));
+  // Nest на `DELETE` без тела отдаёт `200`, на явный `204` — тоже валидно.
+  expect([200, 204], `DELETE /users/${id}`).toContain(res.status);
+}
+
 /** Загрузка картинки тем же multipart-запросом, что делает панель. */
 async function uploadPhotoRequest(token: string, png: Buffer) {
   const form = new FormData();
@@ -185,17 +246,60 @@ async function waitForHydration(page: Page) {
   );
 }
 
-/** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
-async function loginInBrowser(page: Page) {
+/**
+ * Вход через форму с произвольными кредами: httpOnly cookie хранит сам контекст.
+ *
+ * Вход всегда приземляет на `/admin` (так делает `pages/login.vue`); оболочка
+ * с рейлом и панелью живёт на `/` — туда идём отдельно (`openApp`).
+ */
+async function loginAs(page: Page, login: string, password: string) {
   await page.goto(`${BASE_URL}/login`);
   await page.getByPlaceholder('admin').waitFor({ state: 'visible', timeout: 10_000 });
   await waitForHydration(page);
 
-  await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
-  await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
+  await page.getByPlaceholder('admin').fill(login);
+  await page.getByPlaceholder('••••••••').fill(password);
   await page.getByRole('button', { name: 'Войти' }).click();
 
   await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+}
+
+/** Вход админом (кревы из окружения; логика — в `loginAs`). */
+function loginInBrowser(page: Page) {
+  return loginAs(page, ADMIN_LOGIN, ADMIN_PASSWORD);
+}
+
+/**
+ * Выход **через интерфейс**: меню профиля внизу рейла → «Выйти».
+ *
+ * Именно этот путь сбрасывает вид (`useAuth.logout` → `resetThemeSession`), поэтому
+ * проверять смену аккаунта нужно через него, а не запросом `POST /auth/logout`.
+ * Рейл виден только на `lg+` — выставляем десктопный вьюпорт, как `shell-rail.spec.ts`.
+ */
+async function logoutViaRail(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const profile = page.locator('#app-rail').getByRole('button', { name: /^Меню профиля:/ });
+  await expect(profile, 'профиль внизу рейла').toBeVisible({ timeout: 20_000 });
+  await profile.click();
+
+  await page.getByRole('menuitem', { name: 'Выйти', exact: true }).click();
+  await page.waitForURL(/\/login$/, { timeout: 15_000 });
+}
+
+/** Кружок акцента в панели (доступное имя — `Основной цвет: <подпись>`). */
+function accentButton(page: Page, label: string) {
+  return page.getByRole('button', { name: `Основной цвет: ${label}` });
+}
+
+/**
+ * Первый тег `<html …>` из SSR-ответа.
+ *
+ * Проверять вхождения по всему телу нельзя: в dev CSS может приехать инлайном, и
+ * `accent-teal` нашёлся бы в правилах стилей даже тогда, когда класса на корне нет.
+ */
+function ssrHtmlTag(html: string): string {
+  return html.match(/<html[^>]*>/i)?.[0] ?? '';
 }
 
 /** Войти и открыть раздел оболочки (по умолчанию `/`): там в шапке живёт панель. */
@@ -923,5 +1027,337 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       2,
     );
     expect(look.backdropFilter, 'стекло появляется ниже 100%').toContain('blur');
+  });
+
+  /* ══════════════ 3. изоляция профилей (AC `theme_profile_isolation`) ══════════════ */
+
+  test('переключение A → B → A: у каждого профиля свои классы, черновик A не переезжает в B', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    const profileA = await createProfile(token, 'e2e профиль A', { accent: 'teal' });
+    const profileB = await createProfile(token, 'e2e профиль B', { accent: 'orange' });
+
+    await openApp(page);
+    await openThemePanel(page);
+
+    // ── A: бирюза ──
+    await profileRow(page, 'e2e профиль A').click();
+    await expect(page.locator('html'), 'акцент профиля A').toHaveClass(/accent-teal/);
+    const tealPrimary = await resolveColor(page, 'var(--ui-primary)');
+
+    // Черновик в A: меняем акцент и не сохраняем — правка применяется сразу и живёт в cookie.
+    await accentButton(page, 'Зелёный').click();
+    await expect(page.locator('html'), 'правка A применена сразу').toHaveClass(/accent-green/);
+    expect(await cookieValue(page, DRAFT_COOKIE), 'несохранённая правка A — в черновике').toBeTruthy();
+
+    // ── B: оранжевый — свой вид и ни одного класса A ──
+    await profileRow(page, 'e2e профиль B').click();
+    await expect(page.locator('html'), 'акцент профиля B').toHaveClass(/accent-orange/);
+    await expect(page.locator('html'), 'акцента A на B нет').not.toHaveClass(/accent-teal/);
+    await expect(page.locator('html'), 'черновик A в B не переехал').not.toHaveClass(
+      /accent-green/,
+    );
+    expect(await cookieValue(page, ACTIVE_COOKIE), 'активен профиль B').toBe(String(profileB.id));
+    expect(
+      await cookieValue(page, DRAFT_COOKIE),
+      'при переключении черновик очищен',
+    ).toBeUndefined();
+    const orangePrimary = await resolveColor(page, 'var(--ui-primary)');
+    expect(orangePrimary, 'акценты A и B — разные цвета').not.toBe(tealPrimary);
+
+    // ── назад в A: сохранённый A, а не брошенный черновик ──
+    await profileRow(page, 'e2e профиль A').click();
+    await expect(page.locator('html'), 'снова сохранённый акцент A').toHaveClass(/accent-teal/);
+    await expect(page.locator('html'), 'брошенная правка не вернулась').not.toHaveClass(
+      /accent-green/,
+    );
+    expect(await resolveColor(page, 'var(--ui-primary)'), 'акцент A восстановлен').toBe(
+      tealPrimary,
+    );
+    expect(await cookieValue(page, ACTIVE_COOKIE), 'активен профиль A').toBe(String(profileA.id));
+
+    // Сервер не тронут: черновик не уехал ни в A, ни в B.
+    const items = (await listProfiles(token)).items;
+    expect(items.find((item) => item.id === profileA.id)?.settings.accent, 'A на сервере — бирюза').toBe(
+      'teal',
+    );
+    expect(items.find((item) => item.id === profileB.id)?.settings.accent, 'B на сервере — оранжевый').toBe(
+      'orange',
+    );
+  });
+
+  test('правка A без «Сохранить» → B → возврат к A показывает сохранённый A', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    const profileA = await createProfile(token, 'e2e сохранённый A', {
+      accent: 'teal',
+      font: 'manrope',
+      fillDensity: { light: 72, dark: 72 },
+    });
+    await createProfile(token, 'e2e второй B', { accent: 'orange' });
+
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, 'e2e сохранённый A').click();
+    await expect(page.locator('html'), 'сохранённый акцент A').toHaveClass(/accent-teal/);
+    await expect(page.locator('html'), 'сохранённый шрифт A').toHaveClass(/font-manrope/);
+    expect(await rootVar(page, '--surface-fill-alpha'), 'плотность из профиля A').toBe('72%');
+
+    // ── правки A: другой акцент и другой шрифт, без «Сохранить» ──
+    await accentButton(page, 'Коричневый').click();
+    await page.getByRole('button', { name: 'Nunito', exact: true }).click();
+    await expect(page.locator('html'), 'правка акцента в черновике').toHaveClass(/accent-brown/);
+    await expect(page.locator('html'), 'правка шрифта в черновике').toHaveClass(/font-nunito/);
+    // «Сохранить» доступна (правки есть), но мы её сознательно не нажимаем: в этом суть кейса.
+    await expect(saveButton(page), 'при правках сохранение доступно').toBeEnabled();
+
+    // ── уходим в B и возвращаемся в A ──
+    await profileRow(page, 'e2e второй B').click();
+    await expect(page.locator('html'), 'вид B').toHaveClass(/accent-orange/);
+    await profileRow(page, 'e2e сохранённый A').click();
+
+    await expect(page.locator('html'), 'вернулся сохранённый акцент A').toHaveClass(/accent-teal/);
+    await expect(page.locator('html'), 'вернулся сохранённый шрифт A').toHaveClass(
+      /font-manrope/,
+    );
+    await expect(page.locator('html'), 'правка акцента не сохранилась').not.toHaveClass(
+      /accent-brown/,
+    );
+    await expect(page.locator('html'), 'правка шрифта не сохранилась').not.toHaveClass(
+      /font-nunito/,
+    );
+    expect(await rootVar(page, '--surface-fill-alpha'), 'плотность A прежняя').toBe('72%');
+    expect(await cookieValue(page, DRAFT_COOKIE), 'черновик не остался').toBeUndefined();
+
+    // И на сервере у A — прежние значения (правки не уехали молча).
+    const stored = (await listProfiles(token)).items.find((item) => item.id === profileA.id);
+    expect(stored?.settings.accent, 'A на сервере — бирюза').toBe('teal');
+    expect(stored?.settings.font, 'шрифт A на сервере — Manrope').toBe('manrope');
+  });
+
+  test('новый профиль при активном другом начинается с чистых тем, а не с черновика', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    const profileA = await createProfile(token, 'e2e база A', {
+      accent: 'teal',
+      font: 'manrope',
+      fillDensity: { light: 72, dark: 72 },
+    });
+
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, 'e2e база A').click();
+    await expect(page.locator('html')).toHaveClass(/accent-teal/);
+
+    // Именно эти правки раньше уезжали в новый профиль («настройки A переехали в B»).
+    await accentButton(page, 'Коричневый').click();
+    await page.getByRole('button', { name: 'Nunito', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass(/accent-brown/);
+    expect(await cookieValue(page, DRAFT_COOKIE), 'правки A — в черновике').toBeTruthy();
+
+    // Форма честно предупреждает, с какой базы начнётся новый профиль.
+    await page.getByRole('button', { name: 'Создать профиль' }).click();
+    await expect(
+      page.getByText(/Новый профиль начинается с чистых тем/),
+      'подпись о базе в форме создания',
+    ).toBeVisible();
+
+    await page.locator('#theme-profile-name').fill('e2e база B');
+    const posted = page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/theme-profiles') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    );
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    expect((await posted).status(), 'POST нового профиля').toBe(201);
+
+    // Сразу после создания на `<html>` — чистые темы: правки A не переехали.
+    await expect(page.locator('html'), 'акцента A у нового профиля нет').not.toHaveClass(
+      /accent-brown/,
+    );
+    await expect(page.locator('html'), 'шрифта A у нового профиля нет').not.toHaveClass(
+      /font-nunito/,
+    );
+    expect(profileClasses(await htmlClasses(page)), 'новый профиль нарисован чистыми темами').toEqual(
+      [],
+    );
+    expect(await rootVar(page, '--surface-fill-alpha'), 'плотность у него дефолтная').toBe('100%');
+
+    // На сервере: новый профиль — ровно чистые темы, а A не тронут черновиком.
+    const items = (await listProfiles(token)).items;
+    const created = items.find((item) => item.name === 'e2e база B');
+    expect(created, 'профиль создан').toBeTruthy();
+    expect(created!.settings.accent, 'акцент нового профиля — бренд').toBe('indigo');
+    expect(created!.settings.font, 'шрифт — продукт').toBe('rubik');
+    expect(created!.settings.fillDensity, 'плотность — 100%').toEqual({ light: 100, dark: 100 });
+    const storedA = items.find((item) => item.id === profileA.id);
+    expect(storedA?.settings.accent, 'черновик A не уехал на сервер').toBe('teal');
+    expect(storedA?.settings.font, 'шрифт A не тронут').toBe('manrope');
+    expect(await cookieValue(page, ACTIVE_COOKIE), 'активным стал новый профиль').toBe(
+      String(created!.id),
+    );
+  });
+
+  test('выход и вход вторым пользователем: вид, cookie и профили первого аккаунта не видны', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    const firstProfile = await createProfile(token, 'e2e аккаунт1 тема', {
+      accent: 'teal',
+      fillDensity: { light: 72, dark: 72 },
+    });
+
+    // Логин уникален на прогон: повторный запуск после падения не получит `409`.
+    const secondLogin = uniqueLogin();
+    let secondId: number | null = null;
+
+    try {
+      // Второй аккаунт и его тема готовятся заранее через API: SSR увидит его список сразу
+      // (иначе панель открылась бы пустой и тест ловил бы гонку `refresh()`).
+      secondId = (await createApiUser(secondLogin, SECOND_USER_PASSWORD)).id;
+      const secondToken = await tokenFor(secondLogin, SECOND_USER_PASSWORD);
+      const secondProfile = await createProfile(secondToken, 'e2e аккаунт2 тема', {
+        accent: 'green',
+      });
+
+      // ── первый аккаунт: своя тема + несохранённая правка ──
+      await openApp(page);
+      await openThemePanel(page);
+      await profileRow(page, 'e2e аккаунт1 тема').click();
+      await expect(page.locator('html'), 'первый аккаунт со своей темой').toHaveClass(
+        /accent-teal/,
+      );
+      await accentButton(page, 'Коричневый').click();
+      await expect(page.locator('html'), 'черновик первого аккаунта').toHaveClass(/accent-brown/);
+      expect(
+        await cookieValue(page, DRAFT_COOKIE),
+        'у первого аккаунта есть черновик',
+      ).toBeTruthy();
+      await page.keyboard.press('Escape');
+
+      // ── выход через интерфейс (меню профиля в рейле) ──
+      await logoutViaRail(page);
+      // AC: cookie темы именно удалены, а не «просто не применяются».
+      expect(
+        await cookieValue(page, ACTIVE_COOKIE),
+        'после выхода cookie активного профиля удалена',
+      ).toBeUndefined();
+      expect(
+        await cookieValue(page, DRAFT_COOKIE),
+        'после выхода cookie черновика удалена',
+      ).toBeUndefined();
+
+      // ── вход вторым пользователем ──
+      await loginAs(page, secondLogin, SECOND_USER_PASSWORD);
+      await page.goto(`${BASE_URL}/`);
+      await waitForHydration(page);
+
+      // На `<html>` — его чистые темы: ни акцента первого, ни его черновика.
+      await expect(page.locator('html'), 'акцента первого аккаунта нет').not.toHaveClass(
+        /accent-teal/,
+      );
+      await expect(page.locator('html'), 'черновика первого аккаунта нет').not.toHaveClass(
+        /accent-brown/,
+      );
+      expect(profileClasses(await htmlClasses(page)), 'на <html> чистые темы').toEqual([]);
+      expect(await cookieValue(page, ACTIVE_COOKIE), 'cookie не от первого аккаунта').not.toBe(
+        String(firstProfile.id),
+      );
+      expect(await cookieValue(page, ACTIVE_COOKIE), 'чужого выбора в cookie нет').toBeUndefined();
+      expect(await cookieValue(page, DRAFT_COOKIE), 'чужого черновика в cookie нет').toBeUndefined();
+
+      // SSR тоже не отдаёт классы первого: cookie общая для браузера, выбор валидирует сервер.
+      const ssr = await page.request.get(`${BASE_URL}/`);
+      expect(ssr.status(), 'SSR-ответ /').toBe(200);
+      expect(
+        ssrHtmlTag(await ssr.text()),
+        'в SSR-разметке нет акцента первого аккаунта',
+      ).not.toContain('accent-teal');
+
+      // ── в панели — только его профили ──
+      await openThemePanel(page);
+      await expect(profileRow(page, 'e2e аккаунт2 тема'), 'профиль второго аккаунта').toBeVisible();
+      await expect(
+        profileRow(page, 'e2e аккаунт1 тема'),
+        'профиля первого аккаунта не видно',
+      ).toHaveCount(0);
+      await expect(profilesSection(page), 'счётчик — только его профили').toContainText('1 из 3');
+
+      // Его профиль работает: список и настройки пришли с сервера целыми.
+      await profileRow(page, 'e2e аккаунт2 тема').click();
+      await expect(page.locator('html'), 'вид второго аккаунта').toHaveClass(/accent-green/);
+      expect(await cookieValue(page, ACTIVE_COOKIE), 'активен его профиль').toBe(
+        String(secondProfile.id),
+      );
+    } finally {
+      // Пользователь прогона убирается в любом случае: иначе он останется на стенде.
+      if (secondId !== null) await deleteApiUser(secondId).catch(() => null);
+    }
+  });
+
+  test('возврат первым пользователем: профиль A на месте и снова применяется', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    const profile = await createProfile(token, 'e2e возврат A', {
+      accent: 'teal',
+      fillDensity: { light: 72, dark: 72 },
+    });
+
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, 'e2e возврат A').click();
+    await expect(page.locator('html')).toHaveClass(/accent-teal/);
+    expect(await cookieValue(page, ACTIVE_COOKIE)).toBe(String(profile.id));
+    await page.keyboard.press('Escape');
+
+    // Выход: выбор на устройстве снимается (cookie удалена).
+    await logoutViaRail(page);
+    expect(await cookieValue(page, ACTIVE_COOKIE), 'после выхода cookie снята').toBeUndefined();
+
+    // Возврат тем же пользователем. Сессия могла истечь раньше, чем cookie темы, поэтому
+    // устройство всё ещё помнит выбранный профиль — возвращаем cookie (сценарий AC:
+    // «cookie/id валиден в его списке»), а вход делаем обычной формой.
+    await page.context().addCookies([
+      { name: ACTIVE_COOKIE, value: String(profile.id), url: BASE_URL },
+    ]);
+    await loginAs(page, ADMIN_LOGIN, ADMIN_PASSWORD);
+    await page.goto(`${BASE_URL}/`);
+    await waitForHydration(page);
+
+    // Вид восстановился сам, без клика по профилю, и он же в SSR-разметке.
+    await expect(page.locator('html'), 'профиль применяется сразу после входа').toHaveClass(
+      /accent-teal/,
+    );
+    expect(await rootVar(page, '--surface-fill-alpha'), 'настройки профиля целы').toBe('72%');
+    const ssr = await page.request.get(`${BASE_URL}/`);
+    expect(ssrHtmlTag(await ssr.text()), 'класс профиля в SSR-разметке').toContain('accent-teal');
+
+    // И профиль на месте в списке — выбранным.
+    await openThemePanel(page);
+    await expect(profileRow(page, 'e2e возврат A'), 'профиль первого аккаунта на месте').toBeVisible();
+    await expect(
+      profileRow(page, 'e2e возврат A'),
+      'профиль отмечен активным',
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(profilesSection(page)).toContainText('1 из 3');
   });
 });

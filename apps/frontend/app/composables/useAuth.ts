@@ -72,6 +72,9 @@ export function useAuth() {
   const login = async (data: { login: string; password: string }) => {
     loading.value = true;
     error.value = null;
+    // Композабл вида создаём **до** сетевых `await`: `useState`/`useCookie`
+    // требуют Nuxt-контекста, а после запроса он на клиенте может быть потерян.
+    const theme = useThemeProfile();
     try {
       // /api/auth/login ставит httpOnly auth_token + visible auth_logged_in.
       await useApi().request('/auth/login', { method: 'POST', body: data });
@@ -81,6 +84,14 @@ export function useAuth() {
         loggedInFlag.value = '1';
       }
       await fetchUser();
+      // Профили вида принадлежат пользователю: список в памяти и черновик могли
+      // остаться от прошлого аккаунта на этом устройстве. Активный id (cookie
+      // `theme_profile`) оставляем — свой профиль вернётся сам, а чужой или
+      // удалённый отфильтрует `activeProfile` (настройки берутся из списка).
+      // Список ждём до возврата: иначе первый кадр после входа — «чистые темы»
+      // с мигающим видом (вспышка на пустом месте).
+      theme.resetThemeSession({ keepActive: true });
+      await theme.loadProfiles(true);
       return true;
     } catch (e: any) {
       error.value = e?.data?.message || 'Ошибка входа';
@@ -91,6 +102,11 @@ export function useAuth() {
   };
 
   const logout = async () => {
+    // Сброс темы нужен и при выходе, и при ошибке выхода (сервер мог не ответить):
+    // cookie `theme_profile`/`theme_draft` — общие на браузер, поэтому без сброса
+    // следующий аккаунт получил бы вид предыдущего. Композабл читает cookie/state,
+    // поэтому создаём его **до** `await` (см. комментарий в `login`).
+    const theme = useThemeProfile();
     try {
       await useApi().request('/auth/logout', { method: 'POST' });
     } catch {
@@ -100,6 +116,7 @@ export function useAuth() {
       loggedInFlag.value = null;
     }
     user.value = null;
+    theme.resetThemeSession();
     if (import.meta.client) {
       navigateTo('/login');
     }
