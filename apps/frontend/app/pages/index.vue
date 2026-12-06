@@ -9,7 +9,7 @@ import { useBranding } from '~/composables/useBranding';
  * - гость видит публичную карточку со статистикой и кнопкой входа (лейаут
  *   `default`) — прежний вид, он не изменился;
  * - вошедшему тот же маршрут открывается в оболочке приложения
- *   (`middleware/shell` → `layouts/app.vue`) и показывает «Сегодня» по макету
+ *   (`middleware/shell` → `layouts/app.vue`) и показывает «Дашборд» по макету
  *   `/preview` (`components/today/Dashboard.vue`): приветствие, показатели,
  *   план, последние занятия, слово дня, слабые места и активность за неделю.
  *
@@ -18,7 +18,7 @@ import { useBranding } from '~/composables/useBranding';
  * публичный `/users/count`; рабочие данные запрашивает дашборд, который гостю не
  * рендерится вовсе — поэтому гость не получает 401 в консоли.
  *
- * Заголовок вкладки — «Сегодня · <бренд>»: бренд настраивается (`BRAND_TITLE`) и
+ * Заголовок вкладки — «Дашборд · <бренд>»: бренд настраивается (`BRAND_TITLE`) и
  * приходит из `useBranding()`, хардкодить его нельзя (как на остальных экранах).
  */
 definePageMeta({ middleware: ['shell'] });
@@ -27,7 +27,7 @@ const { title: brandTitle, subtitle } = useBranding();
 const { isAuthenticated } = useAuth();
 const api = useApi();
 
-useHead({ title: computed(() => `Сегодня · ${brandTitle.value}`) });
+useHead({ title: computed(() => `Дашборд · ${brandTitle.value}`) });
 
 interface UserCountResponse {
   total: number;
@@ -56,7 +56,7 @@ const publicStats = computed(() => [
 </script>
 
 <template>
-  <!-- Вошедшему — «Сегодня» по макету. Своей минимальной высоты у страницы нет:
+  <!-- Вошедшему — «Дашборд» по макету. Своей минимальной высоты у страницы нет:
        оболочка забирает свободное место, страница прокручивается целиком. -->
   <TodayDashboard v-if="isAuthenticated" />
 

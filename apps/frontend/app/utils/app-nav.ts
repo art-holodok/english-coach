@@ -1,7 +1,7 @@
 /**
  * Навигация оболочки приложения — один список для рейла и палитры команд.
  *
- * Активны «Сегодня», «Чтение», «Занятия», «Карточки» и «Словарь»; остальные разделы
+ * Активны «Дашборд», «Чтение», «Занятия», «Карточки» и «Словарь»; остальные разделы
  * появятся на следующих этапах (`docs/tutor/40-scope.md`). Они уже видны в рейле, но
  * выключены и помечены «скоро» — структура понятна сразу, а ссылка не ведёт в
  * пустоту. Когда раздел появится, у пункта просто снимается `soon` и появляется `to`.
@@ -26,7 +26,7 @@ export interface AppNavItem {
 
 /** Разделы приложения по порядку (как в макете `/preview`). */
 export const APP_SECTIONS: AppNavItem[] = [
-  { label: 'Сегодня', icon: 'i-lucide-sparkles', to: '/' },
+  { label: 'Дашборд', icon: 'i-lucide-sparkles', to: '/' },
   { label: 'Чтение', icon: 'i-lucide-book-open', to: '/reading' },
   { label: 'Занятия', icon: 'i-lucide-message-circle', to: '/chat' },
   { label: 'Карточки', icon: 'i-lucide-layers', to: '/cards' },
@@ -39,7 +39,7 @@ export const APP_SECTIONS: AppNavItem[] = [
 /**
  * Раздел, которому принадлежит путь: `/reading` и `/reading/12` — один пункт.
  * Иначе внутри читалки рейл не подсвечивал бы ничего, а шапка показывала
- * «Сегодня» посреди книги.
+ * «Дашборд» посреди книги.
  */
 export function sectionPathMatches(to: string | undefined, path: string): boolean {
   if (!to) return false;

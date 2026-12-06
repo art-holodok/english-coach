@@ -16,7 +16,7 @@ import axios from 'axios';
 //      документ не прокручивается (`scrollHeight === innerHeight`), прокручивается
 //      только `main`; состояний рейла больше нет — ни `[data-rail-toggle]`, ни
 //      кнопок «Свернуть/Скрыть», ни cookie `shell_rail`;
-//   2. шапка — строка: название раздела из маршрута («Сегодня») и дата дня
+//   2. шапка — строка: название раздела из маршрута («Дашборд») и дата дня
 //      по-русски (та же строка в SSR-разметке), `h1` в шапке нет, `ThemeToggle`
 //      остаётся 36×36;
 //   3. поле поиска в шапке (208×32, `aria-keyshortcuts="Meta+K"`) открывает
@@ -360,13 +360,31 @@ uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)'
       nav.getByRole('link', { name: 'Чтение', exact: true }),
       'пункты рейла остаются ссылками',
     ).toBeVisible();
+
+    // Первый раздел называется «Дашборд» (`rename_today_dashboard`): подпись
+    // приходит из `APP_SECTIONS[0]`, маршрут и иконка не менялись.
+    const dashboardLink = nav.getByRole('link', { name: 'Дашборд', exact: true });
+    await expect(dashboardLink, 'на / активен пункт «Дашборд»').toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(dashboardLink, 'пункт «Дашборд» ведёт на главную').toHaveAttribute(
+      'href',
+      '/',
+    );
+    expect(
+      await dashboardLink.locator('span').first().getAttribute('class'),
+      'иконка раздела осталась `i-lucide-sparkles`',
+    ).toContain('sparkles');
+
+    // Старого названия в рейле нет ни как ссылки, ни как текста: раздел один.
     await expect(
       nav.getByRole('link', { name: 'Сегодня', exact: true }),
-      'на / активен пункт «Сегодня»',
-    ).toHaveAttribute('aria-current', 'page');
+      'пункта «Сегодня» в рейле больше нет — раздел называется «Дашборд»',
+    ).toHaveCount(0);
   });
 
-  test('шапка: название раздела «Сегодня» и дата дня по-русски, h1 в шапке нет', async ({
+  test('шапка: название раздела «Дашборд» и дата дня по-русски, h1 в шапке нет', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -388,7 +406,7 @@ uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)'
     const paragraphs = header.locator('p');
     await expect(paragraphs, 'в шапке два абзаца: раздел и дата').toHaveCount(2);
     await expect(paragraphs.nth(0), 'название раздела из маршрута (`APP_SECTIONS`)').toHaveText(
-      'Сегодня',
+      'Дашборд',
     );
 
     // Дата — «Суббота, 5 декабря»: та же строка, что строит лейаут.
@@ -453,6 +471,72 @@ uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)'
 
     await page.keyboard.press('Control+k');
     await expect(dialog, 'Ctrl+K закрывает палитру').toBeHidden();
+  });
+
+  test('палитра команд: раздел «Дашборд» ведёт на /, поиск по подписи его находит', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+
+    // Открываем палитру не с главной: иначе «переход на /» ничего не докажет —
+    // маршрут уже `/`.
+    await openApp(page, DESKTOP, '/reading');
+    await expect(
+      shellHeader(page).locator('p').first(),
+      'стартовый раздел — «Чтение»',
+    ).toHaveText('Чтение');
+
+    const dialog = paletteDialog(page);
+    const paletteInput = page.getByPlaceholder('Раздел или действие');
+    // Пункт группы «Разделы» — тот же `APP_SECTIONS[0]`, что в рейле.
+    const dashboardItem = dialog.getByRole('option', { name: 'Дашборд', exact: true });
+
+    await shellHeader(page).getByRole('button', { name: 'Найти', exact: true }).click();
+    await expect(dialog, 'палитра открыта').toBeVisible();
+    await expect(paletteInput).toBeVisible();
+
+    // ── Пункт называется «Дашборд» и ведёт на главную ──
+    await expect(dashboardItem, 'в палитре есть раздел «Дашборд»').toBeVisible();
+    await expect(dashboardItem, 'пункт палитры ведёт на главную').toHaveAttribute('href', '/');
+    expect(
+      await dashboardItem.locator('[data-slot="itemLeadingIcon"]').first().getAttribute('class'),
+      'иконка пункта осталась `i-lucide-sparkles`',
+    ).toContain('sparkles');
+
+    // ── Старого названия в палитре нет: раздел один, а не два ──
+    await expect(
+      dialog.getByRole('option', { name: 'Сегодня', exact: true }),
+      'пункта «Сегодня» в палитре больше нет',
+    ).toHaveCount(0);
+
+    // ── Поиск по подписи: набранное «Дашборд» оставляет в списке только его ──
+    await paletteInput.fill('Дашборд');
+    await expect(dashboardItem, 'поиск по подписи находит «Дашборд»').toBeVisible();
+    await expect(
+      dialog.getByRole('option', { name: 'Чтение', exact: true }),
+      'несовпавшие разделы фильтр убирает',
+    ).toHaveCount(0);
+
+    // ── Выбор пункта: палитра закрывается, переход — на главную ──
+    // Пункт — ссылка (`ULink` внутри `ListboxItem`), поэтому клик уходит в
+    // клиентский роутер, без полной перезагрузки (шапка уже отрисована).
+    await dashboardItem.click();
+    await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
+    await expect(dialog, 'после выбора раздела палитра закрывается').toBeHidden();
+
+    await expect(
+      shellHeader(page).locator('p').first(),
+      'шапка после перехода показывает «Дашборд»',
+    ).toHaveText('Дашборд');
+    await expect(
+      railNav(page).getByRole('link', { name: 'Дашборд', exact: true }),
+      'активный пункт рейла — «Дашборд»',
+    ).toHaveAttribute('aria-current', 'page');
+
+    // Title ставит сама страница (`useHead` в `pages/index.vue`): на клиентском
+    // переходе unhead обязан его пересобрать — «Дашборд · <бренд>».
+    await expect(page).toHaveTitle(/^Дашборд · .+$/, { timeout: 20_000 });
   });
 
   test('профиль внизу рейла: меню «Меню профиля: …» содержит «Прогресс» и «Выйти»', async ({
@@ -598,15 +682,15 @@ uiDescribe('Оболочка: активный раздел (UI)', () => {
       'активный раздел помечен `aria-current`',
     ).toHaveAttribute('aria-current', 'page');
     await expect(
-      nav.getByRole('link', { name: 'Сегодня', exact: true }),
+      nav.getByRole('link', { name: 'Дашборд', exact: true }),
       'остальные пункты не активны',
     ).not.toHaveAttribute('aria-current', 'page');
-    await expect(headerTitle, 'шапка показывает раздел маршрута, а не «Сегодня»').toHaveText(
+    await expect(headerTitle, 'шапка показывает раздел маршрута, а не «Дашборд»').toHaveText(
       'Чтение',
     );
 
     // ── /progress: «Прогресс» намеренно не в рейле (D29) ──
-    // Раздел открывается из меню профиля и из виджета на «Сегодня», поэтому в
+    // Раздел открывается из меню профиля и из виджета на «Дашборде», поэтому в
     // рейле на нём не подсвечено ничего — а шапка всё равно знает раздел.
     await page.goto(`${BASE_URL}/progress`);
     await waitForHydration(page);
@@ -636,7 +720,7 @@ uiDescribe('Оболочка: активный раздел (UI)', () => {
  */
 const SHELL_PAGES_WITHOUT_WIDGET = ['/chat', '/cards', '/reading', '/dictionary', '/progress'];
 
-uiDescribe('Оболочка: «Активность за неделю» только на «Сегодня» (UI)', () => {
+uiDescribe('Оболочка: «Активность за неделю» только на «Дашборде» (UI)', () => {
   test('виджет есть на / и отсутствует в рабочих разделах, шапка — одна строка', async ({
     connectedPage,
   }) => {
@@ -647,7 +731,7 @@ uiDescribe('Оболочка: «Активность за неделю» тол�
     const widgetTitle = page.getByRole('heading', { name: 'Активность за неделю', level: 2 });
 
     // ── Главная: виджет на месте, ровно один ──
-    await expect(widgetTitle, 'на «Сегодня» виджет должен быть').toBeVisible();
+    await expect(widgetTitle, 'на «Дашборде» виджет должен быть').toBeVisible();
     await expect(widgetTitle, 'виджет недели должен быть один').toHaveCount(1);
 
     // Виджет рендерит страница, а не лейаут: в рейле его нет (и не должно быть).

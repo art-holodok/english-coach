@@ -86,7 +86,7 @@ const MOBILE = { width: 390, height: 844 };
  * со своим лейаутом: она не перестраивается, но карточки получает те же самые.
  */
 const SCREEN_PAGES: ReadonlyArray<{ path: string; label: string }> = [
-  { path: '/', label: 'Сегодня' },
+  { path: '/', label: 'Дашборд' },
   { path: '/cards', label: 'Карточки' },
   { path: '/dictionary', label: 'Словарь' },
   { path: '/progress', label: 'Прогресс' },
@@ -614,9 +614,9 @@ uiDescribe('Поверхности: рабочие экраны держат т�
     await expect(page.getByRole('main')).toBeVisible({ timeout: 20_000 });
     const tokens = await resolveTokens(page);
 
-    /** Фон панели «Сегодня»: с ним сверяем карточки на остальных экранах. */
+    /** Фон панели «Дашборд»: с ним сверяем карточки на остальных экранах. */
     let homePanelBg = '';
-    /** Карточки `/cards` — смотрим их после обхода уже относительно панели «Сегодня». */
+    /** Карточки `/cards` — смотрим их после обхода уже относительно панели «Дашборд». */
     let cardsPageCardStyles: SurfaceStyles[] = [];
 
     for (const { path, label } of SCREEN_PAGES) {
@@ -655,10 +655,10 @@ uiDescribe('Поверхности: рабочие экраны держат т�
         ).toEqual([]);
       }
 
-      // Панель «Сегодня» — эталон для карточек других экранов (критерий задачи:
+      // Панель «Дашборд» — эталон для карточек других экранов (критерий задачи:
       // фон карточки совпадает с панелью на `/`).
       if (path === '/') {
-        expect(panelCount, 'на «Сегодня» панели есть').toBeGreaterThan(0);
+        expect(panelCount, 'на «Дашборде» панели есть').toBeGreaterThan(0);
         homePanelBg = panelStyles[0]!.backgroundColor;
         expect(homePanelBg, 'панель на / — это токен --surface-panel-bg').toBe(tokens.panelBg);
       }
@@ -716,8 +716,8 @@ uiDescribe('Поверхности: рабочие экраны держат т�
     }
 
     // Главное требование задачи, адресно: карточка на `/cards` — того же цвета,
-    // что панель «Сегодня» (один слой, а не серый остров сбоку).
-    expect(homePanelBg, 'фон панели «Сегодня» получен').not.toBe('');
+    // что панель «Дашборд» (один слой, а не серый остров сбоку).
+    expect(homePanelBg, 'фон панели «Дашборд» получен').not.toBe('');
     expect(cardsPageCardStyles.length, '/cards: карточка повторения на месте').toBeGreaterThan(0);
     expect(
       cardsPageCardStyles.some((style) => style.backgroundColor === homePanelBg),
@@ -776,7 +776,7 @@ uiDescribe('Кнопки: полное скругление в обеих тем
     await page.setViewportSize(DESKTOP);
     await loginInBrowser(page);
 
-    // «Сегодня» — экран, который владелец называл в задаче («кнопки продолжить»).
+    // «Дашборд» — экран, который владелец называл в задаче («кнопки продолжить»).
     await page.goto(`${BASE_URL}/`);
     await expect(page.getByRole('main')).toBeVisible({ timeout: 20_000 });
     await waitForHydration(page);
@@ -784,7 +784,7 @@ uiDescribe('Кнопки: полное скругление в обеих тем
     // с кнопками уже отрисована (скелетоны нечего мерить).
     await expect(
       page.getByRole('main').getByRole('heading', { level: 1 }),
-      'приветствие «Сегодня» отрисовано',
+      'приветствие на «Дашборде» отрисовано',
     ).toBeVisible({ timeout: 25_000 });
 
     const main = page.getByRole('main');

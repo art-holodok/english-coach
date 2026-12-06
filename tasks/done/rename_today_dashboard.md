@@ -57,3 +57,14 @@ cd apps/frontend && npx vue-tsc --noEmit
 cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- today-home shell-rail design-surfaces
 npm run test:visual:update
 ```
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: `APP_SECTIONS[0].label` → «Дашборд» (рейл, шапка, палитра команд получают из одного источника), `title` вкладки на `/` — «Дашборд · <бренд>». Маршрут `/`, иконка `i-lucide-sparkles` и относительные даты «Сегодня» не тронуты.
+- **Файлы**: `apps/frontend/app/utils/app-nav.ts`, `pages/index.vue` (+ комментарии в `today/*`, `WeekActivity.vue`, `layouts/app.vue`, `utils/*`, `main.css`).
+- **E2E**: `today-home`, `shell-rail` (включая новый тест палитры команд), `design-surfaces` — 20 тестов зелёно; визуальные эталоны обновлены (6/6).
+- **Docs**: `docs/areas/frontend-structure.md`, `docs/tutor/90-state.md`.
+- **Коммит**: `c1f83ee`.
+- **Проверка**: vue-tsc OK; design-tester PASS (метки не обрезаются на 390, активное состояние и палитра работают).
