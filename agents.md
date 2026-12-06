@@ -105,7 +105,7 @@ DESIGN.md              правила интерфейса
 | `npm run test:visual:update` | Осознанно перезаписать эталоны вида (с предупреждением) |
 | `npm run ui:check:local` | Рендер страниц: ошибки консоли, упавшие запросы |
 | `npm run design:check:quick` | Быстрая проверка вида: 1440 + светлая, без снимков |
-| `npm run design:check:local` | Полная: 3 ширины × 2 темы, axe-core, снимки в `screenshots/` |
+| `npm run design:check:local` | Полная: 3 ширины × 2 темы, axe-core, снимки в `screenshots/` — по умолчанию только у проблемных конфигураций (`--shots problems`), полный комплект для сдачи — осознанно `--shots all` |
 | `npm run design:check:local:auth` | То же, но с логином админом (`--auth`): авторизованные разделы, а не редирект на `/login` |
 | `npm run migration:run` / `migration:revert` / `migration:generate` | Миграции TypeORM |
 

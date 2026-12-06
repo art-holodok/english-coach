@@ -398,9 +398,9 @@ localStorage и Bearer-токены в UI-тестах не нужны.
 ```bash
 npm run ui:check:local      # / и /login: консоль, упавшие запросы, HTTP >= 400, скриншоты
 npm run ui:check:prod       # то же на проде
-npm run design:check:local  # ПОЛНЫЙ (гость): /, /login, /design × 390/768/1440 × light/dark + axe-core (WCAG A/AA) + замер раскладки, со снимками
-npm run design:check:local:auth  # ПОЛНЫЙ (админ): /, /cards, /dictionary, /reading, /progress, /chat, /design — те же ширины и темы, снимки с меткой local-auth
-npm run design:check:quick  # БЫСТРЫЙ: 1440 + светлая, без снимков (после каждой правки вида)
+npm run design:check:local  # ПОЛНЫЙ (гость): /, /login, /design × 390/768/1440 × light/dark + axe-core (WCAG A/AA) + замер раскладки; снимки — только у проблемных конфигураций (`--shots problems`, новый дефолт)
+npm run design:check:local:auth  # ПОЛНЫЙ (админ): /, /cards, /dictionary, /reading, /progress, /chat, /design — те же ширины и темы, метка local-auth; снимки тоже только проблемные
+npm run design:check:quick  # БЫСТРЫЙ: 1440 + светлая, снимков нет (`--quick` = `--shots none`)
 npm run design:check:prod
 node scripts/design-check.mjs --url http://localhost:3000/admin --label admin --strict
 
@@ -412,13 +412,48 @@ for a in indigo teal green brown orange; do
 done
 ```
 
-Скриншоты — в `screenshots/` (не в git). Уровни проверки (быстрый / средний / полный) —
+Скриншоты — в `screenshots/` (каталог целиком в `.gitignore` через `screenshots/.gitignore`,
+`*.png`/`*.jpg` не коммитятся). Уровни проверки (быстрый / средний / полный) —
 `DESIGN.md` §6. Для правки 1–2 файлов без основ — **fast lane**: `design-tester`
-проверяет одну страницу на 390, 768 и 1440 (светлая), 2 снимка, изменённые файлы и цели
+проверяет одну страницу на 390, 768 и 1440 (светлая), 2 снимка (они снимаются прогоном
+с `--shots all` — дефолт `problems` на чистом результате файла не создаёт), изменённые файлы и цели
 клика (~2–4 мин); полный прогон — только для основ и сдачи. Перед сдачей UI-правок:
 `design:check:local` — 0 ошибок консоли, 0 critical/serious у axe, 0 проблем раскладки
 (горизонтальный скролл, элементы за границей окна, клики < 36×36 на ширине ≤ 768);
 см. скилл `.pi/skills/design-review/SKILL.md`.
+
+### Снимки: режимы `--shots` и ретенция
+
+Снимок — артефакт точечный, поэтому по умолчанию `design-check` **не** снимает каждую
+конфигурацию (`DESIGN.md` §6: 0 снимков на обычную правку, 1 — на разбор числовой
+проблемы, 2 — на сдачу). Было: за сессию набегало 93 PNG при ~24 прочитанных.
+
+| `--shots` | Что пишет | Когда |
+|---|---|---|
+| `problems` (**дефолт**) | PNG только у конфигурации с проблемой: axe critical/serious > 0, непустые consoleErrors/failedRequests, `overflowX > 0`, элементы за окном, клики < 36×36 при ширине ≤ 768. Нет проблем — нет файла | быстрый/средний прогон, обычная правка |
+| `all` | PNG на каждую конфигурацию (прежнее поведение) | **сдача**, «2 обязательных снимка» приёмки |
+| `none` | не пишет ничего; алиас — прежний флаг `--no-shots` | проверка только чисел |
+
+```bash
+# Сдача: полный комплект кадров — осознанно, а не по умолчанию
+node scripts/design-check.mjs --shots all --label local \
+  --url http://localhost:3000/ --url http://localhost:3000/login --url http://localhost:3000/design
+# Один раздел, ровно 2 кадра приёмки (390 и 1440, светлая)
+node scripts/design-check.mjs --shots all --widths 390,1440 --themes light \
+  --label test --out screenshots/test --url http://localhost:3000/<страница>
+```
+
+`--quick` = `--widths 1440 --themes light --shots none` (быстрый прогон не пишет файлов).
+В конце прогона печатается `Снимков: N из M конфигураций (режим …)`; в `--json` —
+`shots: { mode, written, configs }`.
+
+**Ретенция.** В начале прогона из `--out` удаляются `*.png` старше `--keep-days`
+(по умолчанию **7** дней; `0` — удалить все прежние). Только PNG в самом каталоге, без
+рекурсии; ошибки удаления — предупреждение, прогон не падает. В выводе —
+`Удалено старых снимков: K`, в `--json` — `pruned`. Каталоги `screenshots/design/`,
+`screenshots/test/`, `screenshots/review/` — в git не попадают и больше не копятся вечно:
+старое подчищает сам инструмент (`--keep-days`), а `--keep-days 0` удаляет все прежние
+PNG в начале прогона.
 
 ### Авторизованные разделы (`--auth`)
 
@@ -427,7 +462,7 @@ done
 включается только флагами (без них поведение прежнее — гость):
 
 ```bash
-npm run design:check:local:auth   # 7 разделов × 390/768/1440 × light/dark, 42 снимка, метка local-auth
+npm run design:check:local:auth   # 7 разделов × 390/768/1440 × light/dark, 42 конфигурации, метка local-auth (снимки — только проблемные; для полного комплекта добавь `--shots all`)
 node scripts/design-check.mjs --auth --no-shots --url http://localhost:3000/cards
 node scripts/design-check.mjs --auth --label admin --url http://localhost:3000/admin   # админка
 node scripts/design-check.mjs --login <логин> --password <пароль> --quick --url http://localhost:3000/cards   # явные креды (отладка)
@@ -451,7 +486,10 @@ dev-базе часто устарел — источники перебираю
 
 В очереди задач вид принимает субагент `design-tester`: сначала числа (axe / консоль /
 раскладка), затем визуальная сборка — обязательные 2 снимка (390 и 1440), +1–2 на
-тёмную тему, потолок 6. Полный прогон остаётся 18 конфигураций: ослаблена не проверка,
+тёмную тему, потолок 6. Эти 2 кадра снимаются осознанно — прогоном с `--shots all`
+(или точечно: `--widths 390,1440 --themes light --shots all --out screenshots/test
+--label <метка>`), иначе дефолтный `--shots problems` при чистом результате не запишет
+ничего и 40 файлов в контексте не появится. Полный прогон остаётся 18 конфигураций: ослаблена не проверка,
 а количество картинок в контексте модели — `DESIGN.md` §6.1. При FAIL — `design-guard`
 чинит стилевой слой или `code-solver` — структуру, затем повторная приёмка (≤ 2 итерации).
 Аудит существующего интерфейса — `design-reviewer` (находки P0–P3 с доказательствами,

@@ -81,10 +81,12 @@ defaultContext: fresh
      --url http://localhost:3000/design
    ```
 
-   Полный прогон со снимками — только когда аудит назначен как приёмка/релиз:
+   Полный прогон со снимками — только когда аудит назначен как приёмка/релиз
+   (дефолт `--shots problems` пишет кадры лишь у проблемных конфигураций; чтобы получить
+   весь комплект для сравнения — только здесь и осознанно `--shots all`):
 
    ```bash
-   node scripts/design-check.mjs --label audit --out screenshots/review \
+   node scripts/design-check.mjs --shots all --label audit --out screenshots/review \
      --url http://localhost:3000/ --url http://localhost:3000/login \
      --url http://localhost:3000/preview --url http://localhost:3000/design
    ```
@@ -123,6 +125,9 @@ defaultContext: fresh
 
    Потолок — **8 за вызов**. Если хочется больше — не хватает измерения: сначала
    `getBoundingClientRect`, `getComputedStyle`, `scrollWidth`, потом картинка.
+   Точечные кадры снимай поштучно (`--shots all --widths <ширина> --themes <тема>
+   --url <страница> --label audit --out screenshots/review`), а не прогоном на все
+   конфигурации: по умолчанию `design-check` пишет только проблемные.
 7. **Отчёт.** Полную версию запиши в `logs/design/review-<scope>-<YYYYMMDD-HHmm>.md`
    (`logs/` не коммитится), в ответ верни сжатую: охват, счётчики по важности,
    топ-5 находок одной строкой и путь к полному отчёту.
