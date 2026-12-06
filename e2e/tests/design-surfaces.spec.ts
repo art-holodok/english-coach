@@ -27,7 +27,14 @@ import type { Locator, Page } from '@playwright/test';
 //   4. рабочие экраны (`/`, `/cards`, `/dictionary`, `/progress`, `/chat`,
 //      `/admin`, `/admin/files`): внутри панели нет «панели в панели», все
 //      панели/строки/карточки держат токен, горизонтального скролла нет, а фон
-//      `UCard` совпадает с фоном панели на `/`.
+//      `UCard` совпадает с фоном панели на `/`;
+//   5. кнопки (`tasks/todo/pill_buttons.md`): у `UButton` полное скругление торцов
+//      — `border-radius` не меньше половины высоты, то есть капсула, а иконочные
+//      кнопки шапки — круги (ширина = высота). Проверяются «Продолжить» (`solid`),
+//      «Карточки» (`outline`), кнопки темы и настроек вида (`ghost`, 36×36) и
+//      профиль внизу рейла (`ghost` + `block`) — в светлой и тёмной теме.
+//      Обратный инвариант там же: панель остаётся на `--radius-panel` (28px) и
+//      пилюлей не становится.
 //
 // ПОЧЕМУ так:
 //   * никаких hex/oklch в ожиданиях: значения токенов «разрешаются» в браузере
@@ -68,6 +75,9 @@ const ROW_RADIUS = 16;
 
 /** Десктоп: на нём рейл развёрнут и видны все панели экранов. */
 const DESKTOP = { width: 1440, height: 900 };
+
+/** Телефон из критериев: на нём в шапке включаются иконочные кнопки поиска и меню. */
+const MOBILE = { width: 390, height: 844 };
 
 /**
  * Экраны, на которых вид поверхностей обязателен.
@@ -293,6 +303,90 @@ async function expectCardLook(
     allowedBackgrounds,
     `${where}: фон карточки (${style.backgroundColor}) должен быть панельным или мягким: ${allowedBackgrounds.join(' | ')}`,
   ).toContain(style.backgroundColor);
+}
+
+/* ───────────────── радиусы кнопок: «пилюля» и «круг» ───────────────── */
+
+/**
+ * Габариты элемента и радиусы четырёх его углов — в пикселях, как их посчитал браузер.
+ *
+ * Строку `border-radius` сравнивать нельзя: Tailwind 4 задаёт `rounded-full` как
+ * `border-radius: calc(infinity * 1px)`, и Chromium отдаёт в `getComputedStyle`
+ * предельное для float значение (`3.40282e+38px`), а не `9999px` третьей версии.
+ * Поэтому инвариант формулируется числом: «каждый угол скруглён не меньше, чем на
+ * половину высоты». Такая проверка принимает и огромное значение, и `50%`, и
+ * кламп, которым браузер рисует капсулу, но по-прежнему падает на прежних 6px.
+ */
+interface RadiusReport {
+  /** `border-radius` целиком — попадает в сообщения, чтобы падение было читаемым. */
+  borderRadius: string;
+  width: number;
+  height: number;
+  /** Наименьший из четырёх углов радиус по горизонтали (px). */
+  minRadiusX: number;
+  /** То же по вертикали (px). */
+  minRadiusY: number;
+}
+
+function radiusReportOf(locator: Locator): Promise<RadiusReport> {
+  return locator.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+
+    /** Длина угла: проценты разрешаются от ширины (X) или высоты (Y). */
+    const toPx = (raw: string, basis: number): number => {
+      const value = parseFloat(raw);
+      // `Infinitypx` и любая нечисловая запись — тем более полное скругление.
+      if (!Number.isFinite(value)) return Number.POSITIVE_INFINITY;
+      return raw.trim().endsWith('%') ? (value / 100) * basis : value;
+    };
+
+    // Угол записывается как `<x>` или `<x> <y>` (эллиптический радиус).
+    const corner = (raw: string): { x: number; y: number } => {
+      const [horizontal = '0px', vertical] = raw.trim().split(/\s+/);
+      return {
+        x: toPx(horizontal, rect.width),
+        y: toPx(vertical ?? horizontal, rect.height),
+      };
+    };
+
+    const corners = [
+      style.borderTopLeftRadius,
+      style.borderTopRightRadius,
+      style.borderBottomRightRadius,
+      style.borderBottomLeftRadius,
+    ].map(corner);
+
+    return {
+      borderRadius: style.borderRadius,
+      width: rect.width,
+      height: rect.height,
+      minRadiusX: Math.min(...corners.map((item) => item.x)),
+      minRadiusY: Math.min(...corners.map((item) => item.y)),
+    };
+  });
+}
+
+/**
+ * Инвариант «кнопка полностью скруглена»: каждый угол — не меньше половины высоты.
+ *
+ * Половина высоты, а не половина ширины: высота задаёт форму торца. У широкой
+ * кнопки с иконкой и текстом это капсула, у иконочной 36×36 — круг (там ширина
+ * равна высоте, и равенство проверяется отдельно). Допуск 0.5px — округление
+ * при масштабировании, в прежние 6px (`rounded-md`) он не влезает.
+ */
+function expectFullRounding(report: RadiusReport, where: string) {
+  expect(report.height, `${where}: у элемента нет высоты — мерить нечего`).toBeGreaterThan(0);
+
+  const half = report.height / 2;
+  expect(
+    report.minRadiusY,
+    `${where}: торец скруглён на половину высоты — border-radius: ${report.borderRadius}, высота ${Math.round(report.height)}px`,
+  ).toBeGreaterThanOrEqual(half - 0.5);
+  expect(
+    report.minRadiusX,
+    `${where}: скругление по горизонтали тоже не меньше половины высоты — капсула, а не «квадрат со скруглением» (border-radius: ${report.borderRadius})`,
+  ).toBeGreaterThanOrEqual(half - 0.5);
 }
 
 const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
@@ -629,5 +723,167 @@ uiDescribe('Поверхности: рабочие экраны держат т�
       cardsPageCardStyles.some((style) => style.backgroundColor === homePanelBg),
       'фон карточки на /cards = фон панели на /',
     ).toBe(true);
+  });
+});
+
+/* ═══════════════ кнопки: полное скругление, поверхности — нет ═══════════════ */
+
+// `tasks/todo/pill_buttons.md`: владелец попросил «кнопки продолжить, карточки и
+// другие подобные сделать с полным скруглением». Правка одна — базовый слот
+// `UButton` в `app.config.ts` (`rounded-full`), поэтому проверка идёт не по
+// классам и не по экранам, а по вычисленной форме живых кнопок: торец скруглён
+// на половину высоты, у иконочной кнопки 36×36 форма круглая.
+//
+// ПОЧЕМУ так:
+//   * «полное скругление» — это про геометрию, а не про имя класса: сравниваем
+//     `border-radius` с половиной `getBoundingClientRect().height`. Tailwind 4
+//     отдаёт для `rounded-full` `calc(infinity * 1px)`, и Chromium сериализует это
+//     как `3.40282e+38px` — строкой такое не поймать (см. `radiusReportOf`);
+//   * проверяются все формы, на которые правка действует: `solid` («Продолжить»),
+//     `outline` («Карточки»), `ghost` + иконка (`тема`, `настройки вида`) и
+//     `ghost` + `block` (профиль в рейле). Если радиус снова начнут править
+//     точечно на экране или на варианте, тест это увидит;
+//   * обе темы: `border-radius` от темы не зависит, но иконочная кнопка темы —
+//     единственный элемент, который переключает тему пользователю, поэтому
+//     проверка «после переключения» заодно доказывает, что кнопка не потеряла
+//     форму в тёмной теме (там у `ghost` видны границы);
+//   * обратный инвариант — панель: тот же прогон падает, если «полное скругление»
+//     начнут вешать не на кнопку, а на базовый `<button>`/поверхность. Радиус
+//     панели сверяется с токеном `--radius-panel` (28px), а не с числом из кода,
+//     и дополнительно проверяется, что он меньше половины высоты — то есть панель
+//     не стала «таблеткой». Карточки держат те же 28px — это уже проверяет первый
+//     тест файла, дублировать не нужно;
+//   * вход в палитру на десктопе — не `UButton`, а свой `<button class="surface-row">`
+//     (208×32, радиус строки 16px), поэтому в «иконочные кнопки шапки» он не
+//     входит: иконочная кнопка поиска включается только ниже `md` и проверяется
+//     отдельно на 390px. Если бы мы требовали пилюлю от поля поиска, тест
+//     закреплял бы ошибку, а не инвариант;
+//   * профиль в рейле ищем по доступному имени (`/^Меню профиля:/`) — так же, как
+//     `shell-rail.spec.ts`: имя собирается из содержимого кнопки;
+//   * стартовая тема задаётся cookie `nuxt-color-mode=light` до первой загрузки:
+//     проверка идёт в обеих темах, и начинать надо из известного состояния, а не
+//     из того, что решит `prefers-color-scheme` браузера. Тёмную включаем кнопкой
+//     (путь пользователя), а не подменой cookie.
+
+uiDescribe('Кнопки: полное скругление в обеих темах (UI)', () => {
+  test('«Продолжить», «Карточки», иконочные кнопки шапки и профиль рейла — пилюля/круг; панель держит 28px', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+    const page = connectedPage;
+
+    await page.context().addCookies([{ name: 'nuxt-color-mode', value: 'light', url: BASE_URL }]);
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+
+    // «Сегодня» — экран, который владелец называл в задаче («кнопки продолжить»).
+    await page.goto(`${BASE_URL}/`);
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 20_000 });
+    await waitForHydration(page);
+    // Приветствие — единственный `h1` главной: его появление означает, что панель
+    // с кнопками уже отрисована (скелетоны нечего мерить).
+    await expect(
+      page.getByRole('main').getByRole('heading', { level: 1 }),
+      'приветствие «Сегодня» отрисовано',
+    ).toBeVisible({ timeout: 25_000 });
+
+    const main = page.getByRole('main');
+
+    // Шапка оболочки, а не шапка раздела: опознаём её по входу в палитру команд
+    // (`shell-rail.spec.ts` — там же подробности, почему по `aria-keyshortcuts`).
+    const header = page
+      .locator('header')
+      .filter({ has: page.locator('[aria-keyshortcuts="Meta+K"]') });
+
+    // Подпись кнопки темы описывает действие и меняется после переключения —
+    // поэтому локатор по обеим формулировкам.
+    const themeButton = header.getByRole('button', { name: /Включить (тёмную|светлую) тему/ });
+    const settingsButton = header.getByRole('button', { name: 'Настройки вида', exact: true });
+
+    const continueButton = main.getByRole('link', { name: 'Продолжить' });
+    const cardsButton = main.getByRole('link', { name: 'Карточки', exact: true });
+    const profileButton = page
+      .locator('#app-rail')
+      .getByRole('button', { name: /^Меню профиля:/ });
+
+    /** Иконочная кнопка — круг: ширина равна высоте (36×36, `size="lg"`). */
+    async function expectRoundIconButton(locator: Locator, where: string) {
+      const report = await radiusReportOf(locator);
+      expectFullRounding(report, where);
+      expect(
+        Math.round(report.width),
+        `${where}: иконочная кнопка круглая — ширина равна высоте (${Math.round(report.width)}×${Math.round(report.height)})`,
+      ).toBe(Math.round(report.height));
+    }
+
+    /** Весь инвариант в текущей теме: имя темы уходит в сообщения проверок. */
+    async function expectPillsIn(theme: string) {
+      await expect(continueButton, `${theme}: кнопка «Продолжить» на месте`).toBeVisible();
+
+      // ── Текстовые кнопки: разные варианты — одна форма ──
+      expectFullRounding(await radiusReportOf(continueButton), `${theme}: «Продолжить» (solid)`);
+      expectFullRounding(await radiusReportOf(cardsButton), `${theme}: «Карточки» (outline)`);
+
+      // ── Иконочные кнопки шапки: круг, а не «квадрат со скруглением» ──
+      await expect(themeButton, `${theme}: кнопка темы в шапке`).toBeVisible();
+      await expectRoundIconButton(themeButton, `${theme}: кнопка темы (ghost, 36×36)`);
+      await expectRoundIconButton(
+        settingsButton,
+        `${theme}: кнопка «Настройки вида» (ghost, 36×36)`,
+      );
+
+      // ── Профиль внизу рейла: `ghost` + `block` (кнопка во всю ширину) ──
+      await expect(profileButton, `${theme}: профиль внизу рейла доступен`).toBeVisible();
+      expectFullRounding(
+        await radiusReportOf(profileButton),
+        `${theme}: профиль в рейле (ghost + block)`,
+      );
+
+      // ── Обратный инвариант: поверхность не кнопка ──
+      // Ждём, что «полное скругление» не уехало на общий `<button>` или в слой
+      // поверхностей: панель приветствия держит радиус токена и «таблеткой» не стала.
+      const tokens = await resolveTokens(page);
+      const panel = main.locator('.surface-panel').first();
+      await expect(panel, `${theme}: панель приветствия на месте`).toBeVisible();
+      const panelReport = await radiusReportOf(panel);
+      expect(panelReport.borderRadius, `${theme}: панель держит радиус --radius-panel (28px)`).toBe(
+        `${tokens.radiusPanel}px`,
+      );
+      expect(
+        panelReport.height,
+        `${theme}: панель выше двух радиусов — проверка «не пилюля» осмысленна`,
+      ).toBeGreaterThan(tokens.radiusPanel * 2);
+      expect(
+        panelReport.minRadiusY,
+        `${theme}: панель не стала пилюлей — вертикальный радиус меньше половины высоты`,
+      ).toBeLessThan(panelReport.height / 2);
+      expect(
+        panelReport.minRadiusX,
+        `${theme}: панель не стала пилюлей — горизонтальный радиус меньше половины высоты`,
+      ).toBeLessThan(panelReport.height / 2);
+    }
+
+    // ── Светлая тема (стартовая) ──
+    await expect(page.locator('html'), 'старт — светлая тема').not.toHaveClass(/dark/);
+    await expectPillsIn('светлая тема');
+
+    // ── Переключение кнопкой темы: тёмная тема ──
+    await themeButton.click();
+    await expect(page.locator('html'), 'кнопка темы включает тёмную тему').toHaveClass(/dark/);
+    await expectPillsIn('тёмная тема');
+
+    // ── Иконочные кнопки шапки на телефоне: поиск и «бургер» ──
+    // На десктопе поиск — поле 208×32 (свой `<button>` со стилем строки, не
+    // `UButton`), поэтому иконочная кнопка поиска включается только ниже `md`.
+    // Ресайз, а не новая загрузка: тема и состояние страницы сохраняются.
+    await page.setViewportSize(MOBILE);
+
+    const searchIcon = header.getByRole('button', { name: 'Найти', exact: true });
+    await expect(searchIcon, 'на 390 поиск — иконочная кнопка в шапке').toBeVisible();
+    await expectRoundIconButton(searchIcon, 'тёмная тема, 390px: иконочная кнопка поиска');
+
+    const railToggle = page.locator('[aria-controls="app-rail"]');
+    await expect(railToggle, 'на 390 «бургер» меню виден').toBeVisible();
+    await expectRoundIconButton(railToggle, 'тёмная тема, 390px: «бургер» меню');
   });
 });

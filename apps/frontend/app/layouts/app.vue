@@ -345,7 +345,7 @@ onUnmounted(() => {
             :content="{ align: 'start', side: 'top' }"
             :ui="{ item: 'min-h-9' }"
           >
-            <UButton color="neutral" variant="ghost" size="lg" block class="justify-start rounded-xl">
+            <UButton color="neutral" variant="ghost" size="lg" block class="justify-start">
               <span class="sr-only">Меню профиля:</span>
               <span
                 class="flex size-7 shrink-0 items-center justify-center rounded-full bg-elevated text-xs font-medium text-highlighted"

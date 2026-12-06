@@ -63,3 +63,14 @@ npm run test:e2e -- design-surfaces theme-tokens
 
 В e2e добавить инвариант: у кнопки «Продолжить» и у иконочной кнопки в шапке
 `getComputedStyle(...).borderRadius` — полное скругление (после ресайза/темы).
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: `ui.button.slots.base = 'rounded-full'` в `app.config.ts` — все `UButton` (варианты, размеры, `block`, иконочные) полностью скруглены; убран локальный `rounded-xl` у кнопки профиля в рейле. `--ui-radius` и шкала радиусов поверхностей не тронуты (28/16/6/4).
+- **Файлы**: `apps/frontend/app/app.config.ts`, `apps/frontend/app/layouts/app.vue`.
+- **E2E**: `e2e/tests/design-surfaces.spec.ts` — инвариант радиуса кнопок в обеих темах (18 тестов зелёно); визуальные эталоны обновлены (6/6).
+- **Docs**: `DESIGN.md` §1/§4.
+- **Коммит**: `99be4b9`.
+- **Проверка**: vue-tsc OK; design-tester PASS после 1 итерации починки (0 critical a11y, 0 ошибок консоли, панели 28px не «таблетки»).
