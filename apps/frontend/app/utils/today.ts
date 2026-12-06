@@ -10,7 +10,7 @@
  * (`components/today/Dashboard.vue`), а утилиты только превращают ответы API
  * в человеческий текст.
  */
-import type { FocusTopic } from '~/utils/progress';
+import type { FocusTopic, ProgressTopic } from '~/utils/progress';
 import { formatPer100 } from '~/utils/progress';
 
 /* ───────────────────────── приветствие ───────────────────────── */
@@ -41,19 +41,39 @@ export function displayName(login: string | null | undefined): string {
 
 /* ───────────────────────── числа словами ───────────────────────── */
 
-/** Согласование «слово / слова / слов» с числом. */
-export function wordsWord(count: number): string {
+/**
+ * Русское согласование числа с существительным: 1 → `one`, 2–4 → `few`, 5+ → `many`.
+ *
+ * Одно правило на все счётчики экрана: «1 слово / 2 слова / 5 слов» и
+ * «1 ошибка / 2 ошибки / 5 ошибок» считаются одинаково, чтобы формы не разъехались.
+ */
+function pluralRu(count: number, one: string, few: string, many: string): string {
   const abs = Math.abs(Math.trunc(count));
   const mod10 = abs % 10;
   const mod100 = abs % 100;
-  if (mod10 === 1 && mod100 !== 11) return 'слово';
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'слова';
-  return 'слов';
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+/** Согласование «слово / слова / слов» с числом. */
+export function wordsWord(count: number): string {
+  return pluralRu(count, 'слово', 'слова', 'слов');
 }
 
 /** «24 слова», «1 слово», «5 слов» — подпись со согласованным числом. */
 export function wordsLabel(count: number): string {
   return `${Math.trunc(count)} ${wordsWord(count)}`;
+}
+
+/** Согласование «ошибка / ошибки / ошибок» с числом. */
+export function errorsWord(count: number): string {
+  return pluralRu(count, 'ошибка', 'ошибки', 'ошибок');
+}
+
+/** «1 ошибка», «3 ошибки», «12 ошибок» — число ошибок по теме. */
+export function errorsLabel(count: number): string {
+  return `${Math.trunc(count)} ${errorsWord(count)}`;
 }
 
 /* ───────────────────────── «слово дня» ───────────────────────── */
@@ -102,16 +122,60 @@ export function highlightWord(context: string, word: string): HighlightedContext
 export const WEAK_SPOTS_COUNT = 3;
 
 /**
- * Темы для блока «Что подтянуть»: худшие первыми, не больше трёх.
+ * Строка витрины «Что подтянуть»: тема, число ошибок и частота.
  *
- * Сортируем по частоте ошибок (`per100Words`), а не по порядку ответа API:
- * в фокусе могут быть и «улучшающиеся» темы, и на главной нужен именно худший
- * случай, а не самая свежая запись журнала.
+ * Один тип на два источника (`topics` окна и `focus` как фолбэк): компоненту не
+ * нужно знать, откуда пришла строка, а сортировка и подписи остаются общими.
  */
-export function weakSpots(focus: FocusTopic[] | undefined): FocusTopic[] {
-  return [...(focus ?? [])]
-    .sort((a, b) => b.per100Words - a.per100Words)
-    .slice(0, WEAK_SPOTS_COUNT);
+export interface WeakSpot {
+  code: string;
+  labelRu: string;
+  /** Число ошибок по теме за окно статистики. */
+  events: number;
+  /** Ошибок на 100 слов — частота, по которой считается полоска. */
+  per100Words: number;
+}
+
+/** Худшие первыми: больше ошибок, при равенстве — выше частота на 100 слов. */
+function byWorstFirst(a: WeakSpot, b: WeakSpot): number {
+  return b.events - a.events || b.per100Words - a.per100Words;
+}
+
+/** Отбираем только поля строки: у `ProgressTopic` их больше, чем нужно витрине. */
+function toWeakSpot(topic: WeakSpot): WeakSpot {
+  return {
+    code: topic.code,
+    labelRu: topic.labelRu,
+    events: topic.events,
+    per100Words: topic.per100Words,
+  };
+}
+
+/**
+ * Темы для блока «Что подтянуть»: до трёх самых частых ошибок.
+ *
+ * Источник — `topics[]` из `GET /api/progress` (все темы окна), а не `focus[]`:
+ * фокус по правилу D29 содержит не больше двух тем для отработок, и витрина на
+ * нём показывала две строки с прочерком вместо третьей ошибки. Закрытые темы и
+ * темы без ошибок в витрину не попадают — это не «что подтянуть».
+ *
+ * `focus` — фолбэк для старых ответов/кэшей, где `topics` ещё нет: если после
+ * фильтра пусто, но фокус не пуст, показываем его, чтобы блок не опустел.
+ */
+export function topWeakSpots(
+  topics: ProgressTopic[] | undefined,
+  focus: FocusTopic[] | undefined,
+): WeakSpot[] {
+  const fromTopics = (topics ?? [])
+    .filter((topic) => topic.status !== 'closed' && topic.events > 0)
+    .sort(byWorstFirst)
+    .slice(0, WEAK_SPOTS_COUNT)
+    .map(toWeakSpot);
+
+  if (fromTopics.length > 0) return fromTopics;
+
+  // `[...]` — не сортируем массив родителя на месте.
+  return [...(focus ?? [])].sort(byWorstFirst).slice(0, WEAK_SPOTS_COUNT).map(toWeakSpot);
 }
 
 /**

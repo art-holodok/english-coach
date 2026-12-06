@@ -8,7 +8,8 @@
  * `short:` и `accent-*` не переносятся — только роли и токены (`DESIGN.md` §1–2).
  *
  * Данные (всё SSR, стабильные ключи, один запрос на блок):
- *  - `/progress` — один раз, отсюда и в полосу («слов в словаре»), и в «Что подтянуть»;
+ *  - `/progress` — один раз, отсюда и в полосу («слов в словаре»), и в «Что подтянуть»
+ *    (`topics` — до трёх тем с частыми ошибками), и в карточку фокуса (`focus`);
  *  - `/cards/queue` — `due` + `newRemaining`: сколько слов к повторению;
  *  - `/sessions?limit=5` — последние занятия и `weekCount` за неделю;
  *  - `/lexemes/word-of-day` — слово дня (выбор детерминированный, на сервере);
@@ -141,6 +142,14 @@ const statsLoading = computed(
 );
 
 const focus = computed(() => progress.value?.focus ?? []);
+
+/**
+ * Все темы окна — источник блока «Что подтянуть».
+ *
+ * `focus` сюда не подходит: по правилу D29 в нём не больше двух тем для отработок,
+ * и витрина на нём показывала две строки вместо трёх частых ошибок.
+ */
+const topics = computed(() => progress.value?.topics ?? []);
 </script>
 
 <template>
@@ -166,7 +175,7 @@ const focus = computed(() => progress.value?.focus ?? []);
         class="flex min-w-0 flex-col divide-y divide-default border-t border-default lg:border-t-0 lg:border-l"
       >
         <TodayWord :word="word" :loading="wordLoading" />
-        <TodayWeakSpots :focus="focus" :loading="progressLoading" />
+        <TodayWeakSpots :topics="topics" :focus="focus" :loading="progressLoading" />
 
         <!-- Активность за неделю: тот же виджет, что был на главной, но без своей
              рамки — он живёт разделом внутри панели. Данные — пропом из единственного

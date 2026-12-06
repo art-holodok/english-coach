@@ -323,6 +323,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) |
 | `components/today/*` | «Сегодня» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
+| `components/today/WeakSpots.vue` | блок «Что подтянуть»: до трёх строк (`WEAK_SPOTS_COUNT = 3`) — подпись темы, «N ошибок», «4,1 / 100 слов» и полоска, нормированная к максимуму `per100Words` из показанных строк. Строки считает `topWeakSpots(topics, focus)` из `utils/today.ts`: источник — `progress.topics` (сортировка по `events`, при равенстве — по `per100Words`, отброс `status === 'closed'` и `events === 0`), `progress.focus` — только фолбэк, если `topics` в ответе нет. Пустое состояние и загрузка — те же три строки-прочерка/скелетона |
 | `components/today/Greeting.vue` | панель-приветствие одной строкой (`surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5`): метка «Сегодня», `h1` с приветствием, строка-сводка и справа два действия — «Продолжить» (`:to="continueTo"`) и «Карточки» (`/cards`, `max-sm:hidden`); кнопки — размер `md` (32px) с `max-lg:min-h-9` (36px); каждый элемент строки держит `shrink-0`, иначе панель сжималась флексом. Только раскладка: тексты приходят пропами `greeting`/`subtitle`, час суток считает страница |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 | `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида») |
@@ -391,6 +392,14 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   страничный шорткат, фокус — внутрь диалога). Компоненты —
   `components/dictionary/`, типы — `utils/lexemes.ts`, подписи и пределы —
   `utils/dictionary.ts`, API — `docs/areas/lexemes.md`.
+- **Два лимита тем на «Сегодня» — не один:** `focus` (`progress.focus`) — темы для
+  отработок, их по правилу D29 **не больше двух** (на бэке `FOCUS_MAX = 2`; в нём
+  живут карточка `ProgressTodayDrillCard` и экран `/progress`), а витрина «Что
+  подтянуть» — **top-3 по `progress.topics`**: это витрина частот, у неё свой лимит
+  (`WEAK_SPOTS_COUNT`), и на `focus` она не опирается — иначе две строки и прочерк
+  вместо третьей ошибки. Числа берутся из ответа `/api/progress`, на клиенте ничего
+  не пересчитывается; `FOCUS_MAX` менять нельзя (правило ядра D29), меняется только
+  источник строк витрины. Подробности агрегатов — `docs/areas/errors.md`.
 - **Раздел «Прогресс» в рейле не появляется намеренно** (D29: прогресс смотрят по
   запросу): входы — пункт «Прогресс» в меню профиля (низ рейла в `layouts/app.vue`, на
   телефоне — аватар в шапке) и карточка «Отработать 5 минут» на «Сегодня». `/progress` — сводка (три навыка с

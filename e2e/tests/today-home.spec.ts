@@ -24,8 +24,11 @@ import axios from 'axios';
 //   4. «Слово дня»: пустой словарь — заглушка и «Добавить слово» → `/dictionary`,
 //      после добавления слова блок непустой (слово, перевод, бейдж, выключенная
 //      озвучка);
-//   5. «Что подтянуть»: три строки с подписью «N / 100 слов» (или прочерки при
-//      пустом журнале ошибок) и полосками;
+//   5. «Что подтянуть» (`weak_spots_top3`): до трёх самых частых тем из
+//      `progress.topics` — подпись темы, частота «N / 100 слов», число ошибок
+//      с согласованием («1 ошибка / 2 ошибки / 5 ошибок») и полоска, нормированная
+//      к максимуму показанных тем; меньше трёх тем — остальные строки-прочерки,
+//      высота блока при этом одна и та же (3 строки по 36px, шаг 46);
 //   6. гость (без cookie) видит прежнюю публичную карточку со статистикой, а
 //      дашборда на странице нет;
 //   7. геометрия приветствия (`home_greeting_metrics`): высота панели 100px на
@@ -47,7 +50,15 @@ import axios from 'axios';
 //   * созданные данные убираем в `finally` (занятие — мягким `DELETE`, слово —
 //     `DELETE /lexemes/:id`): в dev-БД рядом лежат настоящие занятия и слова;
 //   * абсолютные счётчики словаря/занятий не «зашиты»: сравниваем с ответом API
-//     в этом же тесте.
+//     в этом же тесте;
+//   * «Что подтянуть» ждёт данные из `topics`, а не из `focus`: в фокусе по
+//     правилу D29 не больше двух тем (и в него попадают закрытые темы), поэтому
+//     ожидаемые строки считаются по тому же правилу, что и в `topWeakSpots`
+//     (`utils/today.ts`), — фильтр `closed`/`events = 0`, порядок по `events`
+//     (при равенстве — по `per100Words`), срез до трёх, фолбэк на `focus`.
+//     Dev-БД принадлежит владельцу: журнал ошибок может быть каким угодно,
+//     поэтому тест проверяет ту ветку, которая сейчас возможна, и помечает её
+//     аннотацией (`weak-spots-source`) — видно, проверился ли случай «3+ темы».
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
@@ -68,8 +79,22 @@ const RUN_ID = `${Date.now().toString(36)}-${process.pid.toString(36)}`;
 /** Маркер данных этого прогона. */
 const MARK = `e2e-today-${RUN_ID}`;
 
-/** Подпись метрики «что подтянуть»: «4,1 / 100 слов» (или «0», если частота нулевая). */
-const PER100_LABEL = /^(?:\d+(?:[.,]\d+)? \/ 100 слов|0)$/;
+/* ──────────────────── «Что подтянуть»: форма блока ──────────────────── */
+
+/** Сколько строк в витрине (`WEAK_SPOTS_COUNT` в `utils/today.ts`). */
+const WEAK_SPOTS_COUNT = 3;
+
+/** Высота строки: `min-h-9` = 36px (подпись 16 + отступ 4 + полоска/ошибки 16). */
+const WEAK_ROW_HEIGHT = 36;
+
+/** Шаг между строками: 36 строки + 10 (`space-y-2.5`). */
+const WEAK_ROW_STEP = WEAK_ROW_HEIGHT + 10;
+
+/** Высота списка из трёх строк: 36 × 3 + 10 × 2 = 128px. */
+const WEAK_LIST_HEIGHT = WEAK_SPOTS_COUNT * WEAK_ROW_HEIGHT + (WEAK_SPOTS_COUNT - 1) * 10;
+
+/** Допуск на округление геометрии, px: строка с лишней/недостающей линией в него не влезает. */
+const GEOMETRY_SLACK = 2;
 
 /** Подписи четырёх показателей полосы — порядок и текст из `Dashboard.vue`. */
 const STAT_LABELS = ['дней подряд', 'слова к повторению', 'слов в словаре', 'занятия за неделю'] as const;
@@ -132,7 +157,7 @@ interface SessionList {
   weekCount: number;
 }
 
-/** Тема в фокусе (`GET /api/progress`). */
+/** Тема в фокусе (`GET /api/progress`) — не больше двух (правило D29). */
 interface FocusTopic {
   code: string;
   labelRu: string;
@@ -140,11 +165,32 @@ interface FocusTopic {
   events: number;
 }
 
+/** Тема окна статистики (`GET /api/progress` → `topics`) — источник витрины. */
+interface ProgressTopic {
+  code: string;
+  labelRu: string;
+  events: number;
+  per100Words: number;
+  status: 'problem' | 'improving' | 'closed';
+}
+
 /** Ответ `GET /api/progress` в объёме, который нужен экрану. */
 interface ProgressOverview {
   focus: FocusTopic[];
+  topics: ProgressTopic[];
   totals: { events: number; sessions: number; words: number; lexemes: number };
 }
+
+/** Строка витрины «Что подтянуть» — то, что обязано оказаться в DOM. */
+interface WeakSpotRow {
+  label: string;
+  value: string;
+  errors: string;
+  width: string;
+}
+
+/** Откуда взялись строки витрины: `topics` → `focus` → прочерки. */
+type WeakSpotSource = 'topics' | 'focus' | 'empty';
 
 /** Ответ `GET /api/app-opens/stats`. */
 interface AppOpensStats {
@@ -269,6 +315,90 @@ async function cleanupLexeme(token: string, id: number | undefined): Promise<voi
   }
 }
 
+/* ─────────── «Что подтянуть»: ожидаемые строки из `/api/progress` ─────────── */
+
+// Формулы ниже повторяют `per100Label`, `errorsLabel`, `barWidth` и
+// `topWeakSpots` из `apps/frontend/app/utils/today.ts`. Импортировать их из
+// фронта нельзя (спека живёт в отдельном воркспейсе и без Nuxt-алиасов `~/`),
+// поэтому правило переписано здесь как оракул: ожидание берётся из ответа API,
+// а не из разметки, и расхождение ловится по тексту строки.
+
+/** Согласование числа с существительным (общее правило `pluralRu`). */
+function pluralRu(count: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.trunc(count));
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+/** «1 ошибка», «3 ошибки», «12 ошибок» — число ошибок по теме. */
+function errorsLabel(count: number): string {
+  return `${Math.trunc(count)} ${pluralRu(count, 'ошибка', 'ошибки', 'ошибок')}`;
+}
+
+/** «4,1 / 100 слов» (ноль — одним «0», «4,0» — округлением до десятых). */
+function per100Label(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  return `${value.toFixed(1).replace('.', ',')} / 100 слов`;
+}
+
+/** Ширина полоски: доля от максимума показанных тем, «0%» при нуле. */
+function barWidth(value: number, max: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0%';
+  const top = Number.isFinite(max) && max > 0 ? max : value;
+  return `${Math.round((value / top) * 100)}%`;
+}
+
+/** Худшие первыми: больше ошибок, при равенстве — выше частота на 100 слов. */
+function byWorstFirst(a: FocusTopic, b: FocusTopic): number {
+  return b.events - a.events || b.per100Words - a.per100Words;
+}
+
+/**
+ * Ожидаемые строки блока «Что подтянуть» вместе с источником данных.
+ *
+ * Источник — `topics[]` без закрытых тем и тем без ошибок; если после фильтра
+ * пусто — фолбэк на `focus[]` (старые ответы/кэши без `topics`); если и там
+ * пусто — три прочерка. Строки всегда три: меньше данных — добиваем прочерками,
+ * чтобы блок не менял высоту.
+ */
+function expectedWeakSpots(progress: ProgressOverview): {
+  rows: WeakSpotRow[];
+  source: WeakSpotSource;
+} {
+  const fromTopics = (progress.topics ?? [])
+    .filter((topic) => topic.status !== 'closed' && topic.events > 0)
+    .sort(byWorstFirst)
+    .slice(0, WEAK_SPOTS_COUNT);
+
+  const spots = fromTopics.length > 0
+    ? fromTopics
+    : [...(progress.focus ?? [])].sort(byWorstFirst).slice(0, WEAK_SPOTS_COUNT);
+
+  const source: WeakSpotSource = fromTopics.length > 0
+    ? 'topics'
+    : spots.length > 0
+      ? 'focus'
+      : 'empty';
+
+  const max = Math.max(...spots.map((spot) => spot.per100Words), 0);
+  const rows: WeakSpotRow[] = spots.map((spot) => ({
+    label: spot.labelRu,
+    value: per100Label(spot.per100Words),
+    errors: errorsLabel(spot.events),
+    width: barWidth(spot.per100Words, max),
+  }));
+
+  // Прочерк повторяет форму строки: подпись и частота — «—», числа ошибок нет.
+  while (rows.length < WEAK_SPOTS_COUNT) {
+    rows.push({ label: '—', value: '—', errors: '', width: '0%' });
+  }
+
+  return { rows, source };
+}
+
 /* ───────────────────────── помощники UI ───────────────────────── */
 
 /** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
@@ -331,6 +461,19 @@ function statValue(page: Page, label: string) {
     .locator('[aria-label="Показатели дня"]')
     .getByText(label, { exact: true })
     .locator('xpath=preceding-sibling::span[1]');
+}
+
+/**
+ * Список строк блока «Что подтянуть»: контейнер, стоящий прямо перед подписью
+ * «Считается по ошибкам…».
+ *
+ * Классы не берём (они меняются при редизайне): подпись — постоянная часть
+ * блока, строки — её непосредственные предшественники-`div`.
+ */
+function weakSpotsList(page: Page): Locator {
+  return block(page, 'Что подтянуть')
+    .getByText('Считается по ошибкам в занятиях и сочинениях.')
+    .locator('xpath=preceding-sibling::div[1]');
 }
 
 /** Значение в публичной карточке гостя: `<p label><p value>`. */
@@ -681,7 +824,20 @@ uiDescribe('Главная «Сегодня» (UI)', () => {
     }
   });
 
-  test('что подтянуть: три строки с подписью «N / 100 слов» (или прочерки при пустом журнале)', async ({
+  // Задача `weak_spots_top3`: «Что подтянуть» — витрина частот, а не фокус.
+  //
+  // Было: блок брал `focus[]`, где по правилу D29 не больше двух тем, поэтому на
+  // экране стояли две строки и прочерк. Стало: до трёх тем из `topics[]` — без
+  // закрытых и без `events = 0`, порядок по числу ошибок (при равенстве — по
+  // частоте), в строке тема + «N, N / 100 слов» + «N ошибок» + полоска от
+  // максимума, недостающие строки добиваются прочерками.
+  //
+  // ПОЧЕМУ ожидание считается по API, а не зашито: журнал ошибок — данные
+  // владельца в dev-БД, их не пересоздать (события append-only, разбор сочинения
+  // требует модели). Поэтому тест берёт снимок `/api/progress`, выводит из него
+  // ожидаемые строки по тем же правилам, что `topWeakSpots` в `utils/today.ts`,
+  // и сверяет DOM с ним — без хардкода чисел и без выдуманных процентов.
+  test('что подтянуть: до трёх частых тем из /api/progress — число ошибок, полоски и постоянная высота', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -689,48 +845,122 @@ uiDescribe('Главная «Сегодня» (UI)', () => {
     const page = connectedPage;
     const token = await getAdminToken();
 
-    // Блок показывает до трёх худших тем из `focus` (`weakSpots()` в `utils/today.ts`):
-    // порядок — по частоте ошибок, а не по порядку ответа API.
     const progress = await getProgress(token);
-    const spots = [...progress.focus]
-      .sort((a, b) => b.per100Words - a.per100Words)
-      .slice(0, 3);
+    const { rows: expected, source } = expectedWeakSpots(progress);
+    const realRows = expected.filter((row) => row.label !== '—').length;
+
+    // Ветку данных помечаем в отчёте: видно, проверился ли случай «3+ темы»
+    // (три непустые строки) или журнал беднее и третью строку занимает прочерк.
+    test.info().annotations.push({
+      type: 'weak-spots-source',
+      description: `${source}: тем в витрине ${realRows} из ${WEAK_SPOTS_COUNT}`,
+    });
 
     await openToday(page);
 
     const weakBlock = block(page, 'Что подтянуть');
-    await expect(weakBlock).toBeVisible({ timeout: 25_000 });
+    await expect(weakBlock, 'блок не исчезает даже без тем').toBeVisible({ timeout: 25_000 });
 
-    // Подпись метрики — «на 100 слов», а не проценты: знаменателя доли нет.
+    // Подпись под строками — постоянная часть блока, не зависит от данных.
     await expect(
       weakBlock.getByText('Считается по ошибкам в занятиях и сочинениях.'),
     ).toBeVisible();
 
-    if (spots.length === 0) {
-      // Пустой журнал ошибок не схлопывает блок: строки-прочерки на месте.
-      await expect(
-        weakBlock.getByText('—', { exact: true }).first(),
-        'без тем блок показывает прочерки',
-      ).toBeVisible();
-      await expect(weakBlock.getByText(PER100_LABEL)).toHaveCount(0);
-    } else {
-      // У каждой темы — подпись и частота «N / 100 слов» (ноль показывается как «0»).
-      await expect(
-        weakBlock.getByText(PER100_LABEL),
-        'в блоке столько же подписей частоты, сколько тем',
-      ).toHaveCount(spots.length, { timeout: 25_000 });
+    const list = weakSpotsList(page);
+    const rows = list.locator('xpath=./div');
 
-      for (const spot of spots) {
+    // Всегда ровно три строки: меньше тем — добиваются прочерками, и блок не
+    // «прыгает» по высоте между состояниями (макет `/preview`).
+    await expect(rows, `в блоке всегда ${WEAK_SPOTS_COUNT} строки`).toHaveCount(
+      WEAK_SPOTS_COUNT,
+      { timeout: 25_000 },
+    );
+
+    for (let i = 0; i < WEAK_SPOTS_COUNT; i += 1) {
+      const row = rows.nth(i);
+      const want = expected[i];
+      const where = `строка ${i + 1}`;
+
+      // Подпись темы (`labelRu` из `topics`/`focus` либо прочерк).
+      await expect(row.locator('span').nth(0), `${where}: тема`).toHaveText(want.label);
+
+      // Частота — «4,1 / 100 слов», а не проценты: знаменателя доли в данных нет.
+      await expect(row.locator('span').nth(1), `${where}: частота на 100 слов`).toHaveText(
+        want.value,
+      );
+
+      // Число ошибок по теме — основа частоты, с согласованием 1/2/5.
+      const errorsSpan = row.locator('span').nth(2);
+      if (want.errors) {
+        await expect(errorsSpan, `${where}: число ошибок`).toHaveText(want.errors);
         await expect(
-          weakBlock.getByText(spot.labelRu, { exact: true }),
-          `тема «${spot.labelRu}» из /api/progress`,
-        ).toBeVisible();
+          errorsSpan,
+          `${where}: «N ошибка/ошибки/ошибок» — согласование с числом`,
+        ).toHaveText(/^\d+ (?:ошибка|ошибки|ошибок)$/);
+      } else {
+        // У прочерка числа ошибок нет, но вторая линия на месте — высота та же.
+        await expect(errorsSpan, `${where}: у прочерка нет числа ошибок`).toHaveText(/^\s*$/);
       }
 
-      // Полоска есть у каждой темы: ширину ей ставит `:style` (проценты от
-      // максимума). Саму ширину не меряем — это визуал (`design:check`), здесь
-      // важно, что строка не осталась без полоски.
-      await expect(weakBlock.locator('div[style*="width"]')).toHaveCount(spots.length);
+      // Полоска нормирована к максимуму из показанных тем (у прочерка — «0%»).
+      const style = (await row.locator('div[style*="width"]').first().getAttribute('style')) ?? '';
+      const width = /width:\s*([\d.]+)%/.exec(style)?.[1];
+      expect(`${width}%`, `${where}: ширина полоски от максимума`).toBe(want.width);
+
+      if (realRows === WEAK_SPOTS_COUNT) {
+        // 3+ темы в журнале: все три строки заняты темами, прочерков нет.
+        await expect(row.getByText('—', { exact: true }), `${where}: тема, а не прочерк`).toHaveCount(
+          0,
+        );
+      }
+    }
+
+    if (source === 'topics') {
+      // Закрытые темы — не «что подтянуть»: их подписи в витрину не попадают.
+      // Сравниваем только те, что не совпадают с подписями показанных тем.
+      const closedOnly = progress.topics
+        .filter((topic) => topic.status === 'closed')
+        .map((topic) => topic.labelRu)
+        .filter((label) => !expected.some((row) => row.label === label));
+
+      for (const label of closedOnly) {
+        await expect(
+          list.getByText(label, { exact: true }),
+          `закрытая тема «${label}» не показывается`,
+        ).toHaveCount(0);
+      }
+    }
+
+    // ── Высота: три строки по 36px с шагом 46 — и с темами, и с прочерками ──
+    // Скелетон загрузки нарисован той же формы (`min-h-9` + те же две линии),
+    // поэтому блок не меняет высоту между загрузкой и данными; здесь проверяем
+    // итоговую геометрию: 36 × 3 + 10 × 2 = 128px.
+    await expectHeightInRange(
+      list,
+      [WEAK_LIST_HEIGHT - GEOMETRY_SLACK, WEAK_LIST_HEIGHT + GEOMETRY_SLACK],
+      `список «что подтянуть» (${WEAK_SPOTS_COUNT} строки)`,
+    );
+
+    const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (let i = 0; i < WEAK_SPOTS_COUNT; i += 1) {
+      const box = await rows.nth(i).boundingBox();
+      expect(box, `строка ${i + 1}: геометрия есть`).toBeTruthy();
+      boxes.push(box!);
+      await expectHeightInRange(
+        rows.nth(i),
+        [WEAK_ROW_HEIGHT - GEOMETRY_SLACK, WEAK_ROW_HEIGHT + GEOMETRY_SLACK],
+        `строка ${i + 1} (высота ${WEAK_ROW_HEIGHT}px)`,
+      );
+    }
+
+    for (let i = 1; i < boxes.length; i += 1) {
+      const step = Math.round(boxes[i].y - boxes[i - 1].y);
+      expect(step, `шаг между строками ${i} и ${i + 1} — ${WEAK_ROW_STEP}px`).toBeGreaterThanOrEqual(
+        WEAK_ROW_STEP - GEOMETRY_SLACK,
+      );
+      expect(step, `шаг между строками ${i} и ${i + 1} — ${WEAK_ROW_STEP}px`).toBeLessThanOrEqual(
+        WEAK_ROW_STEP + GEOMETRY_SLACK,
+      );
     }
   });
 

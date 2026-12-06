@@ -66,3 +66,14 @@ E2E `today-home.spec.ts` (кейс «что подтянуть: три стро�
 подпись `PER100_LABEL` и три строки; добавить проверку числа ошибок и что при ≥3 темах
 в журнале три строки не пустые. Согласовать с `home_fit_viewport`: третья строка добавляет
 высоту правой колонке.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: «Что подтянуть» берёт до 3 тем из `progress.topics` (сортировка `events` ↓, затем `per100Words` ↓; отброс `closed` и `events = 0`; фолбэк на `focus`), в строке — тема, «N, N / 100 слов», «N ошибок» (согласование 1/2/5), полоска от максимума. `FOCUS_MAX = 2` и `/api/progress` не тронуты.
+- **Файлы**: `apps/frontend/app/utils/today.ts`, `components/today/WeakSpots.vue`, `components/today/Dashboard.vue`.
+- **E2E**: `e2e/tests/today-home.spec.ts` — 13 тестов зелёно (оракул из `/api/progress`, 3 строки, высоты 36/46); визуальные эталоны обновлены.
+- **Docs**: `docs/areas/frontend-structure.md`, `docs/areas/errors.md`.
+- **Коммит**: `eba6aa8`.
+- **Проверка**: vue-tsc OK; design-tester PASS после 1 итерации `design-guard` (ритм строк 46/46, скелетон = контенту 128px, 0 critical a11y).
