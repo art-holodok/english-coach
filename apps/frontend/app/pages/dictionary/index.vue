@@ -359,13 +359,15 @@ defineShortcuts(pageShortcuts);
 </script>
 
 <template>
-  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <!-- Ритм DESIGN.md §4: описание → 16px (space-y-4) → контент. Название раздела
+       живёт в шапке оболочки, в контенте остаётся только скрытый `h1`. -->
   <div class="w-full space-y-4">
-    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
-    <header class="space-y-2">
+    <!-- Один `h1` раздела, визуально скрытый; первый видимый текст — описание.
+         Кнопка действия выровнена по описанию (items-start), а не по заголовку. -->
+    <header>
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 space-y-2">
-          <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Словарь</h1>
+        <div class="min-w-0">
+          <h1 class="sr-only">Словарь</h1>
           <p class="max-w-xl text-sm text-muted">
             Слова и фразы, которые вы сохранили из книг и добавили сами. Отсюда они
             уходят в повторение: слово с переводом сразу получает карточки.

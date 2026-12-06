@@ -69,3 +69,14 @@ npm run test:visual:update
 
 `design-check` на пяти разделах: 0 critical/serious, нет горизонтального скролла, ритм
 описание → контент 16px.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: в `/reading`, `/chat`, `/cards`, `/dictionary`, `/progress` единственный `h1` с названием раздела стал `sr-only`; первым видимым текстом идёт описание, ритм «описание → 16px → контент», кнопки действий выровнены по описанию. `document.title` не менялся. Попутно в `/chat` группа кнопок шапки получила `max-w-full` (на 390 вылезала за `<main>` на 6px).
+- **Файлы**: 5 страниц `pages/*/index.vue`.
+- **E2E**: `page-titles` (3), `dictionary` (5), `reading-library`, `chat-sessions-profile`, `cards-srs`, `progress-drills`, `today-home` — зелёные; эталоны обновлены (6/6). Замечание: окружение 4 ГБ RAM иногда флачит при 8 браузерных тестах в одном процессе (`ERR_INSUFFICIENT_RESOURCES`) — пофайловый прогон зелёный.
+- **Docs**: `DESIGN.md` §4, `docs/areas/frontend-structure.md`.
+- **Коммит**: `702b335`.
+- **Проверка**: vue-tsc OK; design-tester — 42 конфигурации, 0 проблем, 0 critical a11y.

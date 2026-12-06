@@ -1027,9 +1027,10 @@ uiDescribe('Раздел «Занятия» /chat (UI)', () => {
       await page.waitForURL(/\/chat$/, { timeout: 15_000 });
       await waitForHydration(page);
 
-      await expect(page.getByRole('heading', { level: 1, name: 'Занятия' })).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(page.getByRole('heading', { level: 1, name: 'Занятия' })).toHaveText(
+        'Занятия',
+        { timeout: 15_000 },
+      );
 
       // ── Наше занятие в списке: заголовок и кнопка «Продолжить» ──
       const main = page.getByRole('main');

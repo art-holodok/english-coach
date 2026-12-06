@@ -638,9 +638,17 @@ uiDescribe('Раздел «Словарь» /dictionary (UI)', () => {
         .toBeVisible({ timeout: 15_000 });
       await dictionaryLink.click();
       await page.waitForURL(/\/dictionary$/, { timeout: 15_000 });
-      await expect(page.getByRole('heading', { level: 1, name: 'Словарь' })).toBeVisible({
-        timeout: 15_000,
-      });
+      // Заголовок раздела визуально скрыт (`sr-only`, `section_remove_visible_title.md`),
+      // поэтому `toBeVisible()` здесь не годится: проверяем наличие и текст `h1`,
+      // а готовность экрана ловим по описанию — оно первый видимый текст раздела.
+      await expect(page.getByRole('heading', { level: 1, name: 'Словарь' })).toHaveText(
+        'Словарь',
+        { timeout: 15_000 },
+      );
+      await expect(
+        page.getByRole('main').getByText(/Слова и фразы, которые вы сохранили/),
+        'описание раздела «Словарь» отрисовано',
+      ).toBeVisible({ timeout: 15_000 });
       await waitForHydration(page);
 
       // ── Заголовочные счётчики: всего / новые / в повторении / освоенные ──
@@ -848,7 +856,24 @@ uiDescribe('Раздел «Словарь» /dictionary (UI)', () => {
 
       // ── Раскрытие детали строки ──
       const lastRow = lexemeRow(page, lastWord);
-      await lastRow.getByRole('button').first().click();
+      const rowToggle = lastRow.getByRole('button').first();
+
+      // Клик по строке повторяем, пока она не раскроется.
+      //
+      // Почему не один клик: `waitForHydration` ждёт корень приложения
+      // (`#__nuxt.__vue_app__`), а страница под `<Suspense>` (асинхронный setup
+      // с `await useAsyncData`) гидрируется позже корня — SSR-разметка строки уже
+      // в DOM, обработчика на кнопке ещё нет, и первый клик после `goto`
+      // выполняется «в пустоту» (клик прошёл, `aria-expanded` остался `false`).
+      // Инвариант не ослаблен: деталь обязана раскрыться и показать контекст,
+      // просто гонимся не за гидрацией, а за состоянием кнопки.
+      await expect(async () => {
+        if ((await rowToggle.getAttribute('aria-expanded')) !== 'true') {
+          await rowToggle.click();
+        }
+        await expect(rowToggle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+
       await expect(lastRow).toContainText('Контекст');
       await expect(lastRow).toContainText(context);
       await expect(lastRow).toContainText('Источник');

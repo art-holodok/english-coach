@@ -180,7 +180,10 @@ async function login(page: Page): Promise<void> {
  */
 async function settle(page: Page): Promise<void> {
   // Ключевой элемент есть — SSR-разметка пришла (заголовок раздела).
-  await page.getByRole('heading', { level: 1 }).first().waitFor({ state: 'visible' });
+  // `h1` раздела теперь визуально скрыт (`sr-only`, `section_remove_visible_title.md`),
+  // поэтому ждём его в состоянии `attached`: видимость `sr-only`-элемента — вопрос
+  // эвристики Playwright, а здесь важно только, что разметка отрисована.
+  await page.getByRole('heading', { level: 1 }).first().waitFor({ state: 'attached' });
 
   // Гидрация Vue: до неё иконки — пустые заглушки, а состояния из cookie дорисованы не все.
   await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));

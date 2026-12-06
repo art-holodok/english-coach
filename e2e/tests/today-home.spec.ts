@@ -1080,9 +1080,12 @@ uiDescribe('Главная «Дашборд» (UI)', () => {
 
       await allSessions.click();
       await page.waitForURL(/\/chat$/, { timeout: 20_000 });
-      await expect(page.getByRole('heading', { level: 1, name: 'Занятия' })).toBeVisible({
-        timeout: 25_000,
-      });
+      // `h1` раздела скрыт визуально (`sr-only`, `section_remove_visible_title.md`):
+      // проверяем наличие и текст, а не `toBeVisible()`.
+      await expect(page.getByRole('heading', { level: 1, name: 'Занятия' })).toHaveText(
+        'Занятия',
+        { timeout: 25_000 },
+      );
     } finally {
       await cleanupSession(token, sessionId);
     }

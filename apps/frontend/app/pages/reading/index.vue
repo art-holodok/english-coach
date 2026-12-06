@@ -131,11 +131,13 @@ async function removeBook(): Promise<void> {
 </script>
 
 <template>
-  <!-- Ритм DESIGN.md §4: заголовок → 8px (header space-y-2) → описание → 16px → контент. -->
+  <!-- Ритм DESIGN.md §4: описание → 16px (space-y-4) → контент. Название раздела
+       живёт в шапке оболочки, в контенте остаётся только скрытый `h1`. -->
   <div class="w-full space-y-4">
-    <!-- Один заголовок раздела: метки-надзаголовка «Раздел» нет (DESIGN.md §4). -->
-    <header class="space-y-2">
-      <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Чтение</h1>
+    <!-- Один `h1` раздела, визуально скрытый: крупного названия над описанием нет,
+         первый видимый текст — описание (DESIGN.md §4). -->
+    <header>
+      <h1 class="sr-only">Чтение</h1>
       <p class="max-w-xl text-sm text-muted">
         Книги на английском с сохранением позиции: продолжайте с того места, где
         остановились, — на любом устройстве.

@@ -755,9 +755,12 @@ uiDescribe('Прогресс и отработка (UI)', () => {
     await page.goto(`${BASE_URL}/progress`);
     await waitForHydration(page);
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Прогресс' })).toBeVisible({
-      timeout: 20_000,
-    });
+    // Заголовок раздела визуально скрыт (`sr-only`, `section_remove_visible_title.md`):
+    // `toBeVisible()` на нём не работает, проверяем наличие и текст `h1`.
+    await expect(page.getByRole('heading', { level: 1, name: 'Прогресс' })).toHaveText(
+      'Прогресс',
+      { timeout: 20_000 },
+    );
 
     // В рейл раздел не добавлен — вход из виджета «Сегодня» и меню профиля.
     const main = page.getByRole('main');
@@ -864,8 +867,10 @@ uiDescribe('Прогресс и отработка (UI)', () => {
     await progressItem.click();
     await page.waitForURL(/\/progress$/, { timeout: 15_000 });
     await waitForHydration(page);
-    await expect(page.getByRole('heading', { level: 1, name: 'Прогресс' })).toBeVisible({
-      timeout: 20_000,
-    });
+    // `h1` раздела скрыт (`sr-only`) — наличие и текст, без `toBeVisible()`.
+    await expect(page.getByRole('heading', { level: 1, name: 'Прогресс' })).toHaveText(
+      'Прогресс',
+      { timeout: 20_000 },
+    );
   });
 });
