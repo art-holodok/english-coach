@@ -323,9 +323,17 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) |
 | `components/today/*` | «Сегодня» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
+| `components/today/Greeting.vue` | панель-приветствие одной строкой (`surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5`): метка «Сегодня», `h1` с приветствием, строка-сводка и справа два действия — «Продолжить» (`:to="continueTo"`) и «Карточки» (`/cards`, `max-sm:hidden`); кнопки — размер `md` (32px) с `max-lg:min-h-9` (36px); каждый элемент строки держит `shrink-0`, иначе панель сжималась флексом. Только раскладка: тексты приходят пропами `greeting`/`subtitle`, час суток считает страница |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 | `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида») |
 
+- **Компактный режим по высоте окна — вариант `short`** (`@custom-variant short
+  (@media (max-height: 820px))` в `main.css`): окно ноутбука ниже 900px, и
+  компоновка уплотняется сама, иначе контент не помещается. На «Сегодня» цепочка
+  такая: панель приветствия теряет вертикальные отступы (`short:py-2.5` — 10px
+  вместо 14px), `h1` уходит с `text-xl` на `text-lg`, строка-сводка скрывается
+  (`short:hidden`), действия остаются в той же строке. Пересчёт — только
+  CSS-классами, JS-слушателя `resize` нет.
 - **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Сегодня» (`/`),
   «Чтение» (`/reading`, иконка `i-lucide-book-open`), «Занятия» (`/chat`,
   `i-lucide-message-circle`, между «Чтением» и «Карточками»), «Карточки» (`/cards`,

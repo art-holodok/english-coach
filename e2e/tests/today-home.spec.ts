@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import axios from 'axios';
 
 // Главная «Сегодня» для вошедшего и публичная карточка для гостя
@@ -27,7 +27,11 @@ import axios from 'axios';
 //   5. «Что подтянуть»: три строки с подписью «N / 100 слов» (или прочерки при
 //      пустом журнале ошибок) и полосками;
 //   6. гость (без cookie) видит прежнюю публичную карточку со статистикой, а
-//      дашборда на странице нет.
+//      дашборда на странице нет;
+//   7. геометрия приветствия (`home_greeting_metrics`): высота панели 100px на
+//      1440×900 и 68px в компактном режиме на 1440×800 (`short:` — окно ≤ 820px),
+//      подзаголовок на 800 скрыт, кнопка «Продолжить» — 32px на десктопе и
+//      ≥36px на тач-ширине 390 (`max-lg:min-h-9`).
 //
 // ПОЧЕМУ так:
 //   * всё ищем внутри `main`: в рейле оболочки есть пункт «Сегодня» и кнопка
@@ -69,6 +73,37 @@ const PER100_LABEL = /^(?:\d+(?:[.,]\d+)? \/ 100 слов|0)$/;
 
 /** Подписи четырёх показателей полосы — порядок и текст из `Dashboard.vue`. */
 const STAT_LABELS = ['дней подряд', 'слова к повторению', 'слов в словаре', 'занятия за неделю'] as const;
+
+/* ──────────────────── геометрия приветствия (макет) ──────────────────── */
+
+/**
+ * Размеры окна, на которых высота панели приветствия обязана совпадать с
+ * макетом `/preview` (`apps/frontend/app/pages/preview.vue` — та же разметка).
+ *
+ * `short` — кастомный вариант `@media (max-height: 820px)`
+ * (`apps/frontend/app/assets/css/main.css`): 800 в него попадает, 900 — нет.
+ * `mobile` — ширина < `lg` (1024), где у кнопок вместо 32px включается
+ * `max-lg:min-h-9` (36px).
+ */
+const GREETING_VIEWPORT = {
+  roomy: { width: 1440, height: 900 },
+  compact: { width: 1440, height: 800 },
+  mobile: { width: 390, height: 844 },
+} as const;
+
+/**
+ * Пороги высоты панели приветствия, px (±4px от макета).
+ *
+ * Просторный режим (100px) = `py-3.5` 14+14 + метка 16 + 2 + `h1` 28 +
+ * 4 + подзаголовок 20 + рамка 2. Компактный (68px) = `py-2.5` 10+10 +
+ * метка 16 + 2 + `h1` 28 (`short:text-lg`) + рамка 2; подзаголовок скрыт.
+ */
+const GREETING_HEIGHT_ROOMY = [96, 104] as const;
+const GREETING_HEIGHT_COMPACT = [64, 72] as const;
+
+/** Кнопка `md` в Nuxt UI — 32px; тач-зона `min-h-9` — 36px (`DESIGN.md` §5). */
+const BUTTON_HEIGHT_MD = 32;
+const BUTTON_TOUCH_MIN = 36;
 
 /* ───────────────────────── типы ответов API ───────────────────────── */
 
@@ -310,6 +345,58 @@ function publicStatValue(page: Page, label: string) {
 function expectedName(): string {
   const value = ADMIN_LOGIN.trim();
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/**
+ * Панель приветствия: ближайший `section` вокруг `h1` главной.
+ *
+ * Идём от заголовка, а не от класса панели (`surface-panel` меняется при
+ * редизайне): «приветствие — раздел, в котором лежит `h1`» — инвариант страницы,
+ * а на главной `h1` ровно один (`page-titles.spec.ts`).
+ */
+function greetingPanel(page: Page): Locator {
+  return page
+    .getByRole('main')
+    .getByRole('heading', { level: 1 })
+    .locator('xpath=ancestor::section[1]');
+}
+
+/** Кнопка «Продолжить» — акцентное действие дня в приветствии. */
+function continueButton(page: Page): Locator {
+  return page.getByRole('main').getByRole('link', { name: 'Продолжить' });
+}
+
+/** Округлённая высота элемента (0, если геометрии ещё нет — опрос продолжится). */
+async function heightOf(locator: Locator): Promise<number> {
+  const box = await locator.boundingBox();
+  return box ? Math.round(box.height) : 0;
+}
+
+/**
+ * Высота элемента в диапазоне `[min, max]`, с опросом.
+ *
+ * После `setViewportSize` медиазапросы (`short:`, `max-lg:`) пересчитываются на
+ * следующем кадре, поэтому один замер сразу после ресайза мог бы поймать старую
+ * раскладку. Опрос ждёт нижнюю границу (в сообщении об ошибке Playwright
+ * покажет фактическое значение), верхнюю проверяем сразу после него — так в
+ * отчёте видно конкретное число, а не «где-то не то».
+ */
+async function expectHeightInRange(
+  locator: Locator,
+  [min, max]: readonly [number, number],
+  label: string,
+): Promise<void> {
+  let measured = 0;
+  await expect
+    .poll(
+      async () => {
+        measured = await heightOf(locator);
+        return measured;
+      },
+      { message: `${label}: высота не меньше ${min}px`, timeout: 15_000 },
+    )
+    .toBeGreaterThanOrEqual(min);
+  expect(measured, `${label}: высота не больше ${max}px`).toBeLessThanOrEqual(max);
 }
 
 /* ───────────────────────── группы тестов ───────────────────────── */
@@ -686,5 +773,101 @@ uiDescribe('Главная «Сегодня» (UI)', () => {
       page.getByRole('navigation', { name: 'Разделы приложения' }),
       'оболочка приложения — только для вошедшего',
     ).toHaveCount(0);
+  });
+
+  // Задача `home_greeting_metrics`: панель приветствия была выше макета
+  // `/preview` — на ноутбучной высоте окна (~800px) показывала ~98px вместо 68px
+  // из-за `size="lg"` у кнопок и отсутствия `short:`-классов.
+  //
+  // Проверяем ровно то, что правилось в `today/Greeting.vue`:
+  //   * высоту панели в двух режимах (`short:` — `@media (max-height: 820px)`);
+  //   * что компактный режим действительно включился (подзаголовок `short:hidden`);
+  //   * высоту кнопки «Продолжить»: 32px дефолтного размера на десктопе и не
+  //     меньше 36px тач-зоны на телефоне (`max-lg:min-h-9`).
+  //
+  // Замер — `boundingBox()`, как в `shell-rail.spec.ts`: это геометрия, а не
+  // цвет/шрифт, снимок `design-visual` здесь ничего не добавит. Пороги не «в
+  // пиксель»: ±4px — запас на округление, но 36px у кнопки или 98px у панели
+  // в них уже не влезают.
+  test('панель приветствия держит высоту макета на 1440×900 и в компактном режиме на 1440×800', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+
+    // ── Просторный режим: окно 900px > 820, `short:` не работает ──
+    await page.setViewportSize(GREETING_VIEWPORT.roomy);
+    await openToday(page);
+
+    const panel = greetingPanel(page);
+    const h1 = page.getByRole('main').getByRole('heading', { level: 1 });
+    const subtitle = h1.locator('xpath=following-sibling::p[1]');
+
+    await expect(panel, 'приветствие — раздел вокруг `h1`').toBeVisible();
+    await expectHeightInRange(panel, GREETING_HEIGHT_ROOMY, 'панель приветствия на 1440×900');
+
+    // Подзаголовок на просторном экране виден — прячет его только `short:hidden`.
+    await expect(subtitle, 'на высоте 900 подзаголовок виден').toBeVisible();
+
+    // Кнопка дефолтного размера (32px), а не `lg` (36px): именно она растягивала
+    // панель. Допуск ±2px — округление, но не прежние 36px.
+    await expectHeightInRange(
+      continueButton(page),
+      [BUTTON_HEIGHT_MD - 2, BUTTON_HEIGHT_MD + 2],
+      '«Продолжить» на 1440',
+    );
+
+    // Обе кнопки в одном ряду: «Карточки» не уехали под «Продолжить» и не
+    // добавили панели третий ряд (`flex-wrap` остаётся, но на 1440 места хватает).
+    const cards = page.getByRole('main').getByRole('link', { name: 'Карточки', exact: true });
+    const resumeBox = await continueButton(page).boundingBox();
+    const cardsBox = await cards.boundingBox();
+    expect(resumeBox && cardsBox, 'обе кнопки дня видны').toBeTruthy();
+    expect(
+      Math.abs(cardsBox!.y - resumeBox!.y),
+      '«Карточки» в ряду с «Продолжить», а не отдельной строкой',
+    ).toBeLessThanOrEqual(2);
+
+    // ── Компактный режим: 800px ≤ 820 → включаются `short:*` ──
+    await page.setViewportSize(GREETING_VIEWPORT.compact);
+
+    // Сначала — признак режима: подзаголовок скрыт стилями, а не отсутствием данных.
+    await expect(subtitle, 'на высоте 800 подзаголовок скрыт (`short:hidden`)').toBeHidden();
+    await expectHeightInRange(panel, GREETING_HEIGHT_COMPACT, 'панель приветствия на 1440×800');
+
+    // Кнопка на той же ширине остаётся 32px: компактный режим её не раздувает.
+    await expectHeightInRange(
+      continueButton(page),
+      [BUTTON_HEIGHT_MD - 2, BUTTON_HEIGHT_MD + 2],
+      '«Продолжить» на 1440×800',
+    );
+
+    // ── Телефон: ширина < lg → тач-зона кнопки не меньше 36px ──
+    await page.setViewportSize(GREETING_VIEWPORT.mobile);
+
+    let touchHeight = 0;
+    await expect
+      .poll(
+        async () => {
+          touchHeight = await heightOf(continueButton(page));
+          return touchHeight;
+        },
+        { message: `«Продолжить» на 390: тач-зона не меньше ${BUTTON_TOUCH_MIN}px`, timeout: 15_000 },
+      )
+      .toBeGreaterThanOrEqual(BUTTON_TOUCH_MIN);
+
+    // Содержимое не обрезано: кнопка целиком внутри панели (она на телефоне
+    // переносится под текст, и панель растёт, а не обрезает ряд).
+    const mobilePanelBox = await panel.boundingBox();
+    const mobileResumeBox = await continueButton(page).boundingBox();
+    expect(mobilePanelBox && mobileResumeBox, 'панель и кнопка на телефоне видны').toBeTruthy();
+    expect(
+      mobileResumeBox!.y + mobileResumeBox!.height,
+      'кнопка не вылезает за нижнюю границу панели',
+    ).toBeLessThanOrEqual(mobilePanelBox!.y + mobilePanelBox!.height + 1);
+    expect(touchHeight, 'тач-зона кнопки — не меньше 36px').toBeGreaterThanOrEqual(
+      BUTTON_TOUCH_MIN,
+    );
   });
 });

@@ -62,3 +62,14 @@ npm run test:e2e -- today-home
 
 В e2e добавить/расширить замер: высота панели приветствия на 1440×900 и 1440×800
 сравнивается с порогом (или с `/preview`), подзаголовок на 800 скрыт.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: панель приветствия приведена к макету `/preview` — `shrink-0` + `short:py-2.5`, `h1 short:text-lg`, подзаголовок `short:hidden`, кнопки `md` (32px) с `max-lg:min-h-9` (36px). Замеры design-tester: 100px при 1440×900 и 68px при 1440×800 (Δ0 к макету).
+- **Файлы**: `apps/frontend/app/components/today/Greeting.vue`.
+- **E2E**: `e2e/tests/today-home.spec.ts` — 7 тестов зелёно (новый кейс геометрии приветствия); визуальные эталоны обновлены.
+- **Docs**: `DESIGN.md` §5, `docs/areas/frontend-structure.md`.
+- **Коммит**: `ca27f7f`.
+- **Проверка**: vue-tsc OK, design-check PASS (0 critical a11y, 0 ошибок консоли), e2e + visual зелёные.

@@ -21,23 +21,24 @@ defineProps<{
 </script>
 
 <template>
-  <section class="surface-panel px-4 py-3.5 sm:px-5">
+  <section class="surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div class="min-w-0">
         <p class="text-xs tracking-wider text-muted uppercase">Сегодня</p>
-        <h1 class="mt-0.5 text-xl font-semibold tracking-tight text-highlighted">{{ greeting }}</h1>
-        <p class="mt-1 text-sm text-muted">{{ subtitle }}</p>
+        <h1 class="mt-0.5 text-xl font-semibold tracking-tight text-highlighted short:text-lg">
+          {{ greeting }}
+        </h1>
+        <p class="mt-1 text-sm text-muted short:hidden">{{ subtitle }}</p>
       </div>
 
       <div class="flex items-center gap-2">
-        <UButton :to="continueTo" icon="i-lucide-play" size="lg">Продолжить</UButton>
+        <UButton :to="continueTo" icon="i-lucide-play" class="max-lg:min-h-9">Продолжить</UButton>
         <UButton
           to="/cards"
           icon="i-lucide-layers"
           color="neutral"
           variant="outline"
-          size="lg"
-          class="max-sm:hidden"
+          class="max-sm:hidden max-lg:min-h-9"
         >
           Карточки
         </UButton>
