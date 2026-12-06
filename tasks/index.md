@@ -1,11 +1,26 @@
 # Tasks Index
 
-Источник истины и порядка задач — этот файл (см. `tasks/agents.md`). Порядок — сверху вниз в разделе **Todo**. Крупные задачи пронумерованы префиксом — выполнять по номеру.
+Источник истины и порядка задач — этот файл (см. `tasks/rules.md`). Порядок — сверху вниз в разделе **Todo**. Крупные задачи пронумерованы префиксом — выполнять по номеру.
 
 ## Todo
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
+
+1. [home_greeting_metrics.md](todo/home_greeting_metrics.md) — высота и отступы приветствия как в `/preview` (компактный `short`-режим ≤820px, кнопки без растяжения панели)
+2. [pill_buttons.md](todo/pill_buttons.md) — все `UButton` с полным скруглением через `app.config.ts` (радиусы панелей/карточек не менять)
+3. [weak_spots_top3.md](todo/weak_spots_top3.md) — «Что подтянуть»: top-3 тем из `progress.topics` с числом ошибок и частотой (`FOCUS_MAX=2` не трогать)
+4. [greeting_remove_section_label.md](todo/greeting_remove_section_label.md) — убрать метку «Сегодня» из панели приветствия (название остаётся в шапке/рейле)
+5. [rename_today_dashboard.md](todo/rename_today_dashboard.md) — «Сегодня» → «Дашборд» в `APP_SECTIONS`, шапке, палитре и title вкладки
+6. [week_activity_panel_scale.md](todo/week_activity_panel_scale.md) — график «Активности за неделю» растягивать на высоту правой колонки (flex вместо `h-24`)
+7. [theme_profile_isolation.md](todo/theme_profile_isolation.md) — изолировать профили вида: не тащить черновик/настройки между профилями и аккаунтами (сброс cookie/state при logout/login)
+8. [theme_panel_save_overlap.md](todo/theme_panel_save_overlap.md) — вынести «Сохранить» из sticky-скролла в фиксированный футер панели вида
+9. [remove_theme_bg_mode.md](todo/remove_theme_bg_mode.md) — убрать чип фона «Тема» (3 режима), `theme` оставить legacy-значением
+10. [section_remove_visible_title.md](todo/section_remove_visible_title.md) — в 5 разделах скрыть `h1` (`sr-only`), оставить видимым только описание
+11. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
+12. [home_fit_viewport.md](todo/home_fit_viewport.md) — главная фиксируется в `100svh`: цепочка высот + `short`-режим, скролл только внутри списка
+
+<!-- Зависимости: 1 → 12 → 6 (геометрия главной); 3 добавляет третью строку в правую колонку; 4/5 и 7/8/9 — соседние правки, см. файлы. -->
 
 
 ## NeedInfo
@@ -86,6 +101,7 @@
 
 ### Служебные файлы
 
+- [tasks_list_raw.md](done/tasks_list_raw.md) — исходный список замечаний владельца (2026-12-06); разложен в 12 задач: `home_greeting_metrics` … `home_fit_viewport`
 - [design_remarks_raw.md](done/design_remarks_raw.md) — исходный список замечаний по дизайну оболочки (2026-12-04); разложен в 5 задач: `shell_rail_states`, `pages_single_title`, `week_activity_home_only`, `today_home_mock`, `admin_logout_compact`
 - [questions_closed.md](done/questions_closed.md) — вопросы по декомпозиции первых задач (все закрыты, ответы внесены в файлы задач)
 - [small_tasks_raw.md](done/small_tasks_raw.md) — исходный короткий список идей (для `task-list-converter`)
