@@ -29,7 +29,13 @@ import axios from 'axios';
 //      на «Чтение», шапка показывает «Чтение»); на `/progress` в рейле ничего не
 //      подсвечено — «Прогресс» живёт в меню профиля (D29);
 //   7. «Активность за неделю» — только на главной: виджет рендерит страница, а не
-//      лейаут, поэтому в рейле и в остальных разделах его нет.
+//      лейаут, поэтому в рейле и в остальных разделах его нет;
+//   8. график «Активность за неделю» тянется на свободную высоту правой колонки
+//      панели (`week_activity_panel_scale`): на 1440×900 он ≥96px и строго выше
+//      96px, низ графика совпадает с низом панели ±2px, 7 подписей дней видны
+//      и не обрезаны, `aria-label` сводки на месте; на 1440×800, 1024×768, 768 и
+//      390 высота не опускается ниже пола 96px, а при росте окна (1440×1000)
+//      график становится выше — то есть высота гибкая, а не фиксированная.
 //
 // ПОЧЕМУ так:
 //   * числа раскладки снимаем `getBoundingClientRect` в браузере: это ровно то,
@@ -63,7 +69,13 @@ import axios from 'axios';
 //     к localhost через них получает 503 от гейтвея; cookie контекста (включая
 //     httpOnly `auth_token`) передаём заголовком;
 //   * у каждого теста свой браузерный контекст (фикстура `connectedPage`), поэтому
-//     cookie и состояние drawer'а не протекают между кейсами.
+//     cookie и состояние drawer'а не протекают между кейсами;
+//   * высоту графика и низ панели снимаем одним `evaluate` по живой разметке
+//     (`getBoundingClientRect` + `getComputedStyle`): важно не «сколько пикселей
+//     в CSS», а сколько их реально получилось после флекса. Панель — не `<section>`
+//     виджета, а её родитель (`px-4 py-3`): низ графика обязан совпасть с низом
+//     панели за вычетом нижнего внутреннего отступа, поэтому `padding-bottom`
+//     берём из вычисленного стиля, а не из класса;
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 
@@ -799,5 +811,289 @@ uiDescribe('Оболочка: «Активность за неделю» тол�
         `на ${path} виджета нет ни в каком виде (включая лейаут)`,
       ).toHaveCount(0);
     }
+  });
+});
+
+/* ══════ «Активность за неделю»: график тянется на высоту панели ══════ */
+
+/**
+ * Пол высоты графика, px — `min-h-24` (96px) в `WeekActivity.vue`.
+ * Это не «желаемая» высота, а нижняя граница: выше неё график растёт вместе с
+ * правой колонкой панели (`flex-1`), потому что старого фиксированного `h-24`
+ * больше нет — именно он и давал «сплющенный» вид (`week_activity_panel_scale`).
+ */
+const CHART_MIN_HEIGHT = 96;
+
+/** Сколько дней в ряду: `GET /api/app-opens/stats` отдаёт ровно 7 (`app-opens.spec.ts`). */
+const WEEK_DAYS = 7;
+
+/**
+ * Раскладка «Активность за неделю» в текущем кадре.
+ *
+ * Уровни вложенности (`apps/frontend/app/components/today/Dashboard.vue`):
+ * колонка (`role="region"`, на `lg+` — `overflow-y-auto`) → обёртка раздела
+ * (`mt-auto flex min-h-0 flex-1 flex-col px-4 py-3`) → `<section>` виджета
+ * (`flex min-h-0 flex-1 flex-col`) → график (`role="img"`, `flex-1 min-h-24`).
+ */
+interface WeekChartMetrics {
+  /** Высота контейнера графика (`role="img"`), px (дробная — как в браузере). */
+  chartHeight: number;
+  /** Вычисленный `min-height` графика: должен быть полом 96px, а не потолком. */
+  chartMinHeight: string;
+  chartTop: number;
+  chartBottom: number;
+  /** Низ `<section>` виджета: график — его последний ребёнок. */
+  sectionBottom: number;
+  /** Низ обёртки раздела (это и есть низ панели по внутреннему отступу). */
+  hostBottom: number;
+  /** Нижний внутренний отступ обёртки (`py-3` = 12px, `short` = 8px). */
+  hostPaddingBottom: number;
+  /** Прокрутка колонки: если она прокручена, низ виджета уходит за видимую границу. */
+  columnScrollTop: number;
+  columnScrollHeight: number;
+  columnClientHeight: number;
+  ariaLabel: string;
+  /** Подписи дней внутри графика. */
+  labels: Array<{
+    text: string;
+    height: number;
+    bottom: number;
+    scrollHeight: number;
+    clientHeight: number;
+    scrollWidth: number;
+    clientWidth: number;
+  }>;
+}
+
+/** Один замер по живой разметке: геометрия + вычисленный `min-height` + подписи. */
+async function weekChartMetrics(page: Page): Promise<WeekChartMetrics | null> {
+  return page.evaluate(() => {
+    const heading = Array.from(document.querySelectorAll('h2')).find(
+      (node) => (node.textContent ?? '').trim() === 'Активность за неделю',
+    );
+    if (!heading) return null;
+
+    const section = heading.closest('section');
+    const chart = section?.querySelector('[role="img"]') as HTMLElement | null;
+    const host = section?.parentElement as HTMLElement | null;
+    const column = host?.parentElement as HTMLElement | null;
+    if (!section || !chart || !host || !column) return null;
+
+    const chartRect = chart.getBoundingClientRect();
+    const sectionRect = section.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+
+    return {
+      chartHeight: chartRect.height,
+      chartMinHeight: getComputedStyle(chart).minHeight,
+      chartTop: chartRect.top,
+      chartBottom: chartRect.bottom,
+      sectionBottom: sectionRect.bottom,
+      hostBottom: hostRect.bottom,
+      hostPaddingBottom: Number.parseFloat(getComputedStyle(host).paddingBottom),
+      columnScrollTop: column.scrollTop,
+      columnScrollHeight: column.scrollHeight,
+      columnClientHeight: column.clientHeight,
+      ariaLabel: chart.getAttribute('aria-label') ?? '',
+      labels: Array.from(chart.querySelectorAll('span')).map((node) => {
+        const el = node as HTMLElement;
+        const rect = el.getBoundingClientRect();
+        return {
+          text: (el.textContent ?? '').trim(),
+          height: rect.height,
+          bottom: rect.bottom,
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        };
+      }),
+    };
+  });
+}
+
+/**
+ * Ждёт, пока график наберёт высоту не меньше `min`, и возвращает последний замер.
+ *
+ * После `setViewportSize` медиазапросы (`short:` = `max-height: 820px`, `max-lg`)
+ * и флекс-пересчёт выполняются на следующем кадре, поэтому один замер сразу
+ * после ресайза мог бы поймать прошлую раскладку. `expect.poll` ждёт нижнюю
+ * границу, а верхние/точные проверки делают вызывающие — так в отчёте видно
+ * конкретное число.
+ */
+async function expectChartHeightAtLeast(
+  page: Page,
+  min: number,
+  label: string,
+): Promise<WeekChartMetrics> {
+  let measured: WeekChartMetrics | null = null;
+
+  await expect
+    .poll(
+      async () => {
+        measured = await weekChartMetrics(page);
+        return measured?.chartHeight ?? 0;
+      },
+      { message: `${label}: высота контейнера графика не меньше ${min}px`, timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(min);
+
+  expect(measured, `${label}: разметка виджета «Активность за неделю» найдена`).not.toBeNull();
+  return measured!;
+}
+
+/**
+ * Подписи дней: 7 штук, двубуквенные («Пн»…«Вс»), видны и не обрезаны.
+ *
+ * Обрезку ловим по геометрии, а не по классам: подпись не должна выходить за
+ * нижнюю границу графика (`bottom`) и не должна иметь скрытого текста
+ * (`scrollHeight`/`scrollWidth` больше клиентских размеров — так ведёт себя
+ * `truncate`/`overflow-hidden`). Допуск 1px — округление дробных строк.
+ */
+function expectDayLabels(metrics: WeekChartMetrics, label: string) {
+  expect(metrics.labels, `${label}: в графике ровно ${WEEK_DAYS} подписей дней`).toHaveLength(
+    WEEK_DAYS,
+  );
+
+  metrics.labels.forEach((item, index) => {
+    expect(item.text, `${label}: подпись дня №${index + 1} — сокращённое название дня`).toMatch(
+      /^[А-ЯЁ][а-яё]$/,
+    );
+    expect(item.height, `${label}: подпись «${item.text}» видна (высота > 0)`).toBeGreaterThan(0);
+    expect(
+      item.bottom,
+      `${label}: подпись «${item.text}» не выходит за низ графика`,
+    ).toBeLessThanOrEqual(metrics.chartBottom + 1);
+    expect(
+      item.scrollHeight,
+      `${label}: подпись «${item.text}» не обрезана по высоте`,
+    ).toBeLessThanOrEqual(item.clientHeight + 1);
+    expect(
+      item.scrollWidth,
+      `${label}: подпись «${item.text}» не обрезана по ширине`,
+    ).toBeLessThanOrEqual(item.clientWidth + 1);
+  });
+}
+
+/** Локаторы виджета — по тем же якорям, что и в тесте выше (регион «только на /»). */
+function weekWidget(page: Page) {
+  const title = page.getByRole('heading', { name: 'Активность за неделю', level: 2 });
+  const section = page.locator('section').filter({ has: title });
+  return { title, section, chart: section.getByRole('img') };
+}
+
+uiDescribe('Оболочка: «Активность за неделю» тянется на высоту панели (UI)', () => {
+  test('на 1440×900 график выше пола 96px, низ совпадает с низом панели, 7 подписей не обрезаны', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    // ── Данные пришли: до них в виджете скелетон (`aria-hidden`, без роли) ──
+    const { section, chart } = weekWidget(page);
+    await expect(chart, 'сводка графика — один `role="img"`').toHaveCount(1);
+    await expect(chart, 'сводка графика с числами за неделю и сегодня').toHaveAttribute(
+      'aria-label',
+      /^Открытий за неделю: \d+, сегодня: \d+$/,
+      { timeout: 25_000 },
+    );
+
+    // ── Высота: пол 96px — это минимум, а не сама высота ──
+    const metrics = await expectChartHeightAtLeast(page, CHART_MIN_HEIGHT, '1440×900');
+
+    expect(
+      metrics.chartMinHeight,
+      'пол высоты графика — `min-h-24` (96px), а не фиксированная высота',
+    ).toBe(`${CHART_MIN_HEIGHT}px`);
+    expect(
+      metrics.chartHeight,
+      `на 1440×900 график растянут выше пола 96px (факт: ${Math.round(metrics.chartHeight)}px)`,
+    ).toBeGreaterThan(CHART_MIN_HEIGHT);
+
+    // ── Низ графика = низ виджета = низ панели по внутреннему отступу ──
+    // График — последний ребёнок `<section class="flex flex-col">`, поэтому его низ
+    // и есть низ виджета: свободного места под ним оставаться не должно.
+    expect(
+      Math.abs(Math.round(metrics.chartBottom) - Math.round(metrics.sectionBottom)),
+      `низ графика совпадает с низом виджета ±2px (${metrics.chartBottom} vs ${metrics.sectionBottom})`,
+    ).toBeLessThanOrEqual(2);
+
+    // Обёртка раздела (`px-4 py-3`) — это и есть «панель»: низ виджета стоит на её
+    // нижнем внутреннем отступе. Прокрутка колонки здесь недопустима: иначе низ
+    // ушёл бы за видимую границу, и «выровнен по низу панели» было бы неправдой.
+    expect(metrics.columnScrollTop, 'правая колонка на 1440×900 не прокручена').toBe(0);
+    expect(
+      metrics.columnScrollHeight,
+      `правая колонка вписывается целиком (${metrics.columnScrollHeight}/${metrics.columnClientHeight})`,
+    ).toBeLessThanOrEqual(metrics.columnClientHeight + 1);
+    expect(
+      Math.abs(
+        Math.round(metrics.hostBottom - metrics.hostPaddingBottom) -
+          Math.round(metrics.sectionBottom),
+      ),
+      `низ виджета на нижнем внутреннем отступе панели ±2px (${metrics.hostBottom} − ${metrics.hostPaddingBottom}px)`,
+    ).toBeLessThanOrEqual(2);
+
+    // ── Подписи дней: 7 штук, видны, не обрезаны ──
+    expectDayLabels(metrics, '1440×900');
+
+    // Сводка не теряется: тот же элемент, что мы мерили, озвучен словами.
+    expect(
+      metrics.ariaLabel,
+      'у графика сохранён `aria-label` сводки (неделя + сегодня)',
+    ).toMatch(/^Открытий за неделю: \d+, сегодня: \d+$/);
+    await expect(
+      section.getByRole('img'),
+      'в виджете ровно одна сводка (`role="img"`)',
+    ).toHaveCount(1);
+  });
+
+  test('график не ниже 96px на 1440×800, 1024×768, 768 и 390 и растёт при увеличении окна', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    const { chart } = weekWidget(page);
+    await expect(chart, 'сводка графика на месте').toHaveAttribute(
+      'aria-label',
+      /^Открытий за неделю: \d+, сегодня: \d+$/,
+      { timeout: 25_000 },
+    );
+
+    // ── Пол высоты держится на всех размерах из критериев ──
+    // 1440×800 — компактный режим `short` (≤ 820px по высоте), 1024×768 — нижняя
+    // граница `lg` (правая колонка ~201px), 768 и 390 — стек без рейла: виджет не
+    // должен стать тоньше/ниже, чем был до задачи.
+    const sizes = [
+      { viewport: { width: 1440, height: 800 }, label: '1440×800' },
+      { viewport: { width: 1024, height: 768 }, label: '1024×768' },
+      { viewport: { width: 768, height: 1024 }, label: '768' },
+      { viewport: { width: 390, height: 844 }, label: '390' },
+    ] as const;
+
+    for (const { viewport, label } of sizes) {
+      await page.setViewportSize(viewport);
+      const metrics = await expectChartHeightAtLeast(page, CHART_MIN_HEIGHT, label);
+      expectDayLabels(metrics, label);
+    }
+
+    // ── Гибкость высоты: окно выше → график выше ──
+    // Оба замера — в просторном режиме (без `short`), поэтому разница в высоте
+    // окна уходит в график, а не в компактные отступы. Пол 96px на 1440×900 уже
+    // проверен первым тестом, здесь важна именно разница: фиксированные 96px её
+    // дать не могут.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const roomy = await expectChartHeightAtLeast(page, CHART_MIN_HEIGHT, '1440×900 (рост)');
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const taller = await expectChartHeightAtLeast(page, CHART_MIN_HEIGHT, '1440×1000 (рост)');
+
+    expect(
+      taller.chartHeight,
+      `график растёт вместе с окном: 1440×1000 (${Math.round(taller.chartHeight)}px) выше 1440×900 (${Math.round(roomy.chartHeight)}px)`,
+    ).toBeGreaterThan(roomy.chartHeight);
   });
 });

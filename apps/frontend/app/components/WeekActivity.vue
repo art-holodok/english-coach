@@ -21,6 +21,14 @@
  *
  * Ошибка API не роняет страницу: родитель передаёт `null`, вместо чисел показывается
  * прочерк. Метрика вспомогательная, из-за неё экран ломаться не должен.
+ *
+ * Высота. Внутри панели «Дашборд» (`embedded`) виджет — гибкий раздел: корень
+ * `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1 min-h-24`.
+ * Поэтому график занимает всё свободное место правой колонки и растёт вместе с
+ * окном (как в макете `/preview`), а 96px — только пол, ниже которого он не
+ * опускается. Столбики — проценты от высоты этого блока (`barHeight`), так что
+ * при росте графика они растут пропорционально; скелетон и прочерк «—»
+ * пользуются теми же классами — экран не «прыгает» при загрузке.
  */
 import type { AppOpensStats } from '~/utils/app-opens';
 
@@ -60,37 +68,82 @@ const maxCount = computed(() => Math.max(1, ...days.value.map((day) => day.count
 function barHeight(count: number): string {
   return `${Math.max(6, Math.round((count / maxCount.value) * 100))}%`;
 }
+
+/**
+ * Корень: `embedded` — гибкий раздел панели (`flex-1` внутри правой колонки
+ * `today/Dashboard.vue`), самостоятельный вид — прежняя панель-карточка.
+ */
+const sectionClass = computed(() =>
+  props.embedded ? 'flex min-h-0 flex-1 flex-col' : 'surface-panel flex min-h-0 flex-col p-4',
+);
+
+/**
+ * График и столбики.
+ *
+ *  - `embedded`: `flex-1` + `min-h-24` — график забирает остаток высоты правой
+ *    колонки панели и растёт вместе с ней, но не ниже 96px (как `/preview`).
+ *    Фиксированная `h-24` тут и была причиной «сплющенного» вида: блок не
+ *    участвовал в цепочке высот панели.
+ *  - самостоятельный вид (без `embedded`): прежние 96px. Высота столбиков
+ *    считается в процентах, поэтому родителю нужна определённая высота: у
+ *    панели в обычном потоке высота свободная (по содержимому), и `min-h-24`
+ *    без `h-24` дала бы процентным столбикам высоту `auto` — они бы исчезли.
+ *
+ * Высота общая у столбиков, скелетона и прочерка: экран не «прыгает».
+ */
+const chartClass = computed(() =>
+  props.embedded
+    ? 'mt-2 flex min-h-24 flex-1 items-end gap-2'
+    : 'mt-2 flex h-24 items-end gap-2',
+);
+
+/** Прочерк «нет данных» — та же высота, что у графика (свой `items-center`). */
+const emptyClass = computed(() =>
+  props.embedded
+    ? 'mt-2 flex min-h-24 flex-1 items-center justify-center rounded-md border border-dashed border-default'
+    : 'mt-2 flex h-24 items-center justify-center rounded-md border border-dashed border-default',
+);
 </script>
 
 <template>
-  <section
-    :class="embedded ? '' : 'surface-panel p-4'"
-    aria-labelledby="week-activity-title"
-  >
-    <!-- Шапка в одну строку: значение справа от названия, не отдельной строкой -->
-    <div class="flex items-baseline justify-between gap-2">
-      <h2 id="week-activity-title" class="text-sm font-medium text-highlighted">Активность за неделю</h2>
-      <span class="text-xs tabular-nums text-muted">
+  <section :class="sectionClass" aria-labelledby="week-activity-title">
+    <!-- Шапка в одну строку: значение справа от названия, не отдельной строкой.
+         `shrink-0` — высоту шапки диктует содержимое, сжимается график.
+
+         Неразрывность обязательна: в узкой правой колонке (201px на 1024×768)
+         перенос шапки в две строки стоил ~20px высоты, и раздел переставал
+         влезать — график вылезал за низ панели. Поэтому название не переносится
+         (`truncate` = `overflow-hidden` + `whitespace-nowrap` + многоточие,
+         тот же приём, что у подписей «Что подтянуть» в макете), счётчик
+         `shrink-0` + `whitespace-nowrap` — сжимается название, а не число:
+         «4357 откр.» переносилось на две строки вместе с заголовком.
+         `min-w-0` нужен, чтобы flex-ребёнок вообще мог ужаться ниже своего
+         содержимого. Полный текст заголовка остаётся в `aria-labelledby`. -->
+    <div class="flex shrink-0 items-baseline justify-between gap-2">
+      <h2 id="week-activity-title" class="min-w-0 truncate text-sm font-medium text-highlighted">
+        Активность за неделю
+      </h2>
+      <span class="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted">
         {{ weekValue === null ? '—' : `${weekValue} откр.` }}
       </span>
     </div>
 
     <!-- Скелетон той же формы, что и столбики: экран не «прыгает» при загрузке -->
-    <div v-if="loading" class="mt-2 flex h-24 items-end gap-2" aria-hidden="true">
+    <div v-if="loading" :class="chartClass" aria-hidden="true">
       <USkeleton v-for="i in 7" :key="i" class="h-full flex-1 rounded-md" />
     </div>
 
     <!-- Ошибка API или пустой ответ: прочерк вместо чисел, страница работает -->
     <div
       v-else-if="!days.length"
-      class="mt-2 flex h-24 items-center justify-center rounded-md border border-dashed border-default"
+      :class="emptyClass"
       role="img"
       :aria-label="summary"
     >
       <span class="text-2xl text-muted">—</span>
     </div>
 
-    <div v-else class="mt-2 flex h-24 items-end gap-2" role="img" :aria-label="summary">
+    <div v-else :class="chartClass" role="img" :aria-label="summary">
       <div
         v-for="(day, index) in days"
         :key="day.date"

@@ -8,12 +8,11 @@
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 <!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
 
-1. [week_activity_panel_scale.md](todo/week_activity_panel_scale.md) — график «Активности за неделю» растягивать на высоту правой колонки (flex вместо `h-24`)
-2. [theme_profile_isolation.md](todo/theme_profile_isolation.md) — изолировать профили вида: не тащить черновик/настройки между профилями и аккаунтами (сброс cookie/state при logout/login)
-3. [theme_panel_save_overlap.md](todo/theme_panel_save_overlap.md) — вынести «Сохранить» из sticky-скролла в фиксированный футер панели вида
-4. [remove_theme_bg_mode.md](todo/remove_theme_bg_mode.md) — убрать чип фона «Тема» (3 режима), `theme` оставить legacy-значением
-5. [section_remove_visible_title.md](todo/section_remove_visible_title.md) — в 5 разделах скрыть `h1` (`sr-only`), оставить видимым только описание
-6. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
+1. [theme_profile_isolation.md](todo/theme_profile_isolation.md) — изолировать профили вида: не тащить черновик/настройки между профилями и аккаунтами (сброс cookie/state при logout/login)
+2. [theme_panel_save_overlap.md](todo/theme_panel_save_overlap.md) — вынести «Сохранить» из sticky-скролла в фиксированный футер панели вида
+3. [remove_theme_bg_mode.md](todo/remove_theme_bg_mode.md) — убрать чип фона «Тема» (3 режима), `theme` оставить legacy-значением
+4. [section_remove_visible_title.md](todo/section_remove_visible_title.md) — в 5 разделах скрыть `h1` (`sr-only`), оставить видимым только описание
+5. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
 
 <!-- Зависимости: home_greeting_metrics → home_fit_viewport → week_activity_panel_scale (геометрия главной); weak_spots_top3 добавляет третью строку в правую колонку; greeting_remove_section_label/rename_today_dashboard и theme_profile_isolation/theme_panel_save_overlap/remove_theme_bg_mode — соседние правки, см. файлы. -->
 
@@ -28,6 +27,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [week_activity_panel_scale.md](done/week_activity_panel_scale.md) — «Активность за неделю» растягивается на высоту правой колонки (пол 96px, 182/172/104px по окнам) (2026-12-06)
 - [home_fit_viewport.md](done/home_fit_viewport.md) — главная фиксируется в `100svh`: цепочка высот, компактный `short`, прокрутка только внутри панели (2026-12-06)
 - [rename_today_dashboard.md](done/rename_today_dashboard.md) — раздел «Сегодня» → «Дашборд» (рейл, шапка, палитра, title вкладки), маршрут и иконка те же (2026-12-06)
 - [greeting_remove_section_label.md](done/greeting_remove_section_label.md) — метка «Сегодня» убрана из панели приветствия, название раздела остаётся в шапке/рейле (2026-12-06)
