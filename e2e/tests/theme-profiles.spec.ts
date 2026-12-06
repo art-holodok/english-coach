@@ -45,6 +45,16 @@ import { randomFillSync } from 'node:crypto';
 //      остаются токенными — то есть `design-surfaces.spec.ts` продолжает мерить
 //      «чистые темы» и остаётся верным, а вид под профилем покрыт здесь.
 //
+// Подвал панели (`tasks/todo/theme_panel_save_overlap.md`):
+//  15. UI: панель — flex-колонка, скроллится только тело настроек, а подвал с
+//      «Сохранить» стоит **вне** скролла. После прокрутки тела до конца последний
+//      контрол (чип шрифта) полностью виден над подвалом, прямоугольники подвала и
+//      видимых контролов не пересекаются ни в одной позиции прокрутки (подвал при
+//      этом не уезжает), а «Сохранить» после прокрутки отправляет `PATCH` и сбрасывает
+//      несохранённые правки. Раньше подвал был `sticky bottom-0` внутри скролла с
+//      отрицательными отступами и висел поверх настроек — последние контролы было
+//      не увидеть и не нажать.
+//
 // Изоляция профилей (`tasks/todo/theme_profile_isolation.md`):
 //  10. UI: A (`accent: teal`) → черновик в A → B (`accent: orange`) → A: классы на
 //      `<html>` разные, черновик A не появляется в B (cookie `theme_draft` пуста),
@@ -351,6 +361,92 @@ function profileRow(page: Page, name: string) {
 /** Кнопка «Сохранить» в подвале панели (не путать с «Сохранить» в форме переименования). */
 function saveButton(page: Page) {
   return page.getByRole('button', { name: 'Сохранить', exact: true });
+}
+
+/**
+ * Тело настроек в поповере — единственный скролл-контейнер панели.
+ *
+ * Геометрию перекрытия (`theme_panel_save_overlap`) меряем именно здесь: если
+ * скролл «расползётся» на всю панель вместе с подвалом, этот локатор перестанет
+ * находить тело, и кейс упадёт раньше, чем соврёт.
+ */
+function panelBody(page: Page) {
+  return page.locator('[role="dialog"] .overflow-y-auto');
+}
+
+/**
+ * Подвал панели с «Сохранить» — родитель кнопки.
+ *
+ * Он должен стоять **вне** скролла (`shrink-0` во flex-колонке), а не `sticky`
+ * внутри него: иначе подвал висит поверх настроек и последние контролы не нажать.
+ */
+function panelFooter(page: Page) {
+  return saveButton(page).locator('xpath=..');
+}
+
+/** Прокрутить тело настроек к доле `fraction` (0…1) и дождаться пересчёта кадра. */
+async function scrollPanelBody(page: Page, fraction: number) {
+  await panelBody(page).evaluate((element, share) => {
+    const el = element as HTMLElement;
+    el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * share);
+  }, fraction);
+
+  // Два кадра: без них `boundingBox` может прийти из положения до прокрутки.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
+/**
+ * Подписи видимых контролов, которые накрывает подвал.
+ *
+ * Считается **видимая** часть контрола (пересечение с областью прокрутки):
+ * уехавший за край тела контрол обрезан `overflow`, и это не перекрытие. А вот
+ * `sticky`-подвал внутри скролла накрывает именно видимую часть — ровно тот
+ * дефект, из-за которого владелец не мог добраться до настроек.
+ */
+async function controlsUnderFooter(page: Page): Promise<string[]> {
+  const footerBox = await panelFooter(page).boundingBox();
+  if (!footerBox) throw new Error('подвал панели не измеряется');
+
+  return panelBody(page).evaluate((element, footer) => {
+    const el = element as HTMLElement;
+    const area = el.getBoundingClientRect();
+    const nodes = Array.from(
+      el.querySelectorAll<HTMLElement>('button, [role="slider"], input, [role="checkbox"]'),
+    );
+    const covered: string[] = [];
+
+    for (const node of nodes) {
+      const box = node.getBoundingClientRect();
+      const visible = {
+        top: Math.max(box.top, area.top),
+        bottom: Math.min(box.bottom, area.bottom),
+        left: Math.max(box.left, area.left),
+        right: Math.min(box.right, area.right),
+      };
+      // Контрол целиком вне области прокрутки — его не видно, перекрывать нечего.
+      if (visible.bottom - visible.top <= 0.5 || visible.right - visible.left <= 0.5) continue;
+
+      const crosses =
+        visible.bottom > footer.y + 0.5 &&
+        visible.top < footer.y + footer.height - 0.5 &&
+        visible.right > footer.x + 0.5 &&
+        visible.left < footer.x + footer.width - 0.5;
+      if (crosses) {
+        covered.push(
+          node.getAttribute('aria-label') ||
+            (node.textContent ?? '').trim().slice(0, 40) ||
+            node.tagName.toLowerCase(),
+        );
+      }
+    }
+
+    return covered;
+  }, footerBox);
 }
 
 /** Скрытое поле выбора фото (`accept="image/png,image/jpeg,image/webp"`). */
@@ -1027,6 +1123,161 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       2,
     );
     expect(look.backdropFilter, 'стекло появляется ниже 100%').toContain('blur');
+  });
+
+  /* ══════ 2.1 подвал панели вне скролла (`theme_panel_save_overlap.md`) ══════ */
+
+  test('подвал с «Сохранить» не перекрывает настройки: шрифт виден над ним после прокрутки, PATCH уходит', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    // Профиль с узором: контролов в панели больше, тело настроек гарантированно
+    // прокручивается, и низ (шрифт) уезжает под подвал — тот самый случай из жалобы.
+    // Шрифт профиля — Rubik (дефолт), чтобы клик по последнему чипу давал именно правку.
+    const profile = await createProfile(token, 'e2e подвал панели', {
+      accent: 'teal',
+      bg: 'pattern',
+      pattern: 'dots',
+      font: 'rubik',
+    });
+
+    // Окно пониже: 70vh панели должно оказаться меньше тела настроек, иначе
+    // проверять нечего (панель помещается целиком и скролла нет).
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, 'e2e подвал панели').click();
+    await expect(page.locator('html'), 'активный профиль применён').toHaveClass(/accent-teal/);
+
+    const body = panelBody(page);
+    const footer = panelFooter(page);
+
+    // «Manrope» — последний чип списка `FONTS`, то есть последний контрол панели.
+    // Проверяем это, иначе геометрия ниже мерила бы не то место.
+    expect(
+      ((await body.locator('button').last().textContent()) ?? '').trim(),
+      'последний контрол тела настроек — чип шрифта',
+    ).toBe('Manrope');
+    const lastControl = body
+      .locator('section[aria-labelledby="theme-font-label"]')
+      .getByRole('button', { name: 'Manrope', exact: true });
+
+    // ── прокрутка тела до конца: скролл есть и он настоящий ──
+    await scrollPanelBody(page, 1);
+    const scroll = await body.evaluate((element) => {
+      const el = element as HTMLElement;
+      return { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
+    });
+    expect(scroll.max, 'тело настроек прокручивается (иначе кейс пустой)').toBeGreaterThan(40);
+    expect(Math.abs(scroll.top - scroll.max), 'прокрутили до самого конца').toBeLessThanOrEqual(1);
+
+    // ── подвал снаружи скролла: его верх не выше низа прокручиваемой области ──
+    const bodyBox = await body.boundingBox();
+    const footerBox = await footer.boundingBox();
+    expect(bodyBox, 'тело настроек измеряется').toBeTruthy();
+    expect(footerBox, 'подвал измеряется').toBeTruthy();
+    expect(
+      footerBox!.y,
+      'подвал стоит ниже прокручиваемого тела, а не поверх него',
+    ).toBeGreaterThanOrEqual(bodyBox!.y + bodyBox!.height - 1);
+
+    // ── последний контрол полностью виден над подвалом (и не обрезан сверху) ──
+    await expect(lastControl, 'последний контрол видим').toBeVisible();
+    const lastBox = await lastControl.boundingBox();
+    expect(lastBox, 'последний контрол измеряется').toBeTruthy();
+    expect(lastBox!.y + lastBox!.height, 'низ шрифта выше подвала').toBeLessThanOrEqual(
+      footerBox!.y + 0.5,
+    );
+    expect(lastBox!.y, 'шрифт не уехал за верхнюю границу скролла').toBeGreaterThanOrEqual(
+      bodyBox!.y - 0.5,
+    );
+
+    // ── ни один видимый контрол не пересекается с подвалом — в любой позиции прокрутки,
+    //    а сам подвал при прокрутке не уезжает и не меняет высоту ──
+    for (const fraction of [0, 0.5, 1]) {
+      await scrollPanelBody(page, fraction);
+      expect(
+        await controlsUnderFooter(page),
+        `на позиции прокрутки ${fraction} подвал ничего не перекрывает`,
+      ).toEqual([]);
+
+      const atPosition = await footer.boundingBox();
+      expect(atPosition, 'подвал измеряется при прокрутке').toBeTruthy();
+      expect(
+        Math.abs(atPosition!.y - footerBox!.y),
+        'подвал не уезжает при прокрутке',
+      ).toBeLessThanOrEqual(0.5);
+      expect(atPosition!.height, 'высота подвала от прокрутки не зависит').toBeCloseTo(
+        footerBox!.height,
+        0,
+      );
+      expect(atPosition!.width, 'ширина подвала — по ширине панели (w-72)').toBeCloseTo(
+        footerBox!.width,
+        1,
+      );
+    }
+
+    // ── последний контрол можно нажать после прокрутки (это и есть критерий) ──
+    await scrollPanelBody(page, 1);
+    await expect(saveButton(page), 'кнопка «Сохранить» видна').toBeVisible();
+    await lastControl.click();
+    await expect(page.locator('html'), 'правка последнего контрола применилась').toHaveClass(
+      /font-manrope/,
+    );
+
+    // Подвал вырос (подсказка о правках и «Отменить правки») — тело стало ниже. И в
+    // этом состоянии низ настроек обязан остаться видимым над подвалом, а не под ним.
+    await scrollPanelBody(page, 1);
+    const dirtyFooter = await footer.boundingBox();
+    expect(dirtyFooter, 'подвал с правками измеряется').toBeTruthy();
+    expect(
+      dirtyFooter!.height,
+      'с правками подвал выше — состояние dirty наступило',
+    ).toBeGreaterThan(footerBox!.height);
+    const dirtyLast = await lastControl.boundingBox();
+    expect(dirtyLast, 'последний контрол с правками измеряется').toBeTruthy();
+    expect(
+      dirtyLast!.y + dirtyLast!.height,
+      'низ шрифта выше подвала и при несохранённых правках',
+    ).toBeLessThanOrEqual(dirtyFooter!.y + 0.5);
+    expect(await controlsUnderFooter(page), 'подвал с правками тоже ничего не перекрывает').toEqual(
+      [],
+    );
+    await expect(saveButton(page), 'при правках сохранение доступно').toBeEnabled();
+
+    // ── «Сохранить» после прокрутки: PATCH уходит, состояние dirty сбрасывается ──
+    const patch = page.waitForRequest(
+      (request) =>
+        request.url().includes(`/api/theme-profiles/${profile.id}`) && request.method() === 'PATCH',
+      { timeout: 15_000 },
+    );
+    await saveButton(page).click();
+    const sent = await patch;
+    const payload = sent.postDataJSON() as { settings?: Record<string, unknown> };
+    expect(payload.settings?.font, 'PATCH уносит правку шрифта').toBe('manrope');
+
+    await expect(saveButton(page), 'после сохранения правок нет — кнопка недоступна').toBeDisabled();
+    await expect(
+      page.getByText(/Есть несохранённые правки/),
+      'подсказка о несохранённых правках исчезла',
+    ).toHaveCount(0);
+    expect(await cookieValue(page, DRAFT_COOKIE), 'черновик сброшен').toBeUndefined();
+
+    const savedFooter = await footer.boundingBox();
+    expect(savedFooter, 'подвал после сохранения измеряется').toBeTruthy();
+    expect(savedFooter!.height, 'подвал вернулся к высоте без правок').toBeCloseTo(
+      footerBox!.height,
+      0,
+    );
+
+    // И сервер это подтверждает: шрифт сохранён, остальные настройки профиля целы.
+    const stored = (await listProfiles(token)).items.find((item) => item.id === profile.id);
+    expect(stored?.settings.font, 'шрифт сохранён на сервере').toBe('manrope');
+    expect(stored?.settings.accent, 'акцент профиля не тронут').toBe('teal');
+    expect(stored?.settings.bg, 'режим фона профиля не тронут').toBe('pattern');
   });
 
   /* ══════════════ 3. изоляция профилей (AC `theme_profile_isolation`) ══════════════ */

@@ -312,394 +312,399 @@ function removePhoto(): void {
       />
 
       <template #content>
-        <!-- Высокая панель прокручивается внутри, а не вылезает за экран (макет /preview). -->
-        <div class="max-h-[70vh] w-72 space-y-4 overflow-y-auto p-3.5">
-          <!-- ═══ Профили вида ═══ -->
-          <section class="space-y-2" aria-labelledby="theme-profiles-label">
-            <div class="flex items-baseline justify-between gap-2">
-              <p id="theme-profiles-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                Профили вида
-              </p>
-              <span class="text-xs tabular-nums text-muted">{{ profileCount }} из {{ limit }}</span>
-            </div>
-
-            <div v-if="profileCount" class="space-y-0.5">
-              <button
-                v-for="profile in profiles"
-                :key="profile.id"
-                type="button"
-                class="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                :class="activeId === profile.id
-                  ? 'accent-on-soft bg-primary-soft font-medium'
-                  : 'surface-hover text-muted hover:text-highlighted'"
-                :aria-pressed="activeId === profile.id"
-                @click="chooseProfile(profile.id)"
-              >
-                <UIcon
-                  :name="activeId === profile.id ? 'i-lucide-check' : 'i-lucide-palette'"
-                  class="size-4 shrink-0"
-                  aria-hidden="true"
-                />
-                <span class="truncate">{{ profile.name }}</span>
-              </button>
-            </div>
-            <p v-else class="text-xs text-muted">
-              Профилей пока нет. Настройте вид ниже и сохраните его как профиль — тогда он
-              переедет на другие устройства.
-            </p>
-
-            <!-- Обычное состояние: создать / переименовать / удалить -->
-            <div v-if="mode === 'idle'" class="flex flex-wrap items-center gap-1">
-              <UButton
-                size="lg"
-                color="primary"
-                variant="soft"
-                icon="i-lucide-plus"
-                :disabled="atLimit || loading"
-                @click="startCreate"
-              >
-                Создать профиль
-              </UButton>
-              <UButton
-                v-if="activeId"
-                size="lg"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-pencil"
-                aria-label="Переименовать профиль"
-                title="Переименовать профиль"
-                :disabled="loading"
-                @click="startRename"
-              />
-              <UButton
-                v-if="activeId"
-                size="lg"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                aria-label="Удалить профиль"
-                title="Удалить профиль"
-                :disabled="loading"
-                @click="startDelete"
-              />
-            </div>
-
-            <!-- Создание / переименование: имя прямо в панели, без вложенных окон -->
-            <form
-              v-else-if="mode === 'create' || mode === 'rename'"
-              class="space-y-1.5"
-              @submit.prevent="mode === 'create' ? submitCreate() : submitRename()"
-            >
-              <label for="theme-profile-name" class="block text-xs text-muted">
-                {{ mode === 'create' ? 'Название нового профиля' : 'Новое название' }}
-              </label>
-              <UInput
-                id="theme-profile-name"
-                v-model="nameInput"
-                size="lg"
-                :maxlength="PROFILE_NAME_MAX"
-                placeholder="Например, «Моя тема»"
-                autocomplete="off"
-                class="w-full"
-              />
-              <div class="flex items-center gap-1">
-                <UButton type="submit" size="lg" color="primary" :loading="loading">
-                  {{ mode === 'create' ? 'Создать' : 'Сохранить' }}
-                </UButton>
-                <UButton size="lg" color="neutral" variant="ghost" @click="cancelForm">
-                  Отмена
-                </UButton>
-              </div>
-              <!-- Основа нового профиля — до нажатия, не после: человек должен
-                   знать, что правки текущего профиля с собой не забираются. -->
-              <p v-if="mode === 'create'" class="text-xs text-muted">
-                {{ createBaseHint }}
-              </p>
-            </form>
-
-            <!-- Удаление: подтверждение в самой панели -->
-            <div v-else class="space-y-1.5">
-              <p class="text-xs text-muted">
-                Удалить профиль «{{ activeProfile?.name }}»? Вид вернётся к чистым темам,
-                остальные профили останутся.
-              </p>
-              <div class="flex items-center gap-1">
-                <UButton size="lg" color="error" :loading="loading" @click="submitDelete">
-                  Удалить
-                </UButton>
-                <UButton size="lg" color="neutral" variant="ghost" @click="cancelForm">
-                  Отмена
-                </UButton>
-              </div>
-            </div>
-
-            <p v-if="atLimit" class="text-xs text-muted">
-              Достигнут лимит {{ limit }} профиля — удалите один, чтобы создать новый.
-            </p>
-          </section>
-
-          <!-- ═══ Основной цвет ═══ -->
-          <section
-            role="group"
-            aria-labelledby="theme-accent-label"
-            class="space-y-2 border-t border-default pt-3"
-          >
-            <p id="theme-accent-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-              Основной цвет
-            </p>
-            <div class="flex items-center gap-1">
-              <button
-                v-for="accent in accents"
-                :key="accent.id"
-                type="button"
-                class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                :aria-label="`Основной цвет: ${accent.label}`"
-                :aria-pressed="tune.accent === accent.id"
-                :title="accent.label"
-                @click="setAccent(accent.id)"
-              >
-                <!-- `indigo` — бренд по умолчанию, поэтому кружок берёт текущий
-                     `--ui-primary` без класса (как и сам вид, см. theme-tune.ts). -->
-                <span
-                  class="size-5 rounded-full"
-                  :class="[accent.id === 'indigo' ? '' : `accent-${accent.id}`, swatchRing(tune.accent === accent.id)]"
-                  :style="{ backgroundColor: 'var(--ui-primary)' }"
-                />
-              </button>
-            </div>
-          </section>
-
-          <!-- ═══ Заливка полей + плотность ═══ -->
-          <section class="space-y-3 border-t border-default pt-3">
-            <div
-              role="group"
-              aria-labelledby="theme-fill-label"
-              class="space-y-2"
-            >
-              <p id="theme-fill-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                Заливка полей · {{ themeName }} тема
-              </p>
-              <div class="flex flex-wrap gap-1">
-                <button
-                  v-for="fill in fillOptions"
-                  :key="fill.id"
-                  type="button"
-                  :class="chipClass(fillId === fill.id)"
-                  :aria-label="`Заливка полей: ${fill.label}`"
-                  :aria-pressed="fillId === fill.id"
-                  :title="fill.label"
-                  @click="setFill(fill.id)"
-                >
-                  <span
-                    class="size-3 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/25"
-                    :class="`fill-${fill.id}`"
-                    :style="{ backgroundColor: 'var(--surface-fill)' }"
-                  />
-                  {{ fill.label }}
-                </button>
-              </div>
-            </div>
-
-            <div>
+        <!-- Высокая панель прокручивается внутри, а не вылезает за экран (макет /preview).
+             Панель — flex-колонка: прокручивается только тело настроек, а подвал
+             с «Сохранить» стоит вне скролла и не перекрывает контролы (раньше был
+             `sticky bottom-0` с отрицательными отступами и висел поверх настроек). -->
+        <div class="flex max-h-[70vh] w-72 flex-col">
+          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5">
+            <!-- ═══ Профили вида ═══ -->
+            <section class="space-y-2" aria-labelledby="theme-profiles-label">
               <div class="flex items-baseline justify-between gap-2">
-                <p class="text-xs font-medium uppercase tracking-wider text-muted">Плотность заливки</p>
-                <span class="text-xs tabular-nums text-muted">{{ fillDensity }}%</span>
+                <p id="theme-profiles-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                  Профили вида
+                </p>
+                <span class="text-xs tabular-nums text-muted">{{ profileCount }} из {{ limit }}</span>
               </div>
-              <USlider
-                v-model="fillDensity"
-                :min="0"
-                :max="100"
-                :step="1"
-                class="mt-2"
-                aria-label="Плотность заливки"
-              />
-              <p class="mt-1 text-xs text-muted">100% — сплошная поверхность, ниже — стекло</p>
-            </div>
-          </section>
 
-          <!-- ═══ Фон ═══ -->
-          <section class="space-y-3 border-t border-default pt-3">
-            <div role="group" aria-labelledby="theme-bg-label" class="space-y-2">
-              <p id="theme-bg-label" class="text-xs font-medium uppercase tracking-wider text-muted">Фон</p>
-              <div class="flex flex-wrap items-center gap-1">
+              <div v-if="profileCount" class="space-y-0.5">
                 <button
-                  v-for="bgMode in bgModeOptions"
-                  :key="bgMode.id"
+                  v-for="profile in profiles"
+                  :key="profile.id"
                   type="button"
-                  :class="chipClass(tune.bg === bgMode.id)"
-                  :aria-pressed="tune.bg === bgMode.id"
-                  @click="updateTune({ bg: bgMode.id })"
+                  class="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                  :class="activeId === profile.id
+                    ? 'accent-on-soft bg-primary-soft font-medium'
+                    : 'surface-hover text-muted hover:text-highlighted'"
+                  :aria-pressed="activeId === profile.id"
+                  @click="chooseProfile(profile.id)"
                 >
-                  {{ bgMode.label }}
+                  <UIcon
+                    :name="activeId === profile.id ? 'i-lucide-check' : 'i-lucide-palette'"
+                    class="size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span class="truncate">{{ profile.name }}</span>
                 </button>
+              </div>
+              <p v-else class="text-xs text-muted">
+                Профилей пока нет. Настройте вид ниже и сохраните его как профиль — тогда он
+                переедет на другие устройства.
+              </p>
+
+              <!-- Обычное состояние: создать / переименовать / удалить -->
+              <div v-if="mode === 'idle'" class="flex flex-wrap items-center gap-1">
                 <UButton
                   size="lg"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-upload"
-                  :disabled="loading"
-                  @click="pickPhoto"
+                  color="primary"
+                  variant="soft"
+                  icon="i-lucide-plus"
+                  :disabled="atLimit || loading"
+                  @click="startCreate"
                 >
-                  Загрузить
+                  Создать профиль
                 </UButton>
                 <UButton
-                  v-if="tune.photo"
+                  v-if="activeId"
                   size="lg"
                   color="neutral"
                   variant="ghost"
-                  icon="i-lucide-x"
-                  aria-label="Убрать фото фона"
-                  title="Убрать фото фона"
-                  @click="removePhoto"
+                  icon="i-lucide-pencil"
+                  aria-label="Переименовать профиль"
+                  title="Переименовать профиль"
+                  :disabled="loading"
+                  @click="startRename"
+                />
+                <UButton
+                  v-if="activeId"
+                  size="lg"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-trash-2"
+                  aria-label="Удалить профиль"
+                  title="Удалить профиль"
+                  :disabled="loading"
+                  @click="startDelete"
                 />
               </div>
-            </div>
 
-            <div v-if="tune.photo" class="flex items-center gap-2">
-              <img
-                :src="tune.photo.url"
-                alt="Фото фона профиля"
-                class="size-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/20"
+              <!-- Создание / переименование: имя прямо в панели, без вложенных окон -->
+              <form
+                v-else-if="mode === 'create' || mode === 'rename'"
+                class="space-y-1.5"
+                @submit.prevent="mode === 'create' ? submitCreate() : submitRename()"
               >
-              <p class="text-xs text-muted">Своё фото · до 2 МБ</p>
-            </div>
-            <p v-else-if="tune.bg === 'image'" class="text-xs text-muted">
-              Фото нет — показан холст темы. Подойдёт PNG, JPEG или WebP до 2 МБ.
-            </p>
+                <label for="theme-profile-name" class="block text-xs text-muted">
+                  {{ mode === 'create' ? 'Название нового профиля' : 'Новое название' }}
+                </label>
+                <UInput
+                  id="theme-profile-name"
+                  v-model="nameInput"
+                  size="lg"
+                  :maxlength="PROFILE_NAME_MAX"
+                  placeholder="Например, «Моя тема»"
+                  autocomplete="off"
+                  class="w-full"
+                />
+                <div class="flex items-center gap-1">
+                  <UButton type="submit" size="lg" color="primary" :loading="loading">
+                    {{ mode === 'create' ? 'Создать' : 'Сохранить' }}
+                  </UButton>
+                  <UButton size="lg" color="neutral" variant="ghost" @click="cancelForm">
+                    Отмена
+                  </UButton>
+                </div>
+                <!-- Основа нового профиля — до нажатия, не после: человек должен
+                     знать, что правки текущего профиля с собой не забираются. -->
+                <p v-if="mode === 'create'" class="text-xs text-muted">
+                  {{ createBaseHint }}
+                </p>
+              </form>
 
-            <!-- Цвет холста: только там, где он что-то красит (цвет и узор). -->
-            <div
-              v-if="tune.bg === 'color' || tune.bg === 'pattern'"
-              role="group"
-              aria-labelledby="theme-bg-color-label"
-              class="space-y-2"
-            >
-              <p id="theme-bg-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                Цвет фона · {{ themeName }} тема
+              <!-- Удаление: подтверждение в самой панели -->
+              <div v-else class="space-y-1.5">
+                <p class="text-xs text-muted">
+                  Удалить профиль «{{ activeProfile?.name }}»? Вид вернётся к чистым темам,
+                  остальные профили останутся.
+                </p>
+                <div class="flex items-center gap-1">
+                  <UButton size="lg" color="error" :loading="loading" @click="submitDelete">
+                    Удалить
+                  </UButton>
+                  <UButton size="lg" color="neutral" variant="ghost" @click="cancelForm">
+                    Отмена
+                  </UButton>
+                </div>
+              </div>
+
+              <p v-if="atLimit" class="text-xs text-muted">
+                Достигнут лимит {{ limit }} профиля — удалите один, чтобы создать новый.
               </p>
-              <div class="flex flex-wrap items-center gap-1">
+            </section>
+
+            <!-- ═══ Основной цвет ═══ -->
+            <section
+              role="group"
+              aria-labelledby="theme-accent-label"
+              class="space-y-2 border-t border-default pt-3"
+            >
+              <p id="theme-accent-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                Основной цвет
+              </p>
+              <div class="flex items-center gap-1">
                 <button
-                  v-for="option in bgColorOptions"
-                  :key="option.id"
+                  v-for="accent in accents"
+                  :key="accent.id"
                   type="button"
                   class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                  :aria-label="`Цвет фона: ${option.label}`"
-                  :aria-pressed="bgColorId === option.id"
-                  :title="option.label"
-                  @click="setBgColor(option.id)"
+                  :aria-label="`Основной цвет: ${accent.label}`"
+                  :aria-pressed="tune.accent === accent.id"
+                  :title="accent.label"
+                  @click="setAccent(accent.id)"
                 >
+                  <!-- `indigo` — бренд по умолчанию, поэтому кружок берёт текущий
+                       `--ui-primary` без класса (как и сам вид, см. theme-tune.ts). -->
                   <span
-                    class="block size-5 rounded-full"
-                    :class="[`wash-${option.id}`, swatchRing(bgColorId === option.id)]"
-                    :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
+                    class="size-5 rounded-full"
+                    :class="[accent.id === 'indigo' ? '' : `accent-${accent.id}`, swatchRing(tune.accent === accent.id)]"
+                    :style="{ backgroundColor: 'var(--ui-primary)' }"
                   />
                 </button>
+              </div>
+            </section>
+
+            <!-- ═══ Заливка полей + плотность ═══ -->
+            <section class="space-y-3 border-t border-default pt-3">
+              <div
+                role="group"
+                aria-labelledby="theme-fill-label"
+                class="space-y-2"
+              >
+                <p id="theme-fill-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                  Заливка полей · {{ themeName }} тема
+                </p>
+                <div class="flex flex-wrap gap-1">
+                  <button
+                    v-for="fill in fillOptions"
+                    :key="fill.id"
+                    type="button"
+                    :class="chipClass(fillId === fill.id)"
+                    :aria-label="`Заливка полей: ${fill.label}`"
+                    :aria-pressed="fillId === fill.id"
+                    :title="fill.label"
+                    @click="setFill(fill.id)"
+                  >
+                    <span
+                      class="size-3 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/25"
+                      :class="`fill-${fill.id}`"
+                      :style="{ backgroundColor: 'var(--surface-fill)' }"
+                    />
+                    {{ fill.label }}
+                  </button>
+                </div>
               </div>
 
               <div>
                 <div class="flex items-baseline justify-between gap-2">
-                  <p class="text-xs font-medium uppercase tracking-wider text-muted">Насыщенность фона</p>
-                  <span class="text-xs tabular-nums text-muted">{{ bgSaturation }}%</span>
+                  <p class="text-xs font-medium uppercase tracking-wider text-muted">Плотность заливки</p>
+                  <span class="text-xs tabular-nums text-muted">{{ fillDensity }}%</span>
                 </div>
                 <USlider
-                  v-model="bgSaturation"
+                  v-model="fillDensity"
                   :min="0"
                   :max="100"
                   :step="1"
                   class="mt-2"
-                  aria-label="Насыщенность фона"
+                  aria-label="Плотность заливки"
                 />
-                <p class="mt-1 text-xs text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
+                <p class="mt-1 text-xs text-muted">100% — сплошная поверхность, ниже — стекло</p>
               </div>
-            </div>
+            </section>
 
-            <!-- Узор: цвет и прозрачность показываем только когда узор выбран —
-                 иначе панель забита настройками, которые ни на что не влияют. -->
-            <div
-              v-if="tune.bg === 'pattern'"
-              role="group"
-              aria-labelledby="theme-pattern-label"
-              class="space-y-2"
-            >
-              <p id="theme-pattern-label" class="text-xs font-medium uppercase tracking-wider text-muted">Узор</p>
+            <!-- ═══ Фон ═══ -->
+            <section class="space-y-3 border-t border-default pt-3">
+              <div role="group" aria-labelledby="theme-bg-label" class="space-y-2">
+                <p id="theme-bg-label" class="text-xs font-medium uppercase tracking-wider text-muted">Фон</p>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="bgMode in bgModeOptions"
+                    :key="bgMode.id"
+                    type="button"
+                    :class="chipClass(tune.bg === bgMode.id)"
+                    :aria-pressed="tune.bg === bgMode.id"
+                    @click="updateTune({ bg: bgMode.id })"
+                  >
+                    {{ bgMode.label }}
+                  </button>
+                  <UButton
+                    size="lg"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-upload"
+                    :disabled="loading"
+                    @click="pickPhoto"
+                  >
+                    Загрузить
+                  </UButton>
+                  <UButton
+                    v-if="tune.photo"
+                    size="lg"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-x"
+                    aria-label="Убрать фото фона"
+                    title="Убрать фото фона"
+                    @click="removePhoto"
+                  />
+                </div>
+              </div>
+
+              <div v-if="tune.photo" class="flex items-center gap-2">
+                <img
+                  :src="tune.photo.url"
+                  alt="Фото фона профиля"
+                  class="size-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/20"
+                >
+                <p class="text-xs text-muted">Своё фото · до 2 МБ</p>
+              </div>
+              <p v-else-if="tune.bg === 'image'" class="text-xs text-muted">
+                Фото нет — показан холст темы. Подойдёт PNG, JPEG или WebP до 2 МБ.
+              </p>
+
+              <!-- Цвет холста: только там, где он что-то красит (цвет и узор). -->
+              <div
+                v-if="tune.bg === 'color' || tune.bg === 'pattern'"
+                role="group"
+                aria-labelledby="theme-bg-color-label"
+                class="space-y-2"
+              >
+                <p id="theme-bg-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                  Цвет фона · {{ themeName }} тема
+                </p>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="option in bgColorOptions"
+                    :key="option.id"
+                    type="button"
+                    class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                    :aria-label="`Цвет фона: ${option.label}`"
+                    :aria-pressed="bgColorId === option.id"
+                    :title="option.label"
+                    @click="setBgColor(option.id)"
+                  >
+                    <span
+                      class="block size-5 rounded-full"
+                      :class="[`wash-${option.id}`, swatchRing(bgColorId === option.id)]"
+                      :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
+                    />
+                  </button>
+                </div>
+
+                <div>
+                  <div class="flex items-baseline justify-between gap-2">
+                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Насыщенность фона</p>
+                    <span class="text-xs tabular-nums text-muted">{{ bgSaturation }}%</span>
+                  </div>
+                  <USlider
+                    v-model="bgSaturation"
+                    :min="0"
+                    :max="100"
+                    :step="1"
+                    class="mt-2"
+                    aria-label="Насыщенность фона"
+                  />
+                  <p class="mt-1 text-xs text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
+                </div>
+              </div>
+
+              <!-- Узор: цвет и прозрачность показываем только когда узор выбран —
+                   иначе панель забита настройками, которые ни на что не влияют. -->
+              <div
+                v-if="tune.bg === 'pattern'"
+                role="group"
+                aria-labelledby="theme-pattern-label"
+                class="space-y-2"
+              >
+                <p id="theme-pattern-label" class="text-xs font-medium uppercase tracking-wider text-muted">Узор</p>
+                <div class="flex flex-wrap gap-1">
+                  <button
+                    v-for="option in patternOptions"
+                    :key="option.id"
+                    type="button"
+                    :class="chipClass(tune.pattern === option.id)"
+                    :aria-pressed="tune.pattern === option.id"
+                    @click="updateTune({ pattern: option.id })"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                v-if="tune.bg === 'pattern' && patternVisible(tune)"
+                role="group"
+                aria-labelledby="theme-pattern-color-label"
+                class="space-y-2"
+              >
+                <p id="theme-pattern-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                  Цвет узора · {{ themeName }} тема
+                </p>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="option in patternColorOptions"
+                    :key="option.id"
+                    type="button"
+                    class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                    :aria-label="`Цвет узора: ${option.label}`"
+                    :aria-pressed="patternColorId === option.id"
+                    :title="option.label"
+                    @click="setPatternColor(option.id)"
+                  >
+                    <span
+                      class="block size-5 rounded-full"
+                      :class="[`wash-${option.id}`, swatchRing(patternColorId === option.id)]"
+                      :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
+                    />
+                  </button>
+                </div>
+
+                <div>
+                  <div class="flex items-baseline justify-between gap-2">
+                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
+                    <span class="text-xs tabular-nums text-muted">{{ patternAlpha }}%</span>
+                  </div>
+                  <USlider
+                    v-model="patternAlpha"
+                    :min="0"
+                    :max="100"
+                    :step="1"
+                    class="mt-2"
+                    aria-label="Прозрачность узора"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <!-- ═══ Шрифт ═══ -->
+            <section role="group" aria-labelledby="theme-font-label" class="space-y-2 border-t border-default pt-3">
+              <p id="theme-font-label" class="text-xs font-medium uppercase tracking-wider text-muted">Шрифт</p>
               <div class="flex flex-wrap gap-1">
                 <button
-                  v-for="option in patternOptions"
-                  :key="option.id"
+                  v-for="font in fontOptions"
+                  :key="font.id"
                   type="button"
-                  :class="chipClass(tune.pattern === option.id)"
-                  :aria-pressed="tune.pattern === option.id"
-                  @click="updateTune({ pattern: option.id })"
+                  :class="chipClass(tune.font === font.id)"
+                  :aria-pressed="tune.font === font.id"
+                  @click="updateTune({ font: font.id })"
                 >
-                  {{ option.label }}
+                  {{ font.label }}
                 </button>
               </div>
-            </div>
-
-            <div
-              v-if="tune.bg === 'pattern' && patternVisible(tune)"
-              role="group"
-              aria-labelledby="theme-pattern-color-label"
-              class="space-y-2"
-            >
-              <p id="theme-pattern-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                Цвет узора · {{ themeName }} тема
-              </p>
-              <div class="flex flex-wrap items-center gap-1">
-                <button
-                  v-for="option in patternColorOptions"
-                  :key="option.id"
-                  type="button"
-                  class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                  :aria-label="`Цвет узора: ${option.label}`"
-                  :aria-pressed="patternColorId === option.id"
-                  :title="option.label"
-                  @click="setPatternColor(option.id)"
-                >
-                  <span
-                    class="block size-5 rounded-full"
-                    :class="[`wash-${option.id}`, swatchRing(patternColorId === option.id)]"
-                    :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
-                  />
-                </button>
-              </div>
-
-              <div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
-                  <span class="text-xs tabular-nums text-muted">{{ patternAlpha }}%</span>
-                </div>
-                <USlider
-                  v-model="patternAlpha"
-                  :min="0"
-                  :max="100"
-                  :step="1"
-                  class="mt-2"
-                  aria-label="Прозрачность узора"
-                />
-              </div>
-            </div>
-          </section>
-
-          <!-- ═══ Шрифт ═══ -->
-          <section role="group" aria-labelledby="theme-font-label" class="space-y-2 border-t border-default pt-3">
-            <p id="theme-font-label" class="text-xs font-medium uppercase tracking-wider text-muted">Шрифт</p>
-            <div class="flex flex-wrap gap-1">
-              <button
-                v-for="font in fontOptions"
-                :key="font.id"
-                type="button"
-                :class="chipClass(tune.font === font.id)"
-                :aria-pressed="tune.font === font.id"
-                @click="updateTune({ font: font.id })"
-              >
-                {{ font.label }}
-              </button>
-            </div>
-          </section>
+            </section>
+          </div>
 
           <!-- ═══ Сохранение ═══ -->
-          <div class="sticky bottom-0 -mx-3.5 -mb-3.5 space-y-1.5 border-t border-default bg-default px-3.5 py-3">
+          <div class="shrink-0 space-y-1.5 border-t border-default bg-default px-3.5 py-3">
             <p v-if="errorText" role="alert" class="text-xs text-error">{{ errorText }}</p>
 
             <UButton

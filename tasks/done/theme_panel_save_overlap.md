@@ -58,3 +58,14 @@ cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- theme-profile
 В e2e добавить кейс: открыть панель, проскроллить тело вниз, взять `boundingBox` подвала и
 последнего контрола (шрифта) — `footer.top >= lastControl.bottom`, оба видимы; нажать
 «Сохранить» после прокрутки — PATCH уходит.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: панель «Настройки вида» стала flex-колонкой: скроллится только тело настроек (`min-h-0 flex-1 overflow-y-auto`), подвал с «Сохранить» — `shrink-0` вне скролла (убраны `sticky bottom-0` и отрицательные отступы). Ширина 288px, max-h 70vh, логика кнопок не тронута.
+- **Файлы**: `apps/frontend/app/components/ThemePanel.vue`.
+- **E2E**: `theme-profiles` — 15 тестов зелёно (подвал не пересекает контролы, шрифт виден и нажимается после прокрутки, dirty-состояние, PATCH уходит); эталоны обновлены.
+- **Docs**: `DESIGN.md` §5, `docs/areas/frontend-structure.md`.
+- **Коммит**: `077df19`.
+- **Проверка**: vue-tsc + build OK; design-tester PASS (footer.top = body.bottom, 0 пересечений, 0 critical a11y).
