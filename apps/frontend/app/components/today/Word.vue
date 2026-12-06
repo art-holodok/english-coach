@@ -33,7 +33,10 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
 </script>
 
 <template>
-  <div class="px-4 py-3 sm:px-5">
+  <!-- `shrink-0` — высоту диктует содержимое (цепочка высот главной,
+       `today/Dashboard.vue`). В компактном режиме (`short`, ≤ 820px по высоте)
+       отступы и интервалы плотнее — как в макете `/preview` (`DESIGN.md` §5). -->
+  <div class="shrink-0 px-4 py-3 sm:px-5 short:py-2">
     <h2 class="text-sm font-medium text-highlighted">Слово дня</h2>
 
     <div v-if="loading" class="mt-1.5 space-y-2" aria-hidden="true">
@@ -43,18 +46,18 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
     </div>
 
     <template v-else-if="word">
-      <p class="mt-1.5 text-base font-medium text-highlighted">{{ word.text }}</p>
+      <p class="mt-1.5 text-base font-medium text-highlighted short:mt-1">{{ word.text }}</p>
       <p class="text-xs text-muted">{{ word.translation ?? 'перевода пока нет' }}</p>
 
       <p
         v-if="word.context"
-        class="surface-row mt-2 px-2.5 py-2 text-sm text-muted"
+        class="surface-row mt-2 px-2.5 py-2 text-sm text-muted short:mt-1.5"
       >
         <template v-if="highlighted">{{ highlighted.before }}<span class="text-highlighted">{{ highlighted.match }}</span>{{ highlighted.after }}</template>
         <template v-else>{{ word.context }}</template>
       </p>
 
-      <div class="mt-2 flex items-center justify-between gap-2">
+      <div class="mt-2 flex items-center justify-between gap-2 short:mt-1.5">
         <UBadge color="neutral" variant="subtle" size="sm">{{ kind }}</UBadge>
 
         <!-- Озвучки нет: кнопка выключена, подпись объясняет почему. На телефоне

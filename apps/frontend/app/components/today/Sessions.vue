@@ -13,6 +13,19 @@
  *
  * Пусто — приглашение с действием: «Начните первое занятие» и кнопка в `/chat`.
  * Блок не исчезает: без него панель «План» осталась бы одна.
+ *
+ * Высота. На `lg+` блок занимает остаток левой колонки после плана
+ * (`lg:flex-1 lg:min-h-0`; ниже `lg` — обычный блок по содержимому),
+ * а сам список — остаток блока: строки не растягивают панель и не добавляют
+ * прокрутку всей странице (цепочка высот главной, `today/Dashboard.vue`).
+ *
+ * Сколько строк видно:
+ *  - данные всегда одни и те же — `limit=5` (на высоком экране строки остаются);
+ *  - в компактном режиме (`short`, ≤ 820px по высоте) строки с индексом > 1
+ *    скрываются — как в макете `/preview`;
+ *  - если и оставшиеся не влезают (окно пониже, крупный шрифт), прокручивается
+ *    сам список (`lg:overflow-y-auto`), а не `<main>`: это допустимый вариант
+ *    «прокрутка только внутри списка занятий».
  */
 import { messagesCountLabel, type ChatSessionSummary } from '~/utils/chat';
 import { relativeDayLabel } from '~/utils/datetime';
@@ -30,17 +43,23 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col px-4 py-3 sm:px-5">
-    <h2 class="text-sm font-medium text-highlighted">Последние занятия</h2>
+  <div class="flex flex-col px-4 py-3 sm:px-5 short:py-2 lg:min-h-0 lg:flex-1">
+    <h2 class="shrink-0 text-sm font-medium text-highlighted">Последние занятия</h2>
 
-    <div v-if="loading" class="mt-2 space-y-2" aria-hidden="true">
+    <!-- Скелетон той же формы, что и строки (`h-11`). На `lg` он не раздвигает
+         блок: место ограничено, лишние плашки обрезаются по краю. -->
+    <div
+      v-if="loading"
+      class="mt-2 space-y-2 lg:min-h-0 lg:overflow-hidden"
+      aria-hidden="true"
+    >
       <USkeleton v-for="i in 3" :key="i" class="h-11 rounded-lg" />
     </div>
 
     <!-- Пусто: приглашение и то же действие, что главная кнопка занятий. -->
     <div
       v-else-if="sessions.length === 0"
-      class="mt-2 rounded-lg border border-dashed border-default px-3 py-4"
+      class="mt-2 shrink-0 rounded-lg border border-dashed border-default px-3 py-4"
     >
       <p class="text-sm text-muted">Занятий пока нет. Начните первое занятие — оно продолжит прошлое.</p>
       <UButton class="mt-2 max-lg:min-h-9" to="/chat" icon="i-lucide-plus" size="sm">
@@ -48,8 +67,15 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
       </UButton>
     </div>
 
-    <ul v-else class="mt-2">
-      <li v-for="session in sessions" :key="session.id">
+    <!-- Список: в высоту блока вписывается по содержимому (`flex-shrink`), а если
+         строки не влезают — прокручивается сам (`overflow-y-auto`), а не страница.
+         В компактном режиме (`short`) строки с индексом > 1 скрыты, как в макете. -->
+    <ul v-else class="mt-2 lg:min-h-0 lg:overflow-y-auto">
+      <li
+        v-for="(session, index) in sessions"
+        :key="session.id"
+        :class="index > 1 ? 'short:hidden' : ''"
+      >
         <NuxtLink
           :to="`/chat/${session.id}`"
           class="surface-hover flex items-center gap-3 rounded-lg px-2 py-2 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
@@ -74,7 +100,7 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
     </ul>
 
     <UButton
-      class="mt-1 self-start max-lg:min-h-9"
+      class="mt-1 shrink-0 self-start max-lg:min-h-9"
       to="/chat"
       color="neutral"
       variant="ghost"

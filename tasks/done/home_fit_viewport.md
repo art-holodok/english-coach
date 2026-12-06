@@ -89,3 +89,15 @@ cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- today-home sh
 `design-check` на 1440×900/800 и 1024×768 с авторизацией (`--auth`), плюс 390/768. В e2e —
 явные `evaluate` замеры `scrollHeight`/`clientHeight`; визуально — низ панели совпадает с
 низом `<main>` (с учётом отступа 20px), как в `/preview`.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: главная «Дашборд» фиксируется в `100svh`: корень `lg:h-full min-h-0 flex-col`, приветствие/карточка отработки/показатели `shrink-0`, панель `lg:min-h-0 lg:flex-1 grid-rows-[minmax(0,1fr)]`, колонки `lg:min-h-0`; компактный `short`-режим (≤820px: `gap-2`, `py-2`, две строки занятий); карточка отработки компактна на всех высотах (62px); правая колонка — прокручиваемая область с `tabindex`/`aria-label`/`focus-visible` и тонким скроллбаром.
+- **Замеры**: 1440×900 — правая колонка 542/542, `<main>` 808/808; 1440×800 — 502/502 и 708/708; 1024×768 — 552/470 (только внутренняя прокрутка панели); 390 — страница скроллится, горизонтали нет.
+- **Файлы**: `components/today/{Dashboard,Plan,Sessions,Word,WeakSpots}.vue`, `components/progress/TodayDrillCard.vue`, `assets/css/main.css`.
+- **E2E**: `today-home` (9) + `shell-rail` (8) — 23 теста зелёно, включая замеры реальной прокрутки (обход dev-оверлея Nuxt DevTools через `scrollTo`/`scrollY`); визуальные эталоны обновлены (6/6).
+- **Docs**: `DESIGN.md` §4/§5, `docs/areas/frontend-structure.md`.
+- **Коммит**: `4261edc`.
+- **Проверка**: vue-tsc OK; design-tester PASS после 1 итерации `design-guard` (0 critical a11y, консоль 0).

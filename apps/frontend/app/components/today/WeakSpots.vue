@@ -73,12 +73,20 @@ const rows = computed<WeakSpotRow[]>(() => {
 </script>
 
 <template>
-  <div class="px-4 py-3 sm:px-5">
+  <!-- `shrink-0` — блок всегда одной высоты (3 строки), сжимать его нельзя:
+       высота участвует в цепочке главной (`today/Dashboard.vue`).
+       В компактном режиме (`short`, ≤ 820px по высоте) отступы и шаг строк
+       плотнее — как в макете `/preview` (`DESIGN.md` §5). -->
+  <div class="shrink-0 px-4 py-3 sm:px-5 short:py-2">
     <h2 class="text-sm font-medium text-highlighted">Что подтянуть</h2>
 
     <!-- Скелетон той же формы, что строка: две линии (подпись+частота, полоска+число),
          поэтому высота блока при загрузке и после неё совпадает. -->
-    <div v-if="loading" class="mt-2.5 space-y-2.5" aria-hidden="true">
+    <div
+      v-if="loading"
+      class="mt-2.5 space-y-2.5 short:mt-2 short:space-y-2"
+      aria-hidden="true"
+    >
       <div v-for="i in WEAK_SPOTS_COUNT" :key="i" class="min-h-9">
         <div class="flex items-baseline justify-between gap-2">
           <USkeleton class="h-4 w-24" />
@@ -91,7 +99,7 @@ const rows = computed<WeakSpotRow[]>(() => {
       </div>
     </div>
 
-    <div v-else class="mt-2.5 space-y-2.5">
+    <div v-else class="mt-2.5 space-y-2.5 short:mt-2 short:space-y-2">
       <!-- `min-h-9` — высота реальной строки (16 + 4 + 16): прочерк без числа ошибок
            резервирует вторую линию, и шаг между строками не меняется. -->
       <div v-for="(spot, index) in rows" :key="`${spot.label}-${index}`" class="min-h-9">
@@ -109,6 +117,6 @@ const rows = computed<WeakSpotRow[]>(() => {
       </div>
     </div>
 
-    <p class="mt-2.5 text-xs text-muted">Считается по ошибкам в занятиях и сочинениях.</p>
+    <p class="mt-2.5 text-xs text-muted short:mt-2">Считается по ошибкам в занятиях и сочинениях.</p>
   </div>
 </template>

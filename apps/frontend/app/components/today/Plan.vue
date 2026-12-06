@@ -66,7 +66,11 @@ const summary = computed(() =>
 </script>
 
 <template>
-  <div class="border-b border-default px-4 py-3 sm:px-5">
+  <!-- `shrink-0` — раздел не сжимается сам: высоту ему диктует список из трёх
+       пунктов (цепочка высот главной, `today/Dashboard.vue`). В компактном
+       режиме по высоте (`short`, ≤ 820px) отступы плотнее — как в макете
+       `/preview` (`DESIGN.md` §5). -->
+  <div class="shrink-0 border-b border-default px-4 py-3 sm:px-5 short:py-2">
     <div class="flex items-center justify-between gap-3">
       <h2 class="text-sm font-medium text-highlighted">План на сегодня</h2>
 

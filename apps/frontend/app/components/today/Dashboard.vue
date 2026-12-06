@@ -4,8 +4,10 @@
  *
  * Композиция — 1:1 с макетом `/preview`: приветствие, полоса показателей, панель
  * 2/3 + 1/3 («План на сегодня» и «Последние занятия» слева; «Слово дня», «Что
- * подтянуть», «Активность за неделю» справа). Макетные классы `glass-panel`,
- * `short:` и `accent-*` не переносятся — только роли и токены (`DESIGN.md` §1–2).
+ * подтянуть», «Активность за неделю» справа). Макетные классы `glass-panel` и
+ * `accent-*` не переносятся — только роли и токены (`DESIGN.md` §1–2). Компактный
+ * режим по высоте (`short:` — окно ≤ 820px) переносится: у макета и продукта он
+ * один и тот же (`DESIGN.md` §5), и живёт он в самих блоках (`today/*`).
  *
  * Данные (всё SSR, стабильные ключи, один запрос на блок):
  *  - `/progress` — один раз, отсюда и в полосу («слов в словаре»), и в «Что подтянуть»
@@ -20,6 +22,13 @@
  *
  * Час суток для приветствия кладём в payload (`useState`): сервер (UTC) и браузер
  * (местное время) иначе отрендерили бы разный текст и гидрация бы разошлась.
+ *
+ * Высота (главная фиксируется в экране, а не прокручивается):
+ *  - корень — `h-full min-h-0 flex-col`: высоту даёт `<main>` оболочки;
+ *  - приветствие, карточка отработки и полоса показателей — `shrink-0`;
+ *  - панель — `min-h-0 flex-1` на `lg+`, колонки — `min-h-0`.
+ *  Поэтому остаток высоты забирает панель, а лишние строки занятий прокручиваются
+ *  внутри своего списка (`TodaySessions`), и документ остаётся без полосы.
  */
 import { useAuth } from '~/composables/useAuth';
 import { useApi } from '~/composables/useApi';
@@ -153,34 +162,72 @@ const topics = computed(() => progress.value?.topics ?? []);
 </script>
 
 <template>
-  <!-- Ритм макета: панели с шагом 12px (16px на lg), без внутренних прокруток. -->
-  <div class="flex flex-col gap-3 lg:gap-4">
+  <!-- Цепочка высот главной (макет `/preview`): `<main>` оболочки уже занимает
+       остаток экрана (`min-h-0 flex-1 overflow-y-auto`), поэтому корень берёт её
+       высоту целиком (`h-full min-h-0`) и раскладывает блоки колонкой. Верхние
+       блоки — `shrink-0` (их высоту диктует содержимое), панель — `flex-1`:
+       она забирает остаток, а не диктует его. Так на ноутбучных высотах
+       прокручивается список занятий, а не страница.
+
+       Всё это — только на `lg+`: ниже `lg` колонка стекается, высота у корня
+       свободная и страница прокручивается как раньше (иначе `h-full` и
+       `min-h-0` дали бы флексу сжать панель вместо прокрутки).
+
+       Ритм: шаг 12px (16px на lg), в компактном режиме `short` (≤ 820px по
+       высоте) — 8px. -->
+  <div class="flex min-h-0 flex-col gap-3 lg:h-full lg:gap-4 short:gap-2">
     <TodayGreeting :greeting="greeting" :subtitle="subtitle" :continue-to="continueTo" />
 
     <!-- Отработка дня (D29): одна короткая практика по теме в фокусе. Компонент
-         сам решает, показываться ли (нет темы или уже отработано — ничего). -->
-    <ProgressTodayDrillCard />
+         сам решает, показываться ли (нет темы или уже отработано — ничего);
+         `shrink-0` — блок не должен отбирать высоту у панели. -->
+    <ProgressTodayDrillCard class="shrink-0" />
 
     <TodayStats :items="statItems" :loading="statsLoading" />
 
     <!-- Одна панель с разделами: слева план и занятия, справа слово дня,
-         слабые места и активность за неделю (макет `/preview`). -->
-    <section class="surface-panel grid lg:grid-cols-3">
-      <div class="flex min-w-0 flex-col lg:col-span-2">
+         слабые места и активность за неделю (макет `/preview`).
+
+         `lg:grid-rows-[minmax(0,1fr)]` — строка сетки ровно по высоте панели
+         (иначе она растягивается по содержимому и вылезает за `<main>`), а
+         `min-h-0` у колонок позволяет им прокручиваться внутри себя.
+         `lg:overflow-hidden` — скруглённый край панели обрезает всё, что могло
+         бы из него вылезти (сами колонки при этом остаются прокручиваемыми). -->
+    <section
+      class="surface-panel grid lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+    >
+      <div class="flex min-w-0 flex-col lg:col-span-2 lg:min-h-0">
         <TodayPlan :due="due" :new-remaining="newRemaining" :loading="queueLoading" />
         <TodaySessions :sessions="sessions" :today="today" :loading="sessionsLoading" />
       </div>
 
+      <!-- `lg:overflow-y-auto` + `surface-scroll` — предохранитель: если правой
+           колонке всё же не хватит высоты (низкое окно, длинный контекст слова,
+           крупный шрифт), прокрутка появится здесь, а не у документа. Прокрутка
+           внутри панели допустима, но у неё должен быть аффорданс (`DESIGN.md`
+           §5): `tabindex="0"` + `role="region"` с именем (иначе axe
+           `scrollable-region-focusable` — область не пролистать с клавиатуры),
+           кольцо `focus-visible` по роли и тонкий видимый скроллбар
+           (`surface-scroll`, цвет — токен `--ui-border-accented`). Ничего не
+           скрыто и не обрезано: раздел, который не влез, достижим прокруткой. -->
       <div
-        class="flex min-w-0 flex-col divide-y divide-default border-t border-default lg:border-t-0 lg:border-l"
+        class="surface-scroll flex min-w-0 flex-col divide-y divide-default border-t border-default focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset focus-visible:outline-none lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+        tabindex="0"
+        role="region"
+        aria-label="Слово дня, что подтянуть и активность за неделю"
       >
         <TodayWord :word="word" :loading="wordLoading" />
         <TodayWeakSpots :topics="topics" :focus="focus" :loading="progressLoading" />
 
         <!-- Активность за неделю: тот же виджет, что был на главной, но без своей
              рамки — он живёт разделом внутри панели. Данные — пропом из единственного
-             запроса `/app-opens/stats` выше (своих запросов у виджета нет). -->
-        <div class="px-4 py-3 sm:px-5">
+             запроса `/app-opens/stats` выше (своих запросов у виджета нет).
+
+             `mt-auto` прижимает раздел к низу колонки (как в макете). Растягивать
+             его на остаток (`flex-1`, как в `/preview`) пока нельзя: там график
+             гибкий, а у нас он с фиксированной высотой (`h-24`) — блок вырос бы
+             пустотой под столбиками. Это шаг `week_activity_panel_scale`. -->
+        <div class="mt-auto flex shrink-0 flex-col px-4 py-3 sm:px-5 short:py-2">
           <WeekActivity :stats="appOpens" :loading="appOpensLoading" embedded />
         </div>
       </div>

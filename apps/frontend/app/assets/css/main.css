@@ -163,6 +163,38 @@
   .surface-hover:hover {
     background-color: var(--surface-hover-bg);
   }
+
+  /* Прокручиваемая область внутри панели (правая колонка «Дашборда»): тонкая
+     видимая полоса прокрутки. Без неё аффорданса нет — в браузерах с
+     overlay-полосами (`scrollbar-width: auto`) полоса появляется только на
+     время прокрутки, и «здесь можно листать» не читается взглядом, хотя
+     клавиатурой область уже листается (`tabindex` + кольцо фокуса,
+     `DESIGN.md` §5). Цвет — роль `--ui-border-accented` (ступень границы), а не
+     hex: в светлой и тёмной теме полоса остаётся в палитре. `scrollbar-gutter`
+     не ставим: при отсутствии переполнения полосы нет, контент не сдвигается.
+     `::-webkit-scrollbar` — фолбэк для браузеров без `scrollbar-width`/
+     `scrollbar-color` (в Chrome эти правила игнорируются, когда задан
+     `scrollbar-width`). */
+  .surface-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-border-accented) transparent;
+  }
+
+  .surface-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .surface-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .surface-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-color: var(--ui-border-accented);
+    background-clip: content-box;
+  }
 }
 
 /* Браузер без `backdrop-filter` (старые Safari/Firefox): полупрозрачная

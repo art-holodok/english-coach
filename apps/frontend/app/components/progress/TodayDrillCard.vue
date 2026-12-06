@@ -11,6 +11,15 @@ import type { TodayDrill } from '~/utils/progress';
  *
  * Если тем в фокусе нет или отработка уже была — компонент не рисует ничего:
  * пустая плашка «нет данных» на главной была бы шумом.
+ *
+ * Высота. Карточка — `shrink-0`-блок в цепочке главной (`today/Dashboard.vue`),
+ * и она компактна **на всех высотах**: плотные вертикальные отступы (`py-2.5`),
+ * заголовок `text-sm`, одна строка текста — поясняющий абзац не рисуется вовсе.
+ * Это те же правила, что в компактном режиме `short`, только без медиазапроса
+ * по высоте: карточка — верхний блок цепочки, и её «полный» вид забирал у панели
+ * 56px, которых на 1440×900 как раз не хватало «Активности за неделю» (обрезало
+ * график и подписи дней). Действие («Начать») остаётся на месте — сжимается
+ * отступ и необязательный текст, а не кнопка (`DESIGN.md` §5).
  */
 const api = useApi();
 
@@ -27,15 +36,16 @@ const visible = computed(() => Boolean(topic.value) && !data.value?.drilledToday
 </script>
 
 <template>
-  <UCard v-if="visible" class="border-primary">
+  <UCard
+    v-if="visible"
+    class="border-primary"
+    :ui="{ body: 'py-2.5 sm:py-2.5' }"
+  >
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <p class="text-xs uppercase tracking-wider text-muted">Отработка дня</p>
-        <p class="mt-1 text-base font-medium text-highlighted">
+        <p class="mt-1 text-sm font-medium text-highlighted">
           Отработать 5 минут: {{ topic?.labelRu }}
-        </p>
-        <p class="mt-1 text-sm text-muted">
-          Пять коротких фраз из ваших ошибок — с разбором «было / стало».
         </p>
       </div>
 

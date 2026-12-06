@@ -30,14 +30,22 @@ import axios from 'axios';
 //      `progress.topics` — подпись темы, частота «N / 100 слов», число ошибок
 //      с согласованием («1 ошибка / 2 ошибки / 5 ошибок») и полоска, нормированная
 //      к максимуму показанных тем; меньше трёх тем — остальные строки-прочерки,
-//      высота блока при этом одна и та же (3 строки по 36px, шаг 46);
+//      высота блока при этом одна и та же (3 строки по 36px, шаг 46 в просторном
+//      режиме и 44 в компактном `short` — 128px и 124px на список);
 //   6. гость (без cookie) видит прежнюю публичную карточку со статистикой, а
 //      дашборда на странице нет;
 //   7. геометрия приветствия (`home_greeting_metrics` + `greeting_remove_section_label`):
 //      высота панели 82px на 1440×900 и 54px в компактном режиме на 1440×800
 //      (`short:` — окно ≤ 820px; после удаления метки «Сегодня» панель стала ровно
 //      на неё ниже), подзаголовок на 800 скрыт, кнопка «Продолжить» — 32px на
-//      десктопе и ≥36px на тач-ширине 390 (`max-lg:min-h-9`).
+//      десктопе и ≥36px на тач-ширине 390 (`max-lg:min-h-9`);
+//   8. прокрутка главной (`home_fit_viewport`): на 1440×900 и 1440×800 при полном
+//      списке занятий (пять строк) не прокручиваются ни документ, ни `<main>` —
+//      проверяется действием (`scrollTo(0, 500)` → `scrollTop/scrollY` остались 0),
+//      горизонтального переполнения нет; на 800 включается `short` и строки занятий
+//      с индексом > 1 скрыты; правая колонка панели — область прокрутки с
+//      `tabindex="0"`/`role="region"`, которая либо вписывается, либо прокручивается
+//      сама; на 390 страница по-прежнему прокручивается до последнего блока.
 //
 // ПОЧЕМУ так:
 //   * всё ищем внутри `main`: в рейле оболочки есть пункт «Дашборд» и кнопка
@@ -61,7 +69,13 @@ import axios from 'axios';
 //     (при равенстве — по `per100Words`), срез до трёх, фолбэк на `focus`.
 //     Dev-БД принадлежит владельцу: журнал ошибок может быть каким угодно,
 //     поэтому тест проверяет ту ветку, которая сейчас возможна, и помечает её
-//     аннотацией (`weak-spots-source`) — видно, проверился ли случай «3+ темы».
+//     аннотацией (`weak-spots-source`) — видно, проверился ли случай «3+ темы»;
+//   * «нет прокрутки» проверяется действием (`window.scrollTo(0, 500)` → `scrollY`,
+//     `main.scrollTo(0, 500)` → `scrollTop`), а не только сравнением
+//     `scrollHeight`/`clientHeight`: у оболочки корень `h-[100svh] overflow-hidden`,
+//     поэтому переполненный `<main>` не сдвинул бы окно, а равенство высот само по
+//     себе не доказывает отсутствие полосы прокрутки. Заодно снимается dev-оверлей
+//     Nuxt DevTools (+24px к `documentElement.scrollHeight` в dev).
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
@@ -90,11 +104,15 @@ const WEAK_SPOTS_COUNT = 3;
 /** Высота строки: `min-h-9` = 36px (подпись 16 + отступ 4 + полоска/ошибки 16). */
 const WEAK_ROW_HEIGHT = 36;
 
-/** Шаг между строками: 36 строки + 10 (`space-y-2.5`). */
-const WEAK_ROW_STEP = WEAK_ROW_HEIGHT + 10;
+/**
+ * Промежуток между строками витрины: `space-y-2.5` = 10px в просторном режиме,
+ * `space-y-2` = 8px в компактном `short` (высота окна ≤ 820px, `DESIGN.md` §5).
+ * Сама строка в обоих режимах 36px — от режима зависит только шаг.
+ */
+const WEAK_ROW_GAP = 10;
 
-/** Высота списка из трёх строк: 36 × 3 + 10 × 2 = 128px. */
-const WEAK_LIST_HEIGHT = WEAK_SPOTS_COUNT * WEAK_ROW_HEIGHT + (WEAK_SPOTS_COUNT - 1) * 10;
+/** То же в компактном режиме `short`. */
+const WEAK_ROW_GAP_SHORT = 8;
 
 /** Допуск на округление геометрии, px: строка с лишней/недостающей линией в него не влезает. */
 const GEOMETRY_SLACK = 2;
@@ -589,6 +607,253 @@ async function expectHeightInRange(
   expect(measured, `${label}: высота не больше ${max}px`).toBeLessThanOrEqual(max);
 }
 
+/**
+ * Геометрия витрины «что подтянуть» в заданном режиме окна.
+ *
+ * Строка — `min-h-9`, то есть ровно 36px в любом режиме: её не сжимают ни
+ * данные (прочерк резервирует вторую линию — полоску и число ошибок), ни
+ * флекс (строки лежат в блочном контейнере). От режима зависит только шаг:
+ * контейнер списка — `space-y-2.5` (10px) в просторном режиме и `space-y-2`
+ * (8px) в компактном `short` (высота окна ≤ 820px, `DESIGN.md` §5). Отсюда
+ * список из трёх строк — 128px в просторном режиме и 124px в компактном.
+ *
+ * Размер окна выставляется здесь же, до замера: без явного размера Playwright
+ * берёт 1280×720 — высота 720 подпадает под `short`, и замер молча уезжает
+ * в компактную геометрию (этим тест и падал: ждал 128, получал 124).
+ */
+async function expectWeakSpotsGeometry(
+  page: Page,
+  list: Locator,
+  rows: Locator,
+  label: string,
+  viewport: { width: number; height: number },
+  gap: number,
+): Promise<void> {
+  await page.setViewportSize(viewport);
+
+  const step = WEAK_ROW_HEIGHT + gap;
+  const listHeight = WEAK_SPOTS_COUNT * WEAK_ROW_HEIGHT + (WEAK_SPOTS_COUNT - 1) * gap;
+
+  await expectHeightInRange(
+    list,
+    [listHeight - GEOMETRY_SLACK, listHeight + GEOMETRY_SLACK],
+    `${label}: список «что подтянуть» (${WEAK_SPOTS_COUNT} строки по ${WEAK_ROW_HEIGHT}px, шаг ${step})`,
+  );
+
+  const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (let i = 0; i < WEAK_SPOTS_COUNT; i += 1) {
+    const box = await rows.nth(i).boundingBox();
+    expect(box, `${label}: строка ${i + 1} — геометрия есть`).toBeTruthy();
+    boxes.push(box!);
+    await expectHeightInRange(
+      rows.nth(i),
+      [WEAK_ROW_HEIGHT - GEOMETRY_SLACK, WEAK_ROW_HEIGHT + GEOMETRY_SLACK],
+      `${label}: строка ${i + 1} (высота ${WEAK_ROW_HEIGHT}px)`,
+    );
+  }
+
+  for (let i = 1; i < boxes.length; i += 1) {
+    const actual = Math.round(boxes[i].y - boxes[i - 1].y);
+    expect(
+      actual,
+      `${label}: шаг между строками ${i} и ${i + 1} — ${step}px`,
+    ).toBeGreaterThanOrEqual(step - GEOMETRY_SLACK);
+    expect(
+      actual,
+      `${label}: шаг между строками ${i} и ${i + 1} — ${step}px`,
+    ).toBeLessThanOrEqual(step + GEOMETRY_SLACK);
+  }
+}
+
+/* ──────────────── прокрутка главной: цепочка высот ──────────────── */
+
+/**
+ * Сколько занятий обязано быть в «Последних занятиях».
+ *
+ * `Dashboard.vue` запрашивает `GET /api/sessions?limit=5`, поэтому пять строк —
+ * это ровно «полный» список. Именно на нём главная раньше вылезала за экран,
+ * так что проверять прокрутку на одном занятии бессмысленно: тест сам доводит
+ * список до полного (`createSessions`).
+ */
+const HOME_SESSION_ROWS = 5;
+
+/** Доступное имя правой колонки панели — она же область прокрутки (`role="region"`). */
+const PANEL_REGION_LABEL = 'Слово дня, что подтянуть и активность за неделю';
+
+/**
+ * Убрать из раскладки dev-оверлей Nuxt DevTools.
+ *
+ * В dev-стенде Nuxt DevTools всегда держит в `<body>` кастом-элемент
+ * `<devframes-onboard>`, содержимое shadow-root которого вылезает за нижнюю
+ * границу окна и добавляет ровно +24px к `documentElement.scrollHeight` — даже
+ * на нетронутых страницах (в prod узла нет). Правило-стиль накрывает и уже
+ * вставленный узел, и последующие, поэтому снимаем его из раскладки, а не
+ * ослабляем проверку допуском в 24px (та же грабля и тот же приём, что
+ * `hideDevOverlay` в `shell-rail.spec.ts`).
+ */
+async function hideDevOverlay(page: Page) {
+  await page.addStyleTag({
+    content:
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel { display: none !important; }',
+  });
+}
+
+/**
+ * Замер прокрутки «по-настоящему», а не по `scrollHeight`.
+ *
+ * Сравнение `scrollHeight` с `clientHeight` отвечает на вопрос «помещается ли
+ * контент», но не «прокручивается ли страница»: у оболочки корень
+ * `h-[100svh] overflow-hidden`, поэтому даже переполненный `<main>` не сдвинет
+ * `window`. И наоборот: `scrollHeight === clientHeight` сам по себе ничего не
+ * говорит о наличии полосы прокрутки. Поэтому каждый контейнер проверяется
+ * действием: `scrollTo(0, 500)` → читаем `scrollTop`. Если прокрутки нет,
+ * значение остаётся нулевым; если есть — уходит за ноль.
+ *
+ * Горизонталь проверяется тем же приёмом (`window.scrollTo(500, 0)`). После
+ * замеров оба контейнера возвращаются в начало, чтобы геометрия элементов ниже
+ * по тесту считалась от исходного кадра.
+ */
+async function scrollState(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const main = document.querySelector('main') as HTMLElement | null;
+
+    // 1. Вертикальная прокрутка документа: есть ли у страницы свой скролл.
+    window.scrollTo(0, 500);
+    const docY = window.scrollY;
+    // 2. Горизонтальная прокрутка документа (полоса вбок = переполнение ширины).
+    window.scrollTo(500, 0);
+    const docX = window.scrollX;
+    window.scrollTo(0, 0);
+
+    // 3. Прокрутка `<main>`: у оболочки скроллится именно контент.
+    if (main) main.scrollTo(0, 500);
+    const mainTop = main?.scrollTop ?? 0;
+    if (main) main.scrollTo(0, 0);
+
+    return {
+      docY,
+      docX,
+      mainTop,
+      docScrollHeight: doc.scrollHeight,
+      docClientHeight: doc.clientHeight,
+      docScrollWidth: doc.scrollWidth,
+      docClientWidth: doc.clientWidth,
+      innerHeight: window.innerHeight,
+      mainScrollHeight: main?.scrollHeight ?? 0,
+      mainClientHeight: main?.clientHeight ?? 0,
+      mainScrollWidth: main?.scrollWidth ?? 0,
+      mainClientWidth: main?.clientWidth ?? 0,
+    };
+  });
+}
+
+/**
+ * «Главная зафиксирована в экран»: ни документ, ни `<main>` не прокручиваются
+ * и вбок ничего не вылезает.
+ *
+ * Допуск 1px на вертикаль — округление `svh`/дробных высот (настоящее
+ * переполнение на этих высотах даёт десятки пикселей, см. 1024×768: 82px
+ * внутренней прокрутки). Строгое `===` оставлено для `docScrollHeight`:
+ * страница обязана быть ровно по окну (`h-[100svh] overflow-hidden`).
+ */
+async function expectPageFitsViewport(page: Page, label: string) {
+  await hideDevOverlay(page);
+  const state = await scrollState(page);
+
+  expect(
+    state.docY,
+    `${label}: документ не прокручивается (window.scrollTo(0, 500) → scrollY остался 0)`,
+  ).toBeLessThanOrEqual(1);
+  expect(
+    state.mainTop,
+    `${label}: <main> не прокручивается (main.scrollTo(0, 500) → scrollTop остался 0)`,
+  ).toBeLessThanOrEqual(1);
+  expect(
+    state.mainScrollHeight,
+    `${label}: высота контента <main> по видимой области (${state.mainScrollHeight}/${state.mainClientHeight})`,
+  ).toBeLessThanOrEqual(state.mainClientHeight + 2);
+  expect(
+    state.docScrollHeight,
+    `${label}: документ ровно по высоте окна (h-[100svh] overflow-hidden)`,
+  ).toBe(state.innerHeight);
+
+  // ── Горизонталь: ни документ, ни контент не шире окна ──
+  expect(state.docX, `${label}: горизонтальной прокрутки документа нет`).toBeLessThanOrEqual(1);
+  expect(
+    state.docScrollWidth,
+    `${label}: документ не шире окна (${state.docScrollWidth}/${state.docClientWidth})`,
+  ).toBeLessThanOrEqual(state.docClientWidth + 1);
+  expect(
+    state.mainScrollWidth,
+    `${label}: контент не шире <main> (${state.mainScrollWidth}/${state.mainClientWidth})`,
+  ).toBeLessThanOrEqual(state.mainClientWidth + 1);
+
+  return state;
+}
+
+/**
+ * Правая колонка панели — прокручиваемая область (предохранитель цепочки высот).
+ *
+ * Инвариант не зависит от данных (длина контекста слова, число тем, высота окна):
+ * колонка либо вписывается целиком — и тогда `scrollTop` остаётся нулевым, либо
+ * не вписывается — и тогда прокручивается именно она, а не документ. Плюс
+ * аффорданс для клавиатуры (`DESIGN.md` §5): `tabindex="0"` + `role="region"`
+ * с именем, иначе axe ругается `scrollable-region-focusable`.
+ */
+async function expectPanelColumnScrolls(page: Page, label: string) {
+  const region = page.getByRole('region', { name: PANEL_REGION_LABEL });
+  await expect(region, `${label}: правая колонка панели — область с именем`).toHaveCount(1);
+  await expect(region).toBeVisible();
+  await expect(
+    region,
+    `${label}: область прокрутки достижима с клавиатуры (tabindex="0")`,
+  ).toHaveAttribute('tabindex', '0');
+
+  const metrics = await region.evaluate((node) => {
+    // `Locator.evaluate` отдаёт `SVGElement | HTMLElement`: колонка — обычный `div`.
+    const el = node as HTMLElement;
+    el.scrollTo(0, 500);
+    const top = el.scrollTop;
+    el.scrollTo(0, 0);
+    return { top, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+  });
+
+  const overflows = metrics.scrollHeight > metrics.clientHeight + 2;
+  const actual = `${metrics.scrollHeight}/${metrics.clientHeight}, scrollTop после scrollTo(0, 500) = ${metrics.top}`;
+
+  if (overflows) {
+    // Не влезло: прокрутка живёт внутри колонки — и она работает.
+    expect(metrics.top, `${label}: колонка переполнена и прокручивается (${actual})`).toBeGreaterThan(1);
+  } else {
+    // Влезло целиком: прокрутки нет, и это тоже проверено действием.
+    expect(
+      metrics.top,
+      `${label}: колонка вписалась, прокрутки нет (${actual})`,
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
+/**
+ * Создать `count` занятий — чтобы список «Последние занятия» был полон.
+ *
+ * Заголовки с маркером прогона: чужие занятия владельца не трогаем, а уборка в
+ * `finally` удаляет только созданные нами id.
+ */
+async function createSessions(token: string, count: number, titlePrefix: string): Promise<number[]> {
+  const ids: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const res = await createSession(token, { title: `${titlePrefix} ${i + 1}` });
+    expect(res.status, 'POST /api/sessions').toBe(201);
+    ids.push(res.data.id as number);
+  }
+  return ids;
+}
+
+async function cleanupSessions(token: string, ids: number[]): Promise<void> {
+  for (const id of ids) await cleanupSession(token, id);
+}
+
 /* ───────────────────────── группы тестов ───────────────────────── */
 
 // UI-часть включается только при `E2E_USE_BROWSER=true` (`e2e/.env`): при `false`
@@ -1010,37 +1275,30 @@ uiDescribe('Главная «Дашборд» (UI)', () => {
       }
     }
 
-    // ── Высота: три строки по 36px с шагом 46 — и с темами, и с прочерками ──
+    // ── Высота: три строки по 36px — и с темами, и с прочерками ──
     // Скелетон загрузки нарисован той же формы (`min-h-9` + те же две линии),
     // поэтому блок не меняет высоту между загрузкой и данными; здесь проверяем
-    // итоговую геометрию: 36 × 3 + 10 × 2 = 128px.
-    await expectHeightInRange(
+    // итоговую геометрию в обоих режимах окна: просторном (`space-y-2.5`, шаг 46 →
+    // 36 × 3 + 10 × 2 = 128px) и компактном `short` (`space-y-2`, шаг 44 → 124px).
+    // Строка на 36px — в обоих случаях: компактный режим уплотняет шаг, но не
+    // сжимает сами строки.
+    await expectWeakSpotsGeometry(
+      page,
       list,
-      [WEAK_LIST_HEIGHT - GEOMETRY_SLACK, WEAK_LIST_HEIGHT + GEOMETRY_SLACK],
-      `список «что подтянуть» (${WEAK_SPOTS_COUNT} строки)`,
+      rows,
+      'просторный режим 1440×900',
+      GREETING_VIEWPORT.roomy,
+      WEAK_ROW_GAP,
     );
 
-    const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
-    for (let i = 0; i < WEAK_SPOTS_COUNT; i += 1) {
-      const box = await rows.nth(i).boundingBox();
-      expect(box, `строка ${i + 1}: геометрия есть`).toBeTruthy();
-      boxes.push(box!);
-      await expectHeightInRange(
-        rows.nth(i),
-        [WEAK_ROW_HEIGHT - GEOMETRY_SLACK, WEAK_ROW_HEIGHT + GEOMETRY_SLACK],
-        `строка ${i + 1} (высота ${WEAK_ROW_HEIGHT}px)`,
-      );
-    }
-
-    for (let i = 1; i < boxes.length; i += 1) {
-      const step = Math.round(boxes[i].y - boxes[i - 1].y);
-      expect(step, `шаг между строками ${i} и ${i + 1} — ${WEAK_ROW_STEP}px`).toBeGreaterThanOrEqual(
-        WEAK_ROW_STEP - GEOMETRY_SLACK,
-      );
-      expect(step, `шаг между строками ${i} и ${i + 1} — ${WEAK_ROW_STEP}px`).toBeLessThanOrEqual(
-        WEAK_ROW_STEP + GEOMETRY_SLACK,
-      );
-    }
+    await expectWeakSpotsGeometry(
+      page,
+      list,
+      rows,
+      'компактный режим 1440×800',
+      GREETING_VIEWPORT.compact,
+      WEAK_ROW_GAP_SHORT,
+    );
   });
 
   test('гость без cookie видит публичную карточку со статистикой, а не дашборд', async ({
@@ -1182,5 +1440,151 @@ uiDescribe('Главная «Дашборд» (UI)', () => {
     expect(touchHeight, 'тач-зона кнопки — не меньше 36px').toBeGreaterThanOrEqual(
       BUTTON_TOUCH_MIN,
     );
+  });
+
+  // Задача `home_fit_viewport`: главная раньше открывалась со скроллом — контент
+  // (полный список из пяти занятий + карточка отработки) выше видимой области,
+  // поэтому `<main>` получал полосу прокрутки вместо макетной компоновки «всё в
+  // экране». Теперь у дашборда появилась цепочка высот (`lg:h-full`/`min-h-0`/
+  // `flex-1`), компактный режим `short` (≤ 820px: `gap-2`, `py-2`, строки занятий
+  // с индексом > 1 скрыты) и прокручиваемая правая колонка панели.
+  //
+  // ПОЧЕМУ проверка действием, а не только числами: у оболочки корень
+  // `h-[100svh] overflow-hidden`, поэтому переполненный `<main>` не сдвинет
+  // `window` — и наоборот, равенство `scrollHeight === clientHeight` само по себе
+  // не доказывает отсутствие полосы. Поэтому каждый контейнер прокручивается
+  // программно (`scrollTo(0, 500)`) и проверяется, что он остался на месте.
+  // Отдельно снимаем dev-оверлей Nuxt DevTools: он добавляет ровно +24px к
+  // `documentElement.scrollHeight` в dev и упал бы на строгом сравнении.
+  test('главная зафиксирована в экран: на 1440×900 и 1440×800 не прокручиваются ни документ, ни main', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    const token = await getAdminToken();
+    let sessionIds: number[] = [];
+
+    try {
+      // Доводим список до полного (`limit=5`): именно случай «пять занятий + все
+      // блоки панели» вылезал за экран. В dev-БД занятий может быть меньше.
+      sessionIds = await createSessions(token, HOME_SESSION_ROWS, `${MARK} занятие прокрутки`);
+
+      await page.setViewportSize(GREETING_VIEWPORT.roomy);
+      await openToday(page);
+
+      const main = page.getByRole('main');
+      const sessionsBlock = block(page, 'Последние занятия');
+      const rows = sessionsBlock.locator('li');
+
+      await expect(
+        main.getByRole('heading', { name: 'Последние занятия' }),
+        'блок занятий отрисован',
+      ).toBeVisible({ timeout: 25_000 });
+      await expect(rows, 'список занятий полон: пять строк из `limit=5`').toHaveCount(
+        HOME_SESSION_ROWS,
+        { timeout: 25_000 },
+      );
+
+      // Карточка отработки зависит от данных (нужна тема в фокусе и не отработано
+      // сегодня). Её наличие не требуем, но фиксируем в отчёте: видно, проверен ли
+      // самый плотный вариант компоновки.
+      const drillCard = main.getByText(/^Отработать 5 минут/);
+      const hasDrill = (await drillCard.count()) > 0 && (await drillCard.first().isVisible());
+      test.info().annotations.push({
+        type: 'home-scroll-data',
+        description: `занятий в списке: ${HOME_SESSION_ROWS}, карточка отработки: ${hasDrill ? 'есть' : 'нет'}`,
+      });
+
+      // ── 1440×900 (900 > 820 → `short` не работает) ──
+      await expectPageFitsViewport(page, '1440×900');
+      await expect(
+        rows.nth(HOME_SESSION_ROWS - 1),
+        'на просторной высоте видны все пять занятий — `limit=5` не урезан',
+      ).toBeVisible();
+      await expectPanelColumnScrolls(page, '1440×900');
+
+      // ── 1440×800 (800 ≤ 820 → включается компактный режим `short`) ──
+      await page.setViewportSize(GREETING_VIEWPORT.compact);
+
+      // Признак режима: подзаголовок приветствия скрыт стилями (`short:hidden`),
+      // то есть пересчёт медиазапроса уже произошёл, и можно мерить.
+      const subtitle = main
+        .getByRole('heading', { level: 1 })
+        .locator('xpath=following-sibling::p[1]');
+      await expect(subtitle, 'на 800 компактный режим включился (`short`, ≤ 820px)').toBeHidden();
+
+      // Строки занятий с индексом > 1 в компактном режиме скрыты, как в макете
+      // `/preview`: данные не урезаны (`limit=5`), скрыты только лишние ряды.
+      await expect(rows.nth(0), 'в компактном режиме видны первые два занятия').toBeVisible();
+      await expect(rows.nth(1)).toBeVisible();
+      for (let i = 2; i < HOME_SESSION_ROWS; i += 1) {
+        await expect(
+          rows.nth(i),
+          `на 800 строка занятия ${i + 1} скрыта (index > 1 ? 'short:hidden' : '')`,
+        ).toBeHidden();
+      }
+
+      await expectPageFitsViewport(page, '1440×800');
+      await expectPanelColumnScrolls(page, '1440×800');
+    } finally {
+      await cleanupSessions(token, sessionIds);
+    }
+  });
+
+  // Та же задача, вторая половина критериев: на телефоне (390) главная обязана
+  // прокручиваться как раньше — цепочка высот включается только на `lg+`
+  // (`h-full`/`min-h-0` ниже `lg` сжали бы панель вместо прокрутки).
+  test('на 390 главная прокручивается, горизонтального скролла нет, низ страницы достижим', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+
+    await page.setViewportSize(GREETING_VIEWPORT.mobile);
+    await openToday(page);
+
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('heading', { name: 'Последние занятия' }),
+      'блок занятий отрисован',
+    ).toBeVisible({ timeout: 25_000 });
+
+    await hideDevOverlay(page);
+    const state = await scrollState(page);
+
+    // Контент на телефоне заведомо выше окна: карточки стекаются в колонку.
+    expect(
+      state.mainScrollHeight,
+      `на 390 контенту есть куда прокручиваться (${state.mainScrollHeight}/${state.mainClientHeight})`,
+    ).toBeGreaterThan(state.mainClientHeight + 40);
+
+    // Прокрутка есть — и она реальная: после `scrollTo(0, 500)` контейнер сдвинулся.
+    // Скроллит `<main>` оболочки (у документа `overflow-hidden`), поэтому
+    // допускаем любой из двух вариантов — «страница прокручивается» в критериях
+    // означает именно это, а не конкретный контейнер.
+    expect(
+      Math.max(state.mainTop, state.docY),
+      'на 390 прокрутка есть: `main`/документ сдвинулся после scrollTo(0, 500)',
+    ).toBeGreaterThan(1);
+
+    // Горизонтального скролла нет ни у документа, ни у контента.
+    expect(state.docX, 'на 390 горизонтальной прокрутки документа нет').toBeLessThanOrEqual(1);
+    expect(
+      state.docScrollWidth,
+      `на 390 документ не шире окна (${state.docScrollWidth}/${state.docClientWidth})`,
+    ).toBeLessThanOrEqual(state.docClientWidth + 1);
+    expect(
+      state.mainScrollWidth,
+      `на 390 контент не шире <main> (${state.mainScrollWidth}/${state.mainClientWidth})`,
+    ).toBeLessThanOrEqual(state.mainClientWidth + 1);
+
+    // Низ страницы достижим: прокрутили до конца — последний блок в видимой области.
+    await main.evaluate((node) => (node as HTMLElement).scrollTo(0, (node as HTMLElement).scrollHeight));
+    await expect(
+      main.getByRole('heading', { name: 'Активность за неделю' }),
+      'прокрутка доводит до последнего блока главной',
+    ).toBeInViewport({ timeout: 10_000 });
   });
 });
