@@ -2,10 +2,11 @@
 /**
  * «Сегодня» → приветствие: одна строка с действиями (макет `/preview`).
  *
- * Панель, а не карточка: метка «Сегодня», заголовок страницы (`h1`) и короткая
- * сводка дня. Справа — два действия: «Продолжить» (акцент, ведёт в последнее
- * занятие или в занятия) и «Карточки» (нейтральная, на телефоне скрыта — низкая
- * строка не должна переноситься в три ряда).
+ * Панель, а не карточка: заголовок страницы (`h1`) и короткая сводка дня. Название
+ * раздела не дублируем — его показывают шапка оболочки и рейл. Справа — два действия:
+ * «Продолжить» (акцент, ведёт в последнее занятие или в занятия) и «Карточки»
+ * (нейтральная, на телефоне скрыта — низкая строка не должна переноситься в три
+ * ряда).
  *
  * Текст собирается на странице (`greeting`/`subtitle`): компонент не знает ни про
  * время суток, ни про счётчики — только раскладку.
@@ -24,8 +25,7 @@ defineProps<{
   <section class="surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div class="min-w-0">
-        <p class="text-xs tracking-wider text-muted uppercase">Сегодня</p>
-        <h1 class="mt-0.5 text-xl font-semibold tracking-tight text-highlighted short:text-lg">
+        <h1 class="text-xl font-semibold tracking-tight text-highlighted short:text-lg">
           {{ greeting }}
         </h1>
         <p class="mt-1 text-sm text-muted short:hidden">{{ subtitle }}</p>

@@ -48,3 +48,14 @@ cd apps/frontend && npx vue-tsc --noEmit
 cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- today-home shell-rail
 npm run test:visual:update
 ```
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: из панели приветствия удалена метка «Сегодня» и отступ `mt-0.5` у `h1`; первый элемент панели — `h1`. Название раздела остаётся в шапке оболочки, рейле, палитре и вкладке. `/preview` не менялся.
+- **Файлы**: `apps/frontend/app/components/today/Greeting.vue`.
+- **E2E**: `e2e/tests/today-home.spec.ts` — 14 тестов зелёно (нет метки, `h1` первый, высоты 82/54px); визуальные эталоны обновлены (6/6).
+- **Docs**: не тронуты (правило уже описано в `DESIGN.md` §4/§5).
+- **Коммит**: `41f79c9`.
+- **Проверка**: vue-tsc OK; design-tester — визуальный слой без замечаний (padding 14/10px, 0 critical a11y).
