@@ -89,7 +89,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*`, подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
-│   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`
+│   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
@@ -228,7 +228,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | Слой | Файл | Роль |
 |---|---|---|
 | 1. Токены и наборы | `app/assets/css/main.css` (блок «Наборы вида», вне `@layer`) | дефолт «чистых тем» + классы `fill-*`, `wash-*`, `pattern-*`, `accent-*`, `font-*`, `.surface-glass`, токены `--surface-fill(-alpha)`, `--accent-*` |
-| 2. Модель и белый список | `app/utils/theme-tune.ts` | `DEFAULT_TUNE`, `normalizeTune`, `tuneToHtmlClasses`/`tuneToInlineStyle`/`tuneToBackdrop`; **зеркало** серверного `theme-profiles/theme-tune.ts` (списки правятся в двух файлах) |
+| 2. Модель и белый список | `app/utils/theme-tune.ts` | `DEFAULT_TUNE`, `normalizeTune`, `tuneToHtmlClasses`/`tuneToInlineStyle`/`tuneToBackdrop`; режимы фона `color`/`pattern`/`image`, а `theme` — legacy-значение для старых профилей и «чистых тем»; **зеркало** серверного `theme-profiles/theme-tune.ts` (списки правятся в двух файлах) |
 | 3. Состояние | `app/composables/useThemeProfile.ts` | cookie `theme_profile` (id активного), черновик `theme_draft`, CRUD `/api/theme-profiles`, ошибки человеческим текстом, `resetThemeSession` (сброс при входе/выходе); источник для SSR — `useState` |
 | 4. Применение | `app/plugins/theme-profile.ts` → `useHead({ htmlAttrs })` | классы и inline-переменные на `<html>` **уже в SSR**; на чистых темах — ничего (нет ни классов, ни атрибута `style`) |
 | 5. Правка | `app/components/ThemePanel.vue` + кнопка в шапке `layouts/app.vue` | контролы и профили (≤ 3), «Сохранить» + черновик |
@@ -254,8 +254,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `useState` — общие на браузер, а профили — на пользователя; при входе список
   грузится заново, активный id остаётся (чужой отфильтрует `activeProfile`).
 - `/preview` по-прежнему независим: свой `Tune`, свой cookie `preview-tune`, свой
-  `mock.css`; продуктовый `theme-tune` — более широкая модель (четыре режима фона
-  и фото). Сверка — глазами, импортов в обе стороны нет.
+  `mock.css`; продуктовый `theme-tune` — более широкая модель: в панели три
+  режима фона («Цвет», «Узор», «Фото») плюс legacy-значение `theme` для старых
+  профилей. Сверка — глазами, импортов в обе стороны нет.
 
 ### Правило CSS-слоёв: `mock.css` — только `/preview` и **без `@layer`**
 
@@ -332,7 +333,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `components/today/WeakSpots.vue` | блок «Что подтянуть»: до трёх строк (`WEAK_SPOTS_COUNT = 3`) — подпись темы, «N ошибок», «4,1 / 100 слов» и полоска, нормированная к максимуму `per100Words` из показанных строк. Строки считает `topWeakSpots(topics, focus)` из `utils/today.ts`: источник — `progress.topics` (сортировка по `events`, при равенстве — по `per100Words`, отброс `status === 'closed'` и `events === 0`), `progress.focus` — только фолбэк, если `topics` в ответе нет. Пустое состояние и загрузка — те же три строки-прочерка/скелетона |
 | `components/today/Greeting.vue` | панель-приветствие одной строкой (`surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5`): метка «Сегодня», `h1` с приветствием, строка-сводка и справа два действия — «Продолжить» (`:to="continueTo"`) и «Карточки» (`/cards`, `max-sm:hidden`); кнопки — размер `md` (32px) с `max-lg:min-h-9` (36px); каждый элемент строки держит `shrink-0`, иначе панель сжималась флексом. Только раскладка: тексты приходят пропами `greeting`/`subtitle`, час суток считает страница |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
-| `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида»). Раскладка — flex-колонка `flex max-h-[70vh] w-72 flex-col`: скроллится **только тело настроек** (`min-h-0 flex-1 overflow-y-auto p-3.5`), подвал с «Сохранить» — `shrink-0` вне скролла (без `sticky` и отрицательных отступов), поэтому не перекрывает контролы (`theme_panel_save_overlap`) |
+| `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида»). Чипов фона **три** (`bgModeOptions` = `BG_MODES` без `theme`); legacy-`theme` подсвечивает чип «Цвет» (`bgModeActive`), контролы цвета видны при `theme`/`color`/`pattern` (`bgColorVisible`), а правка цвета или насыщенности у `theme` переводит профиль в `bg: 'color'` (`tintOnEdit`). Раскладка — flex-колонка `flex max-h-[70vh] w-72 flex-col`: скроллится **только тело настроек** (`min-h-0 flex-1 overflow-y-auto p-3.5`), подвал с «Сохранить» — `shrink-0` вне скролла (без `sticky` и отрицательных отступов), поэтому не перекрывает контролы (`theme_panel_save_overlap`) |
 
 - **Компактный режим по высоте окна — вариант `short`** (`@custom-variant short
   (@media (max-height: 820px))` в `main.css`): окно ноутбука ниже 900px, и

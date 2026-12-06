@@ -66,3 +66,14 @@ cd ../.. && NO_PROXY='localhost,127.0.0.1,::1' npm run test:e2e -- theme-profile
 
 В e2e: в панели нет кнопки «Тема»; у чистого профиля «Цвет» активен; после клика «Цвет» и
 выбора цвета `PATCH` содержит `bg: 'color'`, а `<html>` получает слой тонирования.
+
+---
+
+## Реализация (batch, 2026-12-06)
+
+- **Что сделано**: в панели «Настройки вида» три чипа фона («Цвет», «Узор», «Фото»); у профиля с `bg: 'theme'` активен «Цвет», контролы цвета/насыщенности видны сразу, правка цвета переводит профиль в `bg: 'color'`. `theme` осталось legacy-значением (модель, `DEFAULT_TUNE` и серверное зеркало не менялись), `/preview` не тронут.
+- **Файлы**: `apps/frontend/app/components/ThemePanel.vue`.
+- **E2E**: `theme-profiles` + `theme-tokens` — 23 теста зелёно (нет чипа «Тема», legacy-профиль, `PATCH bg: 'color'`, слой `page-bg-tint`); эталоны обновлены.
+- **Docs**: `DESIGN.md` §4, `docs/areas/frontend-structure.md`.
+- **Коммит**: `68c367a`.
+- **Проверка**: vue-tsc + typecheck OK; design-tester — UI PASS (0 critical a11y, 3 чипа, идентичный холст при клике «Цвет»).

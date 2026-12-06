@@ -55,6 +55,20 @@ import { randomFillSync } from 'node:crypto';
 //      отрицательными отступами и висел поверх настроек — последние контролы было
 //      не увидеть и не нажать.
 //
+// Режимы фона в панели (`tasks/todo/remove_theme_bg_mode.md`):
+//  16. UI: в группе «Фон» ровно три чипа — «Цвет», «Узор», «Фото»; чипа «Тема»
+//      нет ни в каком состоянии панели (legacy-значение `theme` осталось только
+//      внутри модели/API). У чистого профиля (`bg: 'theme'` с сервера) «Цвет»
+//      показан активным (`aria-pressed`), а «Цвет фона» и «Насыщенность фона»
+//      видны сразу; клик «Цвет» ставит слой тонирования (`page-bg-tint wash-plain`,
+//      доля 0% — та же картинка), выбор цвета и насыщенности сразу меняет слой,
+//      а «Сохранить» отправляет `PATCH` с `bg: 'color'` и выбранной парой цветов;
+//  17. UI: старый профиль с `bg: 'theme'` открывается без ошибок (акцент на месте,
+//      слоя нет, `p[role="alert"]` пуст), «Цвет» активен, контролы цвета видны
+//      сразу; открытие панели само legacy-значение не мигрирует, а правка цвета
+//      без клика по чипу сразу включает «Цвет» (`tintOnEdit`) и сохраняется как
+//      `bg: 'color'` — так старые профили переезжают без поломки контракта API.
+//
 // Изоляция профилей (`tasks/todo/theme_profile_isolation.md`):
 //  10. UI: A (`accent: teal`) → черновик в A → B (`accent: orange`) → A: классы на
 //      `<html>` разные, черновик A не появляется в B (cookie `theme_draft` пуста),
@@ -474,6 +488,61 @@ function backdropPhoto(page: Page) {
 /** Превью фото внутри панели настроек (`img alt="Фото фона профиля"`). */
 function panelPhoto(page: Page) {
   return page.locator('[role="dialog"] img[src*="/api/files/stream"]');
+}
+
+/* ─────────── режимы фона (`tasks/todo/remove_theme_bg_mode.md`) ─────────── */
+
+/** Группа чипов фона в панели (единственная с подписью «Фон»). */
+function bgGroup(page: Page) {
+  return page.locator('[role="dialog"] div[role="group"][aria-labelledby="theme-bg-label"]');
+}
+
+/**
+ * Чипы режима фона: у них доступное имя — собственный текст.
+ *
+ * Кружки цвета лежат в соседней группе и названы через `aria-label`
+ * («Цвет фона: …»), поэтому `:not([aria-label])` отделяет именно чипы режимов
+ * от образцов цвета и кнопки «Загрузить» (у неё нет `aria-pressed`).
+ */
+function bgChips(page: Page) {
+  return bgGroup(page).locator('button[aria-pressed]:not([aria-label])');
+}
+
+/** Конкретный чип режима фона («Цвет» / «Узор» / «Фото»). */
+function bgChip(page: Page, name: string) {
+  return bgGroup(page).getByRole('button', { name, exact: true });
+}
+
+/** Блок «Цвет фона · <тема>» с насыщенностью — виден у `theme`/`color`/`pattern`. */
+function bgColorGroup(page: Page) {
+  return page.locator('[role="dialog"] div[role="group"][aria-labelledby="theme-bg-color-label"]');
+}
+
+/** Ползунок насыщенности фона (доступное имя приходит из `aria-label` у `USlider`). */
+function bgSaturationSlider(page: Page) {
+  return page.getByRole('slider', { name: 'Насыщенность фона' });
+}
+
+/**
+ * Слой-холст с тонированием (`ThemeBackdrop`: `page-bg-tint wash-*`).
+ *
+ * Это отдельный слой, а не класс на `<html>`: `.page-bg-tint` красит фон самого
+ * элемента, а корень перекрыт непрозрачным `body`. У «холста темы»
+ * (`bg: 'theme'`) элемента нет вовсе (`v-if="backdrop.tintClass"`), поэтому
+ * `toHaveCount(0)` — осмысленная проверка «слоя нет», а не «не нашли селектор».
+ */
+function tintLayer(page: Page) {
+  return page.locator('div[aria-hidden="true"] > .page-bg-tint');
+}
+
+/** Тёмная ли тема: подписи цветов фона у половин разные (`BG_COLORS_LIGHT`/`_DARK`). */
+async function isDarkTheme(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.classList.contains('dark'));
+}
+
+/** Цвет фона и его подпись для текущей темы (id из `utils/theme-tune.ts`). */
+function bgColorChoice(dark: boolean): { id: string; label: string } {
+  return dark ? { id: 'pine', label: 'Хвоя' } : { id: 'mint', label: 'Мята' };
 }
 
 /** Классы `<html>` в текущем кадре. */
@@ -1123,6 +1192,201 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       2,
     );
     expect(look.backdropFilter, 'стекло появляется ниже 100%').toContain('blur');
+  });
+
+  /* ══════ 2.2 режимы фона: три чипа без «Темы» (`remove_theme_bg_mode.md`) ══════ */
+
+  test('чипов фона три (без «Темы»): у чистого профиля «Цвет» активен, выбор цвета уходит в PATCH как bg: color', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    // Пустые настройки → сервер отдаёт DEFAULT_TUNE с legacy `bg: 'theme'`:
+    // ровно тот случай, который жалоба называла «неработающей кнопкой-дублем».
+    const profile = await createProfile(token, 'e2e фон цвет', {});
+    expect(profile.settings.bg, 'сервер по-прежнему отдаёт legacy theme').toBe('theme');
+
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, profile.name).click();
+
+    // Чистый профиль: холст темы — слоя тонирования нет, классов наборов нет.
+    await expect(tintLayer(page), 'у холста темы слоя тонирования нет').toHaveCount(0);
+    expect(profileClasses(await htmlClasses(page)), 'профиль без настроек — чистые темы').toEqual([]);
+
+    // ── режимов фона ровно три: «Цвет», «Узор», «Фото» ──
+    await expect(bgChips(page), 'чипов фона три').toHaveCount(3);
+    expect(
+      (await bgChips(page).allTextContents()).map((text) => text.trim()),
+      'подписи чипов фона',
+    ).toEqual(['Цвет', 'Узор', 'Фото']);
+    expect(
+      (await bgGroup(page).locator('button').allTextContents()).map((text) => text.trim()),
+      'в группе фона нет кнопки «Тема»',
+    ).toEqual(['Цвет', 'Узор', 'Фото', 'Загрузить']);
+    await expect(
+      page.locator('[role="dialog"]').getByRole('button', { name: 'Тема', exact: true }),
+      'чипа «Тема» в панели нет',
+    ).toHaveCount(0);
+
+    // ── legacy `theme` читается как «Цвет»: он активен, контролы цвета видны сразу ──
+    await expect(bgChip(page, 'Цвет'), 'у чистого профиля «Цвет» активен').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(bgChip(page, 'Узор')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bgChip(page, 'Фото')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bgColorGroup(page), '«Цвет фона» виден сразу').toBeVisible();
+    await expect(
+      bgColorGroup(page).locator('button[aria-label^="Цвет фона:"]'),
+      'образцы цвета фона доступны',
+    ).toHaveCount(6);
+    await expect(bgSaturationSlider(page), '«Насыщенность фона» видна сразу').toBeVisible();
+
+    const dark = await isDarkTheme(page);
+    const color = bgColorChoice(dark);
+    const side = dark ? 'dark' : 'light';
+
+    // ── клик «Цвет»: появляется слой тонирования, вид не прыгает (plain + 0%) ──
+    await bgChip(page, 'Цвет').click();
+    const tint = tintLayer(page);
+    await expect(tint, 'после «Цвета» на странице слой тонирования').toHaveCount(1, {
+      timeout: 10_000,
+    });
+    await expect(tint).toHaveClass(/page-bg-tint/);
+    await expect(tint, 'холст по умолчанию — пара plain').toHaveClass(/wash-plain/);
+    await expect
+      .poll(() => rootVar(page, '--page-bg-tint-mix'), {
+        timeout: 10_000,
+        message: 'насыщенность 0% — доля подмешивания в CSS',
+      })
+      .toBe('0%');
+    await expect(bgChip(page, 'Цвет')).toHaveAttribute('aria-pressed', 'true');
+
+    // ── выбор цвета и насыщенности: слой меняется сразу, без «Сохранить» ──
+    await page.getByRole('button', { name: `Цвет фона: ${color.label}` }).click();
+    await expect(tint, 'выбранная пара цветов — в классе слоя').toHaveClass(
+      new RegExp(`wash-${color.id}`),
+    );
+
+    const saturation = bgSaturationSlider(page);
+    await saturation.focus();
+    await page.keyboard.press('End');
+    await expect(saturation, 'ползунок насыщенности — на максимуме').toHaveAttribute(
+      'aria-valuenow',
+      '100',
+    );
+    await expect
+      .poll(() => rootVar(page, '--page-bg-tint-mix'), {
+        timeout: 10_000,
+        message: 'насыщенность ушла в переменную холста',
+      })
+      .toBe('100%');
+
+    // ── «Сохранить»: на сервер уходит `bg: 'color'` с выбранным цветом ──
+    await expect(saveButton(page), 'при правках сохранение доступно').toBeEnabled();
+    const patch = page.waitForRequest(
+      (request) =>
+        request.url().includes(`/api/theme-profiles/${profile.id}`) && request.method() === 'PATCH',
+      { timeout: 20_000 },
+    );
+    await saveButton(page).click();
+    const payload = (await patch).postDataJSON() as { settings?: Record<string, any> };
+
+    expect(payload.settings?.bg, 'PATCH уносит bg: color').toBe('color');
+    expect(payload.settings?.bgColor?.[side], 'выбранный цвет — в PATCH').toBe(color.id);
+    expect(payload.settings?.bgSaturation, 'насыщенность — в PATCH').toBe(100);
+
+    // После сохранения ни слой, ни активный чип не меняются, а правок больше нет.
+    await expect(saveButton(page), 'после сохранения правок нет').toBeDisabled();
+    await expect(tint).toHaveCount(1);
+    await expect(bgChip(page, 'Цвет')).toHaveAttribute('aria-pressed', 'true');
+
+    const stored = (await listProfiles(token)).items.find((item) => item.id === profile.id);
+    expect(stored?.settings.bg, 'на сервере — bg: color').toBe('color');
+    expect(stored?.settings.bgColor?.[side], 'цвет сохранён на сервере').toBe(color.id);
+    expect(stored?.settings.bgSaturation, 'насыщенность сохранена').toBe(100);
+  });
+
+  test('legacy-профиль с bg: "theme" открывается без ошибок: «Цвет» активен, правка цвета сохраняется как color', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = connectedPage;
+
+    await resetProfiles(token);
+    // Legacy-значение сервер принимает (контракт API не менялся) — так выглядят
+    // профили, сохранённые до задачи.
+    const legacy = await createProfile(token, 'e2e legacy тема', { bg: 'theme', accent: 'teal' });
+    expect(legacy.settings.bg, 'сервер принимает legacy theme').toBe('theme');
+
+    await openApp(page);
+    await openThemePanel(page);
+    await profileRow(page, legacy.name).click();
+
+    // Профиль применяется, ошибок нет: акцент на месте, слоя тонирования нет.
+    await expect(page.locator('html'), 'акцент legacy-профиля').toHaveClass(/accent-teal/);
+    await expect(panelAlert(page), 'ошибок в панели нет').toHaveCount(0);
+    await expect(tintLayer(page), 'холст темы — без слоя тонирования').toHaveCount(0);
+
+    // «Темы» в панели нет, «Цвет» показан активным, контролы цвета — сразу.
+    await expect(
+      page.locator('[role="dialog"]').getByRole('button', { name: 'Тема', exact: true }),
+      'чипа «Тема» в панели нет',
+    ).toHaveCount(0);
+    await expect(bgChip(page, 'Цвет'), 'legacy theme подсвечивает «Цвет»').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(bgChip(page, 'Узор')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bgChip(page, 'Фото')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bgColorGroup(page), '«Цвет фона» виден сразу').toBeVisible();
+    await expect(bgSaturationSlider(page), '«Насыщенность фона» видна сразу').toBeVisible();
+
+    // Открытие панели само по себе ничего не мигрирует: на сервере по-прежнему theme,
+    // черновика правок нет.
+    expect(
+      (await listProfiles(token)).items.find((item) => item.id === legacy.id)?.settings.bg,
+      'открытие панели не меняет legacy-значение',
+    ).toBe('theme');
+    expect(await cookieValue(page, DRAFT_COOKIE), 'без правок черновика нет').toBeUndefined();
+
+    // ── правка цвета у legacy-холста сразу включает «Цвет» (`tintOnEdit`) ──
+    const dark = await isDarkTheme(page);
+    const color = bgColorChoice(dark);
+    const side = dark ? 'dark' : 'light';
+    await page.getByRole('button', { name: `Цвет фона: ${color.label}` }).click();
+
+    const tint = tintLayer(page);
+    await expect(tint, 'правка цвета включила слой тонирования').toHaveCount(1, {
+      timeout: 10_000,
+    });
+    await expect(tint, 'выбранная пара цветов — в классе слоя').toHaveClass(
+      new RegExp(`wash-${color.id}`),
+    );
+    await expect(bgChip(page, 'Цвет'), '«Цвет» остался активным').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // ── «Сохранить»: legacy `theme` превращается в `color`, остальное не трогаем ──
+    const patch = page.waitForRequest(
+      (request) =>
+        request.url().includes(`/api/theme-profiles/${legacy.id}`) && request.method() === 'PATCH',
+      { timeout: 20_000 },
+    );
+    await saveButton(page).click();
+    const payload = (await patch).postDataJSON() as { settings?: Record<string, any> };
+    expect(payload.settings?.bg, 'после правки на сервер уходит color, а не legacy theme').toBe(
+      'color',
+    );
+    expect(payload.settings?.bgColor?.[side], 'выбранный цвет — в PATCH').toBe(color.id);
+
+    const stored = (await listProfiles(token)).items.find((item) => item.id === legacy.id);
+    expect(stored?.settings.bg, 'legacy theme мигрировал в color по «Сохранить»').toBe('color');
+    expect(stored?.settings.accent, 'остальные настройки профиля целы').toBe('teal');
   });
 
   /* ══════ 2.1 подвал панели вне скролла (`theme_panel_save_overlap.md`) ══════ */

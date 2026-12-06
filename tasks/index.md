@@ -8,9 +8,8 @@
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 <!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
 
-1. [remove_theme_bg_mode.md](todo/remove_theme_bg_mode.md) — убрать чип фона «Тема» (3 режима), `theme` оставить legacy-значением
-2. [section_remove_visible_title.md](todo/section_remove_visible_title.md) — в 5 разделах скрыть `h1` (`sr-only`), оставить видимым только описание
-3. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
+1. [section_remove_visible_title.md](todo/section_remove_visible_title.md) — в 5 разделах скрыть `h1` (`sr-only`), оставить видимым только описание
+2. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
 
 <!-- Зависимости: home_greeting_metrics → home_fit_viewport → week_activity_panel_scale (геометрия главной); weak_spots_top3 добавляет третью строку в правую колонку; greeting_remove_section_label/rename_today_dashboard и theme_profile_isolation/theme_panel_save_overlap/remove_theme_bg_mode — соседние правки, см. файлы. -->
 
@@ -25,6 +24,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [remove_theme_bg_mode.md](done/remove_theme_bg_mode.md) — три режима фона («Цвет»/«Узор»/«Фото»), `theme` оставлен legacy-значением (2026-12-06)
 - [theme_panel_save_overlap.md](done/theme_panel_save_overlap.md) — «Сохранить» вынесена в фиксированный футер панели вида, скроллится только тело (2026-12-06)
 - [theme_profile_isolation.md](done/theme_profile_isolation.md) — профили вида изолированы: новый профиль из чистых тем, сброс темы при входе/выходе, e2e на смену аккаунта (2026-12-06)
 - [week_activity_panel_scale.md](done/week_activity_panel_scale.md) — «Активность за неделю» растягивается на высоту правой колонки (пол 96px, 182/172/104px по окнам) (2026-12-06)

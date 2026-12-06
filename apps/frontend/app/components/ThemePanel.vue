@@ -19,6 +19,7 @@ import {
   PROFILE_NAME_MAX,
   bgColorLabel,
   patternVisible,
+  type ThemeTune,
 } from '~/utils/theme-tune';
 
 /**
@@ -106,7 +107,41 @@ const patternColors = computed(() => (isDark.value ? PATTERN_COLORS_DARK : PATTE
 const accents = ACCENTS.map((id) => ({ id, label: ACCENT_LABELS[id] ?? id }));
 const fillOptions = computed(() => fills.value.map((id) => ({ id, label: FILL_LABELS[id] ?? id })));
 const bgColorOptions = computed(() => bgColors.value.map((id) => ({ id, label: bgColorLabel(id, isDark.value) })));
-const bgModeOptions = BG_MODES.map((id) => ({ id, label: BG_MODE_LABELS[id] ?? id }));
+/**
+ * Режимы фона в панели — **три**: «Цвет», «Узор», «Фото».
+ *
+ * Legacy-значение `theme` («холст темы») из списка убрано: при `bgColor: plain`
+ * (белый/чёрный) и насыщенности 0% оно рисует то же, что `color`, поэтому
+ * выглядело кнопкой-дублем. Само значение остаётся в `BG_MODES`, `normalizeTune`,
+ * `DEFAULT_TUNE` («чистые темы») и в серверном зеркале: старые профили читаются и
+ * сохраняются без поломки, панель показывает их как «Цвет».
+ */
+const bgModeOptions = BG_MODES
+  .filter((id) => id !== 'theme')
+  .map((id) => ({ id, label: BG_MODE_LABELS[id] ?? id }));
+
+/** Чип режима активен: legacy-`theme` подсвечивает «Цвет» — единственный нейтральный режим. */
+function bgModeActive(id: string): boolean {
+  return tune.value.bg === id || (id === 'color' && tune.value.bg === 'theme');
+}
+
+/**
+ * Цвет и насыщенность холста видны везде, где холст красится, — включая legacy
+ * `theme`: иначе у чистого профиля эти контролы были бы спрятаны, а после клика
+ * по «Цвету» появлялись бы скачком.
+ */
+const bgColorVisible = computed(() => ['theme', 'color', 'pattern'].includes(tune.value.bg));
+
+/**
+ * Правка цвета/насыщенности включает тонирование, если холст ещё legacy-`theme`.
+ *
+ * Иначе контролы были бы видны, но «мёртвыми»: `tuneToBackdrop` для `theme` слоёв
+ * не рисует. Переключение незаметно (при `plain` и 0% картинка та же) и сразу
+ * показывает результат выбора; на сервер по «Сохранить» уходит уже `bg: 'color'`.
+ */
+const tintOnEdit = computed<Partial<ThemeTune>>(
+  () => (tune.value.bg === 'theme' ? { bg: 'color' } : {}),
+);
 const patternOptions = PATTERNS.map((id) => ({ id, label: PATTERN_LABELS[id] ?? id }));
 const patternColorOptions = computed(() => patternColors.value.map((id) => ({ id, label: bgColorLabel(id, isDark.value) })));
 const fontOptions = FONTS.map((id) => ({ id, label: FONT_LABELS[id] ?? id }));
@@ -132,7 +167,7 @@ const fillDensity = computed<number>({
 
 const bgSaturation = computed<number>({
   get: () => tune.value.bgSaturation,
-  set: (value) => updateTune({ bgSaturation: value }),
+  set: (value) => updateTune({ bgSaturation: value, ...tintOnEdit.value }),
 });
 
 const patternAlpha = computed<number>({
@@ -149,7 +184,7 @@ function setFill(id: string): void {
 }
 
 function setBgColor(id: string): void {
-  updateTune({ bgColor: withThemeSide(tune.value.bgColor, id) });
+  updateTune({ bgColor: withThemeSide(tune.value.bgColor, id), ...tintOnEdit.value });
 }
 
 function setPatternColor(id: string): void {
@@ -530,8 +565,8 @@ function removePhoto(): void {
                     v-for="bgMode in bgModeOptions"
                     :key="bgMode.id"
                     type="button"
-                    :class="chipClass(tune.bg === bgMode.id)"
-                    :aria-pressed="tune.bg === bgMode.id"
+                    :class="chipClass(bgModeActive(bgMode.id))"
+                    :aria-pressed="bgModeActive(bgMode.id)"
                     @click="updateTune({ bg: bgMode.id })"
                   >
                     {{ bgMode.label }}
@@ -571,9 +606,10 @@ function removePhoto(): void {
                 Фото нет — показан холст темы. Подойдёт PNG, JPEG или WebP до 2 МБ.
               </p>
 
-              <!-- Цвет холста: только там, где он что-то красит (цвет и узор). -->
+              <!-- Цвет холста: только там, где он что-то красит (цвет, узор и legacy
+                   `theme` — у него контролы видны, но правка сразу включает «Цвет»). -->
               <div
-                v-if="tune.bg === 'color' || tune.bg === 'pattern'"
+                v-if="bgColorVisible"
                 role="group"
                 aria-labelledby="theme-bg-color-label"
                 class="space-y-2"
