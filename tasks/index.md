@@ -5,10 +5,11 @@
 ## Todo
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 
+<!-- Очередь пуста: 12 задач из списка владельца разобраны 2026-12-06. -->
+
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 <!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
 
-1. [cards_mode_switch_compact.md](todo/cards_mode_switch_compact.md) — свитч «С выбором ответа» компактнее (трек ≤24px, зона ≥36×36, без description)
 
 <!-- Зависимости: home_greeting_metrics → home_fit_viewport → week_activity_panel_scale (геометрия главной); weak_spots_top3 добавляет третью строку в правую колонку; greeting_remove_section_label/rename_today_dashboard и theme_profile_isolation/theme_panel_save_overlap/remove_theme_bg_mode — соседние правки, см. файлы. -->
 
@@ -23,6 +24,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [cards_mode_switch_compact.md](done/cards_mode_switch_compact.md) — свитч «С выбором ответа»: трек 36×20, зона клика 36×36, без `description` (2026-12-06)
 - [section_remove_visible_title.md](done/section_remove_visible_title.md) — в 5 разделах `h1` скрыт (`sr-only`), видимым остаётся описание (2026-12-06)
 - [remove_theme_bg_mode.md](done/remove_theme_bg_mode.md) — три режима фона («Цвет»/«Узор»/«Фото»), `theme` оставлен legacy-значением (2026-12-06)
 - [theme_panel_save_overlap.md](done/theme_panel_save_overlap.md) — «Сохранить» вынесена в фиксированный футер панели вида, скроллится только тело (2026-12-06)

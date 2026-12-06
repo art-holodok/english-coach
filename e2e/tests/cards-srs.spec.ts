@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import axios from 'axios';
 import { buildEpubBook } from './helpers/book-fixtures';
 
@@ -9,7 +9,9 @@ import { buildEpubBook } from './helpers/book-fixtures';
 //   * API (axios) — `cards`/`reviews`/`settings`: две карточки на слово, оценка
 //     FSRS, окно идемпотентности, дневной лимит новых, негативные коды;
 //   * UI (браузер) — экран `/cards`: карточка, «Показать ответ», четыре кнопки
-//     с интервалами, режим «С выбором ответа» с разбором, настройка лимита.
+//     с интервалами, режим «С выбором ответа» с разбором, настройка лимита, а
+//     также замер компактного свитча режима (`cards_mode_switch_compact.md`):
+//     трек ≤ 24px, тап-таргет ≥ 36×36, переключение кликом по подписи.
 //
 // UI-часть включается только при `E2E_USE_BROWSER=true` (`e2e/.env`): при `false`
 // браузер не поднимается, и фикстура `connectedPage` сознательно бросает
@@ -626,6 +628,196 @@ async function shownQueueCard(
   return matched!;
 }
 
+/* ── Свитч режима: геометрия и cookie ── */
+
+/** Прямоугольник в CSS-пикселях — как `boundingBox()`, но без округления. */
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Всё, что нужно замерить у свитча, — из одного кадра. */
+interface SwitchMetrics {
+  root: Rect | null;
+  track: Rect | null;
+  base: Rect | null;
+  label: Rect | null;
+  labelLines: number;
+  hasDescription: boolean;
+  labelText: string;
+}
+
+/**
+ * Замер свитча `USwitch` целиком: корень, визуальный трек, кликабельная база
+ * и подпись.
+ *
+ * Внутренности компонента размечены только `data-slot` (шаблон `Switch.vue`:
+ * `root` → `container` → `base`, рядом `wrapper > label`): у трека нет ни роли,
+ * ни доступного имени, а классы — дизайн-слой, который меняется при редизайне.
+ * `data-slot` — контракт шаблона Nuxt UI, поэтому опираемся на него (в отличие
+ * от `counterValue`, где хватает текста подписи).
+ *
+ * Число строк подписи считаем `Range.getClientRects()`: прямоугольники одной
+ * строки совпадают по вертикали, перенос даёт вторую полосу. Так «подпись в
+ * одну строку» проверяется без догадок про `line-height` и размер шрифта.
+ */
+async function switchMetrics(root: Locator): Promise<SwitchMetrics> {
+  return root.evaluate((el) => {
+    const rect = (node: Element | null): Rect | null => {
+      if (!node) return null;
+      const box = node.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+
+    const label = el.querySelector('[data-slot="label"]');
+    let labelLines = 0;
+    if (label) {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      // У одной строки может быть несколько прямоугольников (текст разбит на
+      // узлы вставками/пробелами), поэтому склеиваем их по вертикальной полосе:
+      // округление до 2px терпит субпиксельные разницы, но не перенос (он даёт
+      // сдвиг в целую строку — от 18px).
+      const bands = new Set(
+        Array.from(range.getClientRects())
+          .filter((box) => box.width > 0 && box.height > 0)
+          .map((box) => Math.round(box.top / 2)),
+      );
+      labelLines = bands.size;
+    }
+
+    return {
+      root: rect(el),
+      track: rect(el.querySelector('[data-slot="container"]')),
+      base: rect(el.querySelector('[data-slot="base"]')),
+      label: rect(label),
+      labelLines,
+      hasDescription: Boolean(el.querySelector('[data-slot="description"]')),
+      labelText: (label?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    };
+  });
+}
+
+/**
+ * Замер с опросом: до гидрации элементов может ещё не быть, а после
+ * `setViewportSize` медиазапросы пересчитываются на следующем кадре.
+ *
+ * Опрашиваем только готовность (геометрия не пустая), а дальше сравниваем
+ * числа статически: в сообщении об ошибке видно фактическое значение, а не
+ * «где-то не то» (тот же приём, что `expectHeightInRange` в `today-home.spec.ts`).
+ */
+async function measuredSwitch(root: Locator, where: string): Promise<SwitchMetrics> {
+  let metrics: SwitchMetrics | undefined;
+
+  await expect
+    .poll(
+      async () => {
+        metrics = await switchMetrics(root);
+        return (
+          (metrics.track?.height ?? 0) > 0 &&
+          (metrics.base?.height ?? 0) > 0 &&
+          metrics.labelLines > 0
+        );
+      },
+      { timeout: 20_000, message: `${where}: свитч режима должен отрисоваться` },
+    )
+    .toBe(true);
+
+  return metrics!;
+}
+
+/**
+ * Два кадра — и раскладка после `setViewportSize` точно пересчитана.
+ *
+ * Один `requestAnimationFrame` может ещё отдать докладный кадр со старыми
+ * медиазапросами (так же ждёт кадр `theme-profiles.spec.ts` перед `boundingBox`).
+ */
+async function nextLayoutFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
+/**
+ * Требования к свитчу режима (`cards_mode_switch_compact.md`, `DESIGN.md` §5).
+ *
+ * Разделение важное: компактным должен быть **вид** трека (≤ 24px по высоте),
+ * а **зона клика** — не меньше 36×36 (её добирают кнопка-база `h-9 w-9`,
+ * корень `min-h-9` и подпись `py-2`). Поэтому трек меряем по `container`, а
+ * тап-таргет — по `base`/`root`/`label`.
+ *
+ * Допуски: ±2–4px на округление браузера, но 36px в них не влезают (недостающий
+ * пиксель виден), а вернувшаяся вторая строка `description` даёт +18px и в
+ * порог `≤ 40px` уже не попадёт.
+ */
+function expectCompactSwitch(metrics: SwitchMetrics, where: string): void {
+  // ── Вид трека: 36×20 в реализации, компактно = ≤ 24px по высоте ──
+  expect(
+    Math.round(metrics.track!.height),
+    `${where}: трек свитча должен быть ≤ 24px по высоте (компактный вид)`,
+  ).toBeLessThanOrEqual(24);
+  expect(
+    Math.round(metrics.track!.width),
+    `${where}: ширина трека ~36–44px (пропорциональная «таблетка»)`,
+  ).toBeGreaterThanOrEqual(32);
+  expect(
+    Math.round(metrics.track!.width),
+    `${where}: ширина трека ~36–44px`,
+  ).toBeLessThanOrEqual(44);
+
+  // ── Зона клика не уменьшилась: база (`role=switch`) ≥ 36×36 ──
+  expect(
+    Math.round(metrics.base!.height),
+    `${where}: кликабельная база ≥ 36px по высоте`,
+  ).toBeGreaterThanOrEqual(36);
+  expect(
+    Math.round(metrics.base!.width),
+    `${where}: кликабельная база ≥ 36px по ширине`,
+  ).toBeGreaterThanOrEqual(36);
+
+  // ── Строка режима: ровно как кнопка «Новых в день» (36px), без второго ряда ──
+  expect(
+    Math.round(metrics.root!.height),
+    `${where}: корень свитча держит строку ≥ 36px (min-h-9)`,
+  ).toBeGreaterThanOrEqual(36);
+  expect(
+    Math.round(metrics.root!.height),
+    `${where}: строка режима ≤ 40px — второй строки description нет`,
+  ).toBeLessThanOrEqual(40);
+
+  // ── Подпись: одна строка, без `description`, высотой 36px ──
+  expect(
+    metrics.labelText,
+    `${where}: доступное имя свитча не меняли — его ищет основной UI-тест`,
+  ).toBe('С выбором ответа');
+  expect(metrics.hasDescription, `${where}: второй строки description нет`).toBe(false);
+  expect(metrics.labelLines, `${where}: подпись в одну строку`).toBe(1);
+  expect(
+    Math.round(metrics.label!.height),
+    `${where}: подпись ≥ 36px по высоте (зона клика)`,
+  ).toBeGreaterThanOrEqual(36);
+  expect(
+    Math.round(metrics.label!.height),
+    `${where}: подпись ≤ 40px — одна строка`,
+  ).toBeLessThanOrEqual(40);
+}
+
+/**
+ * Значение cookie `cards-mode` (`useCardsMode`: `choice`/`self`) либо `null`.
+ *
+ * Cookie ставит клиент через `useCookie`, поэтому читаем её из контекста
+ * браузера: там же лежит httpOnly-сессия, и не нужно ничего парсить из DOM.
+ */
+async function cardsModeCookie(page: Page): Promise<string | null> {
+  const cookies = await page.context().cookies();
+  return cookies.find((cookie) => cookie.name === 'cards-mode')?.value ?? null;
+}
+
 const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 
 uiDescribe('Экран повторения /cards (UI)', () => {
@@ -866,5 +1058,107 @@ uiDescribe('Экран повторения /cards (UI)', () => {
       await deleteLexemesOfBook(token, bookId);
       await deleteBook(token, bookId);
     }
+  });
+
+  // Задача `cards_mode_switch_compact.md`: свитч «С выбором ответа» был растянут
+  // по высоте (`size="lg"` давал трек 48×36, плюс вторая строка `description`) и
+  // раздувал строку управления рядом с кнопкой «Новых в день». Стал компактным
+  // (`size="md"` + `ui.root.min-h-9`), но зона клика обязана остаться ≥ 36×36.
+  //
+  // Своего слова/книги здесь не нужно: строка режима рендерится всегда и от
+  // очереди не зависит — ставим только логин и открываем `/cards`.
+  test('свитч «С выбором ответа» компактный, зона клика ≥ 36×36, подпись переключает режим', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+
+    // Сначала просторный десктоп: на 1440 свитч и «Новых в день» в одной строке,
+    // поэтому осмысленно проверять центрирование кнопки по строке режима.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginInBrowser(page);
+    await page.goto(`${BASE_URL}/cards`);
+    await waitForHydration(page);
+
+    // Переключатель режима — один на экране (тема — отдельная кнопка с `aria-label`).
+    const modeSwitch = page.getByRole('switch');
+    await expect(modeSwitch, 'на /cards должен быть один переключатель режима').toHaveCount(1);
+    await expect(modeSwitch).toBeVisible({ timeout: 20_000 });
+
+    // Внутренности `USwitch` размечены `data-slot` (см. `switchMetrics`): от кнопки
+    // поднимаемся к его корню, чтобы мерить свитч, а не что-то ещё на странице.
+    const root = modeSwitch.locator('xpath=ancestor::*[@data-slot="root"][1]');
+    const label = root.locator('[data-slot="label"]');
+
+    const desktop = await measuredSwitch(root, 'на 1440');
+    expectCompactSwitch(desktop, 'на 1440');
+
+    // `description` («Четыре варианта перевода») убран из разметки совсем —
+    // не спрятан: именно он давал вторую строку.
+    await expect(page.getByText('Четыре варианта перевода')).toHaveCount(0);
+
+    // ── Ряд не разъехался: кнопка настроек по центру строки режима ──
+    const limitButton = page.getByRole('button', { name: /Новых в день:/ });
+    await expect(limitButton).toBeVisible({ timeout: 10_000 });
+    const limitBox = await limitButton.boundingBox();
+    expect(limitBox, 'у кнопки «Новых в день» должна быть геометрия').toBeTruthy();
+    expect(limitBox!.x, 'кнопка остаётся справа от свитча (`ml-auto`)').toBeGreaterThan(
+      desktop.root!.x,
+    );
+    expect(
+      Math.abs(limitBox!.y + limitBox!.height / 2 - (desktop.root!.y + desktop.root!.height / 2)),
+      'кнопка «Новых в день» по центру строки режима (Δ ≤ 2px)',
+    ).toBeLessThanOrEqual(2);
+
+    // ── Подпись — не декорация: клик по ней переключает режим и cookie ──
+    // Свежий контекст фикстуры → cookie ещё нет, режим по умолчанию — самооценка.
+    expect(await cardsModeCookie(page), 'до клика режим выбора не включён').not.toBe('choice');
+    await expect(modeSwitch, 'по умолчанию режим самооценки').toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+
+    await label.click();
+    await expect(modeSwitch, 'клик по подписи включает режим выбора').toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect
+      .poll(() => cardsModeCookie(page), {
+        timeout: 10_000,
+        message: 'клик по подписи должен записать cookie `cards-mode=choice`',
+      })
+      .toBe('choice');
+
+    // Cookie читает и сервер (`useCardsMode` → SSR): после перезагрузки режим
+    // остаётся включённым, без «прыжка» после гидрации.
+    await page.reload();
+    await waitForHydration(page);
+    await expect(
+      page.getByRole('switch'),
+      'режим выбора должен пережить перезагрузку (cookie `cards-mode`)',
+    ).toHaveAttribute('aria-checked', 'true');
+
+    // Тот же клик по подписи — обратно: `self`, свитч выключен.
+    await label.click();
+    await expect(modeSwitch, 'повторный клик по подписи выключает режим').toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await expect
+      .poll(() => cardsModeCookie(page), {
+        timeout: 10_000,
+        message: 'выключение режима должно записать cookie `cards-mode=self`',
+      })
+      .toBe('self');
+
+    // ── Тач-ширина 390: вид трека тот же, тап-таргет не меньше ──
+    // Перенос кнопки «Новых в день» на вторую строку здесь допустим (задача это
+    // разрешает), поэтому центрирование строки проверяем только на 1440.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await nextLayoutFrame(page);
+    const mobile = await measuredSwitch(root, 'на 390');
+    expectCompactSwitch(mobile, 'на 390');
   });
 });

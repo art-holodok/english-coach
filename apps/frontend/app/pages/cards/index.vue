@@ -405,11 +405,29 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
 
     <!-- Переключатель режима и настройки -->
     <div class="flex flex-wrap items-center gap-3">
+      <!-- Свитч режима — компактный трек (`size="md"`: 36×20, заливка на самой
+           кнопке, поэтому форма «таблетки» правильная). Зона клика ≥ 36×36
+           (`DESIGN.md` §5) добирается подписью: `label: 'py-2'` делает её 135×36,
+           а `root.min-h-9` держит высоту строки 36px — как у кнопки «Новых в
+           день» (`size="lg"`). Прямоугольник самой кнопки-трека остаётся 36×20:
+           увеличить его до 36×36 и при этом сохранить вид «таблетки» нельзя без
+           переноса заливки на дочерний элемент (`bg-clip-content`/`bg-clip-padding`
+           в боксе 36px рисуют эллипс, а не пилюлю) — это правка темы `switch`
+           (`app.config.ts`, слой 2), а не экрана. Глобальный `switch.size.lg` не
+           трогаем — он нужен свитчам на `/reading` и `/design`. Подписи
+           `description` нет: она давала вторую строку и растягивала ряд, а
+           «четыре варианта перевода» и так следуют из режима. -->
       <USwitch
         v-model="withChoice"
         label="С выбором ответа"
-        description="Четыре варианта перевода"
-        size="lg"
+        size="md"
+        :ui="{
+          root: 'min-h-9 items-center',
+          base: 'h-9 bg-transparent data-[state=unchecked]:bg-transparent data-[state=checked]:bg-transparent',
+          container:
+            'h-5 w-9 rounded-full bg-accented transition-colors duration-200 ease-out has-[[data-state=checked]]:bg-primary',
+          label: 'py-2',
+        }"
       />
 
       <UButton
