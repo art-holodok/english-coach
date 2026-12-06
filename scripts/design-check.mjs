@@ -12,17 +12,36 @@
  *      по снимкам. Числа дешевле изображений и проверяются на всех конфигурациях;
  *   5) делает полноэкранный скриншот в screenshots/design/ — как артефакт
  *      приёмки для человека, а не для обязательного просмотра моделью.
+ *      По умолчанию снимок пишется ТОЛЬКО для проблемной конфигурации
+ *      (`--shots problems`): числовой вердикт не требует картинки.
  *
  * Зачем: «кривые элементы и шрифты» ловятся не на глаз, а прогоном перед сдачей.
- * Скриншоты позволяют сравнивать «до/после» и видеть регресс.
+ * Числа (axe + раскладка) дешевле изображений и проверяются на всех конфигурациях.
+ * Скриншоты — точечный артефакт: на разбор проблемы и на сдачу (DESIGN.md §6:
+ * 0 снимков на обычную правку, 1 — на разбор числовой проблемы, 2 — на сдачу).
+ * Старые PNG в каталоге `--out` подчищаются по возрасту (`--keep-days`), чтобы
+ * каталог не пух без ограничения.
  *
  * Запуск:
  *   node scripts/design-check.mjs --url http://localhost:3000/ --url http://localhost:3000/login
  *   node scripts/design-check.mjs --label prod --url https://en-coach.duckdns.org/ --dark
  *   node scripts/design-check.mjs --url ... --strict   # падать на любом замечании
  *   node scripts/design-check.mjs --url ... --quick    # быстрая: 1440 + светлая, без снимков
- *   node scripts/design-check.mjs --url ... --no-shots # проверка без записи файлов
+ *   node scripts/design-check.mjs --url ... --shots all  # снимок на каждую конфигурацию (сдача)
+ *   node scripts/design-check.mjs --url ... --no-shots # = --shots none, проверка без записи файлов
  *   node scripts/design-check.mjs --auth --url http://localhost:3000/cards  # залогиненным админом
+ *
+ * Снимки (`--shots`), по умолчанию `problems`:
+ *   problems — PNG только у конфигурации с проблемой: axe critical/serious > 0,
+ *              непустые consoleErrors/failedRequests, layout.overflowX > 0,
+ *              layout.outside или layout.small непустые. Ноль проблем → файла нет.
+ *   all      — PNG на каждую конфигурацию (прежнее поведение; для сдачи)
+ *   none     — не писать ничего (то же, что старый `--no-shots`)
+ *   В конце прогона stdout: «Снимков: N из M конфигураций (режим …)».
+ *
+ * Ретенция: в начале прогона из каталога `--out` удаляются `*.png` старше
+ * `--keep-days` (по умолчанию 7; `0` — все прежние). Только PNG в самом каталоге,
+ * без рекурсии, ошибки удаления — предупреждение (прогон не падает).
  *
  * Флаги:
  *   --url <u>        адрес (можно несколько раз)
@@ -31,8 +50,10 @@
  *   --themes <list>  light,dark (по умолчанию оба)
  *   --strict         падать и на moderate-нарушениях
  *   --out <dir>      каталог для скриншотов (по умолчанию screenshots/design)
- *   --no-shots       не сохранять скриншоты (только проверки) — для частых прогонов
- *   --quick          = --widths 1440 --themes light --no-shots
+ *   --shots <mode>   all|problems|none (по умолчанию problems — только проблемные)
+ *   --no-shots       алиас --shots none (обратная совместимость)
+ *   --keep-days <n>  удалять PNG старше n дней из --out при старте (по умолчанию 7; 0 — все)
+ *   --quick          = --widths 1440 --themes light --shots none
  *   --json           вывести отчёт в JSON
  *   --resolve h:i    принудительный резолв домена (LAN/ZT-IP, как в ui-check)
  *   --auth           залогиниться админом перед обходом (иначе гость)
@@ -83,7 +104,8 @@ function parseArgs(argv) {
     widths: [390, 768, 1440],
     themes: ['light', 'dark'],
     strict: false,
-    shots: true,
+    shots: 'problems',
+    keepDays: 7,
     out: 'screenshots/design',
     json: false,
     auth: false,
@@ -105,20 +127,77 @@ function parseArgs(argv) {
     else if (a === '--themes') out.themes = argv[++i].split(',');
     else if (a === '--out') out.out = argv[++i];
     else if (a === '--strict') out.strict = true;
-    else if (a === '--no-shots') out.shots = false;
+    else if (a === '--shots') out.shots = argv[++i] ?? '';
+    // Обратная совместимость: старый флаг = «не писать ничего».
+    else if (a === '--no-shots') out.shots = 'none';
+    else if (a === '--keep-days') out.keepDays = Number(argv[++i]);
     else if (a === '--json') out.json = true;
     else if (a === '--quick') {
       out.widths = [1440];
       out.themes = ['light'];
-      out.shots = false;
+      out.shots = 'none';
     }
     else if (a === '--resolve') out.resolve.push(argv[++i]);
+  }
+  // Опечатка в режиме или в сроке ретенции не должна молча менять поведение.
+  if (!['all', 'problems', 'none'].includes(out.shots)) {
+    console.warn(`⚠️  --shots ${out.shots}: ожидалось all|problems|none — беру problems`);
+    out.shots = 'problems';
+  }
+  if (!Number.isFinite(out.keepDays) || out.keepDays < 0) {
+    console.warn(`⚠️  --keep-days ${out.keepDays}: ожидалось число ≥ 0 — беру 7`);
+    out.keepDays = 7;
   }
   if (!out.urls.length) {
     console.error('Укажите хотя бы один --url');
     process.exit(2);
   }
   return out;
+}
+
+/**
+ * Есть ли у конфигурации хоть одна проблема — условие записи снимка в режиме
+ * `problems`. Считается по тем же числам, что и итоговый вердикт.
+ */
+function hasProblems({ serious, consoleErrors, failedRequests, layout }) {
+  return (
+    serious > 0 ||
+    consoleErrors.length > 0 ||
+    failedRequests.length > 0 ||
+    layout.overflowX > 0 ||
+    layout.outside.length > 0 ||
+    layout.small.length > 0
+  );
+}
+
+/**
+ * Ретенция каталога снимков: удалить `*.png` старше `keepDays` дней.
+ * Только файлы в самом каталоге (без рекурсии, без каталогов), ошибки —
+ * предупреждением: нет прав на файл — не повод ронять прогон проверок.
+ */
+function pruneOldShots(dir, keepDays) {
+  if (!fs.existsSync(dir)) return 0;
+  const cutoff = Date.now() - keepDays * 24 * 60 * 60 * 1000;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.warn(`⚠️  Очистка ${dir}: ${err.message.slice(0, 120)}`);
+    return 0;
+  }
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.png$/i.test(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    try {
+      if (fs.statSync(file).mtimeMs >= cutoff) continue;
+      fs.unlinkSync(file);
+      removed++;
+    } catch (err) {
+      console.warn(`⚠️  Не удалось удалить ${file}: ${err.message.slice(0, 120)}`);
+    }
+  }
+  return removed;
 }
 
 function slug(url) {
@@ -260,7 +339,11 @@ const authedOrigins = new Set(loginLog.filter((l) => l.ok).map((l) => l.origin))
 const authLost = (r) =>
   authedOrigins.has(new URL(r.url).origin) && pathOf(r.url) !== '/login' && pathOf(r.finalUrl) === '/login';
 
-if (opfs.shots) fs.mkdirSync(opfs.out, { recursive: true });
+// Режим none — не создаём каталог и не трогаем файлы прогоном; ретенция при этом
+// всё равно работает: старые снимки чистятся по возрасту независимо от режима.
+if (opfs.shots !== 'none') fs.mkdirSync(opfs.out, { recursive: true });
+const pruned = pruneOldShots(opfs.out, opfs.keepDays);
+if (!opfs.json) console.log(`Удалено старых снимков: ${pruned}`);
 
 // Полноценный Chromium (не headless-shell): с headless-shell TLS-хендшейк
 // к нашему Caddy падает, а проверять прод надо тем же браузером, что и ui-check.
@@ -292,6 +375,7 @@ const browser = await chromium.launch({
 });
 
 const results = [];
+let shotsWritten = 0;
 
 for (const url of opfs.urls) {
   for (const width of opfs.widths) {
@@ -415,11 +499,19 @@ for (const url of opfs.urls) {
           return { vw, overflowX, outside, small: vw <= 768 ? small : [] };
         });
 
-        if (opfs.shots) {
+        // Снимок делается здесь же, в момент конфигурации (после axe и замеров
+        // раскладки): в режиме problems уже известно, есть ли что разбирать.
+        const seriousCount = violations.filter((v) => ['critical', 'serious'].includes(v.impact)).length;
+        const shoot =
+          opfs.shots === 'all' ||
+          (opfs.shots === 'problems' &&
+            hasProblems({ serious: seriousCount, consoleErrors, failedRequests, layout }));
+        if (shoot) {
           await page.screenshot({
             path: path.join(opfs.out, `${name}.png`),
             fullPage: true,
           });
+          shotsWritten++;
         }
       } catch (err) {
         consoleErrors.push(`navigation: ${err.message}`);
@@ -472,6 +564,8 @@ if (opfs.json) {
         results,
         problems: problems.length,
         warnings: warnings.length,
+        shots: { mode: opfs.shots, written: shotsWritten, configs: results.length },
+        pruned,
       },
       null,
       2,
@@ -512,11 +606,8 @@ if (opfs.json) {
   console.log(
     `\nИтого: ${results.length} проверок, проблем: ${problems.length}, замечаний (не критичных): ${warnings.length}`,
   );
-  console.log(
-    opfs.shots
-      ? `Скриншоты: ${opfs.out}/ (${results.length} файлов)`
-      : 'Скриншоты не сохранялись (--no-shots / --quick)',
-  );
+  console.log(`Снимков: ${shotsWritten} из ${results.length} конфигураций (режим ${opfs.shots})`);
+  if (shotsWritten) console.log(`Каталог снимков: ${opfs.out}/`);
 }
 
 const fail = opfs.strict ? problems.length + warnings.length > 0 : problems.length > 0;
