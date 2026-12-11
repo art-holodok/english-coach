@@ -2,8 +2,8 @@ import { test, expect } from '../fixtures';
 import type { Page } from '@playwright/test';
 import axios from 'axios';
 
-// Название раздела живёт в шапке оболочки; в контенте — скрытый `h1` и описание
-// (`tasks/todo/section_remove_visible_title.md`, DESIGN.md §4).
+// Название и описание раздела живут в шапке оболочки; в контенте — только скрытый
+// `h1` (DESIGN.md §4).
 //
 // Стиль — браузерный (DOM) + один API-запрос: сам инвариант заголовков живёт в
 // разметке и во вкладке, поэтому проверяется в браузере (`connectedPage`), а
@@ -12,17 +12,17 @@ import axios from 'axios';
 //
 // Что покрыто:
 //   1. в каждом из пяти разделов ровно один `h1`, его имя — название раздела,
-//      но визуально он скрыт (`sr-only`): первый видимый текст раздела — абзац
-//      описание, а не название (владелец: «убери название раздела внутри
-//      раздела — оставь только описание»). Кнопки действий раздела остались в
-//      шапке и не уехали вместе с `h1`;
+//      но визуально он скрыт (`sr-only`), а описания в контенте нет вовсе:
+//      текст раздела («Зачем этот экран») живёт подсказкой у названия в шапке
+//      оболочки (`description` в `utils/app-nav.ts`). Кнопки действий раздела
+//      остались строкой над контентом и не уехали вместе с `h1`;
 //   2. `document.title` каждого раздела — «<Раздел> · <бренд>», все пять
 //      заголовков разные; на клиентском переходе (рейл → «Карточки») title
 //      обновляется так же — это отдельный сценарий для unhead: `title` ставят и
 //      `useBranding()` (лейаут), и страница, поэтому важно, что при переходе
 //      побеждает именно страница, а не бренд;
-//   3. на 390 описание не обрезано и не наезжает на кнопки действий, а контент
-//      не шире `<main>` — снятие видимого `h1` не должно «схлопнуть» шапку.
+//   3. на 390 кнопки действий видны, не вылезают за экран, а контент не шире
+//      `<main>` — снятие видимого `h1` не должно «схлопнуть» шапку.
 //
 // ПОЧЕМУ так:
 //   * `toBeVisible()` на `h1` больше НЕ годится и не является проверкой: текст,
@@ -30,19 +30,16 @@ import axios from 'axios';
 //     бы скринридер) и продолжает считаться видимым для Playwright — бокс у него
 //     ненулевой (1×1). Поэтому «визуальную скрытость» меряем геометрией: бокс
 //     `h1` не больше 1.5px по каждой стороне;
-//   * «первый видимый текст» считаем обходом текстовых узлов `<main>` с отбросом
-//     невидимых предков (`sr-only` с `clip`, `display:none`,
-//     `visibility:hidden`). `innerText`/`textContent` всей страницы для этого не
-//     годятся: `sr-only` не выбрасывается из `innerText`, и проверка стала бы
-//     тавтологией;
-//   * пиксельный ритм (16px до контента) и размеры шрифта здесь не меряем — это
-//     `scripts/design-check.mjs` и визуальные эталоны (`design-visual.spec.ts`).
-//     e2e держит инвариант «один заголовок, он скрыт, и описание — первый текст»;
-//   * отсутствие метки «Раздел» ловим структурой, а не поиском по тексту всей
-//     страницы: слово «Раздел» осталось в `aria-label` рейла («Разделы
-//     приложения») и в подсказках будущих пунктов, поэтому смотрим только
-//     `header` вокруг `h1`: там ровно один `p`, и он не равен названию раздела и
-//     не «Раздел»;
+//   * подсказку проверяем через её содержимое (`role="tooltip"`), а не по
+//     атрибутам: текст должен прийти из `app-nav.ts`, а не из разметки страницы
+//     (иначе описание снова расползётся по экранам). Триггер — название раздела
+//     в шапке оболочки (`p[tabindex="0"]`: фокус с клавиатуры тоже открывает
+//     подсказку);
+//   * шапку оболочки опознаём по входу в палитру (`aria-keyshortcuts="Meta+K"`):
+//     в контенте у страниц есть свои `<header>`, и `page.locator('header')` без
+//     фильтра поймал бы их;
+//   * отсутствие описания в контенте проверяем по фрагменту текста из
+//     `app-nav.ts`: если кто-то вернёт абзац на страницу, тест упадёт;
 //   * ожидаемый title собираем из `/branding`, повторяя дефолт `useBranding()`
 //     для пустого бренда, — иначе тест сломается на первом же деплое с другим
 //     `BRAND_TITLE`;
@@ -79,36 +76,45 @@ const MOBILE = { width: 390, height: 844 };
 const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 
 /**
- * Пять разделов приложения: путь, название раздела (оно же текст скрытого `h1`)
- * и кнопка действия в шапке раздела (`null` — действий нет).
+ * Пять разделов приложения: путь, название раздела (оно же текст скрытого `h1`),
+ * фрагмент описания из `app-nav.ts` (оно же подсказка в шапке оболочки) и кнопка
+ * действия над контентом (`null` — действий нет).
  *
  * Роль кнопки указана явно: `UButton` с `@click` — это `<button>`, а `UButton`
  * с `to` (прогресс → «К занятиям») рендерится ссылкой.
  */
 const SECTIONS = [
-  { path: '/reading', title: 'Чтение', action: null },
+  {
+    path: '/reading',
+    title: 'Чтение',
+    description: 'Книги на английском с сохранением позиции',
+    action: null,
+  },
   {
     path: '/chat',
     title: 'Занятия',
+    description: 'Разговор с репетитором текстом',
     action: { role: 'button', name: 'Настройки профиля' } as const,
   },
-  { path: '/cards', title: 'Карточки', action: null },
+  {
+    path: '/cards',
+    title: 'Карточки',
+    description: 'Повторение слов из чтения с интервалами',
+    action: null,
+  },
   {
     path: '/dictionary',
     title: 'Словарь',
+    description: 'Слова и фразы, которые вы сохранили из книг',
     action: { role: 'button', name: 'Добавить слово' } as const,
   },
   {
     path: '/progress',
     title: 'Прогресс',
+    description: 'Что уже получается и что стоит подтянуть',
     action: { role: 'link', name: 'К занятиям' } as const,
   },
 ] as const;
-
-/** Приводит текст к сравнимому виду: одиночные пробелы, без краёв. */
-function normalize(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
 
 /** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
 async function waitForHydration(page: Page) {
@@ -142,9 +148,14 @@ async function fetchBrandTitle(): Promise<string> {
   return title || DEFAULT_BRAND;
 }
 
-/** Шапка раздела: ближайший `<header>` вокруг `h1` (там же описание и кнопки). */
-function sectionHeader(page: Page) {
-  return page.locator('h1').first().locator('xpath=ancestor::header[1]');
+/**
+ * Шапка оболочки (лейаут), а не шапка раздела в контенте.
+ *
+ * Опознаём по входу в палитру: поле/иконка поиска несут
+ * `aria-keyshortcuts="Meta+K"`, тогда как `<header>` страниц — нет.
+ */
+function shellHeader(page: Page) {
+  return page.locator('header').filter({ has: page.locator('[aria-keyshortcuts="Meta+K"]') });
 }
 
 /** Геометрия элемента — своя, а не `boundingBox()`: `null` у неё значит «не отрисован». */
@@ -155,71 +166,8 @@ function measure(element: ReturnType<Page['locator']>) {
   });
 }
 
-/**
- * Первый видимый текст внутри `<main>` (в порядке документа).
- *
- * Обходим текстовые узлы и отбрасываем всё, чего не видно глазами: `sr-only`
- * (бокс 1×1 + `clip: rect(0,0,0,0)`), `display:none`, `visibility:hidden`,
- * `clip-path: inset(50%)`. Возвращаем `innerText` ближайшего блочного предка —
- * так первая фраза приходит целиком, а не обрывком текстового узла.
- *
- * `innerText`/`textContent` всего `<main>` здесь не годятся: скрытый `h1` из
- * `innerText` не исчезает (это не `display:none`), и проверка «первый текст —
- * описание» стала бы тавтологией.
- */
-function firstVisibleTextInMain(page: Page): Promise<string> {
-  return page.getByRole('main').evaluate((main) => {
-    const isVisible = (element: Element): boolean => {
-      const style = window.getComputedStyle(element);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
-
-      const rect = element.getBoundingClientRect();
-      // `sr-only`: бокс 1×1, текст обрезан — глазами его нет.
-      if (rect.width <= 1 && rect.height <= 1) return false;
-
-      const clip = style.getPropertyValue('clip');
-      if (/^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0(px)?\s*\)$/.test(clip)) return false;
-
-      const clipPath = style.getPropertyValue('clip-path');
-      if (clipPath.includes('inset(50%')) return false;
-
-      return true;
-    };
-
-    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (!node.nodeValue?.trim()) return NodeFilter.FILTER_REJECT;
-        const tag = node.parentElement?.tagName ?? '';
-        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      if (!parent) continue;
-
-      let visible = true;
-      for (let el: Element | null = parent; el && el !== main; el = el.parentElement) {
-        if (!isVisible(el)) {
-          visible = false;
-          break;
-        }
-      }
-      if (!visible) continue;
-
-      const block = parent.closest('p, h1, h2, h3, h4, h5, h6, li, button, a') ?? parent;
-      return (block as HTMLElement).innerText.replace(/\s+/g, ' ').trim();
-    }
-
-    return '';
-  });
-}
-
 uiDescribe('Название раздела — только в шапке оболочки (DESIGN.md §4)', () => {
-  test('в каждом разделе ровно один h1 (визуально скрыт), первый видимый текст — описание', async ({
+  test('в каждом разделе ровно один h1 (визуально скрыт), описание живёт подсказкой в шапке', async ({
     connectedPage,
   }) => {
     // Первый заход в dev-режиме компилируется Vite — пять разделов идут подряд.
@@ -229,11 +177,14 @@ uiDescribe('Название раздела — только в шапке об�
     await loginInBrowser(page);
 
     for (const section of SECTIONS) {
-      await test.step(`${section.path} — «${section.title}» скрыт, описание видно`, async () => {
+      await test.step(`${section.path} — «${section.title}» скрыт, описание в подсказке`, async () => {
         await page.goto(`${BASE_URL}${section.path}`);
 
         const main = page.getByRole('main');
         await expect(main, 'раздел отрисовался').toBeVisible({ timeout: 20_000 });
+        // Подсказка — клиентская (Vue-обработчики `pointermove`): до гидрации
+        // наведение ничего не откроет, а курсор уже будет стоять на названии.
+        await waitForHydration(page);
 
         // Ровно один `h1` на странице. Он остался ради структуры заголовков
         // (страница без `h1` — регресс доступности), но визуально скрыт.
@@ -258,43 +209,40 @@ uiDescribe('Название раздела — только в шапке об�
           `h1 «${section.title}» должен быть визуально скрыт (высота ${h1Box.height}px)`,
         ).toBeLessThanOrEqual(1.5);
 
-        // Заголовок живёт в шапке раздела — там же описание и кнопки действий.
-        const header = sectionHeader(page);
-        await expect(header, 'h1 должен лежать в <header> раздела').toHaveCount(1);
-
-        // Описание — единственный абзац в шапке. Метка-надзаголовок «Раздел»
-        // добавляла второй `<p>` над `h1` — именно её когда-то убрали.
-        const description = header.locator('p');
+        // Описания в контенте нет: текст ушёл подсказкой в шапку оболочки, и
+        // вернуть его на страницу — регресс (иначе он снова «первый абзац»).
         await expect(
-          description,
-          'в шапке раздела должен быть один абзац — описание',
-        ).toHaveCount(1);
-        await expect(description, 'описание видимо — это первый текст раздела').toBeVisible();
+          main.getByText(section.description),
+          `описание «${section.title}» не должно дублироваться в контенте`,
+        ).toHaveCount(0);
 
-        const descriptionText = normalize(await description.innerText());
-        expect(
-          descriptionText.length,
-          `описание раздела «${section.title}» должно быть содержательным`,
-        ).toBeGreaterThan(20);
-        expect(descriptionText, 'метки-надзаголовка «Раздел» нет').not.toBe('Раздел');
-        expect(
-          descriptionText.startsWith(section.title),
-          `описание не должно начинаться с названия раздела (дубль): «${descriptionText}»`,
-        ).toBe(false);
+        // Подсказка: наведение на название раздела в шапке оболочки.
+        const header = shellHeader(page);
+        await expect(header, 'шапка оболочки одна').toHaveCount(1);
+        const hint = header.locator('p[tabindex="0"]');
+        await expect(hint, `название «${section.title}» — триггер подсказки`).toHaveText(
+          section.title,
+        );
+        // Наводим мышью «как человек»: Playwright-овский `hover()` может не
+        // породить `pointermove` на триггере (reka открывает подсказку именно
+        // по нему), поэтому уводим курсор и приходим на название несколькими
+        // шагами.
+        const hintBox = await hint.boundingBox();
+        expect(hintBox, `название «${section.title}» видно`).not.toBeNull();
+        await page.mouse.move(4, 4);
+        await page.mouse.move(hintBox!.x + hintBox!.width / 2, hintBox!.y + hintBox!.height / 2, {
+          steps: 5,
+        });
+        await expect(
+          page.getByRole('tooltip'),
+          `подсказка «${section.title}» приходит из app-nav.ts`,
+        ).toContainText(section.description, { timeout: 10_000 });
 
-        // Первый видимый текст `<main>` — именно описание. Если бы название
-        // осталось видимым (крупный `h1` или абзац-дубль), здесь оказалось бы оно.
-        const firstVisible = await firstVisibleTextInMain(page);
-        expect(
-          firstVisible,
-          `первый видимый текст «${section.path}» — описание, а не название раздела`,
-        ).toBe(descriptionText);
-
-        // Кнопки действий остались на месте: снимали название, а не шапку.
+        // Кнопки действий остались строкой над контентом: снимали абзац, не шапку.
         if (section.action) {
           await expect(
-            header.getByRole(section.action.role, { name: section.action.name }),
-            `кнопка «${section.action.name}» в шапке раздела`,
+            main.getByRole(section.action.role, { name: section.action.name }),
+            `кнопка «${section.action.name}» над контентом`,
           ).toBeVisible();
         }
       });
@@ -349,7 +297,7 @@ uiDescribe('Название раздела — только в шапке об�
     await expect(page).toHaveTitle(`Карточки · ${brand}`);
   });
 
-  test('на 390 описание не обрезано, кнопки действий не наезжают на текст, горизонтального скролла нет', async ({
+  test('на 390 кнопки действий видны и не вылезают за экран, горизонтального скролла нет', async ({
     connectedPage,
   }) => {
     test.setTimeout(180_000);
@@ -368,36 +316,22 @@ uiDescribe('Название раздела — только в шапке об�
           .getByRole('heading', { level: 1 })
           .waitFor({ state: 'attached', timeout: 20_000 });
 
-        const description = sectionHeader(page).locator('p').first();
-        await expect(description, `описание «${section.title}» видно на 390`).toBeVisible();
-
-        // Описание переносится и укладывается в экран: без видимого `h1` оно
-        // начинается с верхнего края, и «схлопнуться» в ноль ему нельзя.
-        const textBox = await measure(description);
-        expect(textBox.width, 'описание занимает ширину колонки, а не схлопнулось').toBeGreaterThan(
-          100,
-        );
-        expect(textBox.x, 'описание начинается в пределах экрана').toBeGreaterThanOrEqual(0);
-        expect(
-          textBox.x + textBox.width,
-          `описание «${section.title}» не вылезает за правый край`,
-        ).toBeLessThanOrEqual(MOBILE.width + 1);
-
+        // Кнопки действий — первая видимая строка раздела: описания над ними
+        // больше нет, поэтому они не должны ни пропасть, ни уехать за край.
         if (section.action) {
-          const action = sectionHeader(page).getByRole(section.action.role, {
+          const action = main.getByRole(section.action.role, {
             name: section.action.name,
           });
           await expect(action, `кнопка «${section.action.name}» видна на 390`).toBeVisible();
 
-          // Выравнивание по описанию (`items-start`) не должно превращаться в
-          // наезд: на 390 кнопка уходит под текст, а не поверх него.
           const actionBox = await measure(action);
-          const overlaps =
-            actionBox.x < textBox.x + textBox.width &&
-            textBox.x < actionBox.x + actionBox.width &&
-            actionBox.y < textBox.y + textBox.height &&
-            textBox.y < actionBox.y + actionBox.height;
-          expect(overlaps, `на 390 «${section.action.name}» не наезжает на описание`).toBe(false);
+          expect(actionBox.width, 'кнопка не схлопнулась').toBeGreaterThan(0);
+          expect(actionBox.x, `«${section.action.name}» начинается в пределах экрана`)
+            .toBeGreaterThanOrEqual(0);
+          expect(
+            actionBox.x + actionBox.width,
+            `«${section.action.name}» не вылезает за правый край`,
+          ).toBeLessThanOrEqual(MOBILE.width + 1);
         }
 
         const overflow = await main.evaluate((el) => ({

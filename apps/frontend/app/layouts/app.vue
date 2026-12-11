@@ -12,13 +12,16 @@ import { useBranding } from '~/composables/useBranding';
  * Геометрия (числа — из макета):
  *   - корень занимает ровно видимую высоту окна (`h-[100svh]`) и не прокручивается;
  *   - контейнер `max-w-[104rem]` с отступом 14 / 16 / 20px и зазором 12 / 16px;
- *   - рейл — панель `surface-panel w-60 p-2.5`, всегда 240px на `lg+`;
+ *   - рейл — панель `surface-panel p-2.5`: 240px с подписями или 64px с иконками;
  *   - шапка — строка высотой по контенту, скролл живёт в `<main>`.
  *
- * Рейл на `lg+` всегда на месте и всегда развёрнут: состояний (свернуть в иконки,
- * спрятать) больше нет — макет их не предусматривает, а скрытый рейл уносил
- * навигацию из вида. На `<lg` рейл — выезжающая колонка: открывается «бургером»
- * в шапке, закрывается оверлеем, `Escape` и сменой маршрута.
+ * Рейл на `lg+` живёт в двух состояниях (cookie `shell_rail`, SSR-safe):
+ * `expanded` — 240px с подписями, `icons` — 64px, только значки (подписи
+ * остаются в `sr-only` и в тултипах справа). Переключает шеврон вверху рейла
+ * или `Cmd/Ctrl+B`. Третьего состояния — «спрятать совсем» — нет: макет его не
+ * предусматривает, а скрытый рейл уносит навигацию из вида.
+ * На `<lg` рейл — выезжающая колонка, всегда развёрнутая: открывается
+ * «бургером» в шапке, закрывается оверлеем, `Escape` и сменой маршрута.
  *
  * В шапке слева — название текущего раздела (по маршруту, из `APP_SECTIONS` или
  * личных/сервисных ссылок) и дата дня, справа — вход в палитру команд, тема и
@@ -38,8 +41,38 @@ const { user, isAdmin, logout } = useAuth();
 const { title: brandTitle, subtitle: brandSubtitle } = useBranding();
 const { isDark, toggle } = useThemeMode();
 
-/** Рейл на телефоне — выезжающая колонка (`lg+` — постоянная, состояние не нужно). */
+/** Рейл на телефоне — выезжающая колонка (`lg+` — постоянная, см. `railCollapsed`). */
 const railOpen = ref(false);
+
+/**
+ * Свёрнутый рейл на `lg+`: 240px с подписями ↔ 64px с одними значками.
+ *
+ * Хранится в cookie, а не в localStorage: cookie видит и сервер, и клиент,
+ * поэтому страница приходит уже в нужной ширине — без «прыжка» после гидрации
+ * (`DESIGN.md` §7, как тема и настройки чтения). Значение чужое/старое (в
+ * прежней версии оболочки было ещё состояние `hidden`) читается как
+ * `expanded` — миграция не нужна.
+ */
+const RAIL_COOKIE = 'shell_rail';
+const railCookie = useCookie<'expanded' | 'icons'>(RAIL_COOKIE, {
+  default: () => 'expanded',
+  sameSite: 'lax',
+  path: '/',
+  maxAge: 60 * 60 * 24 * 365,
+});
+
+const railCollapsed = computed<boolean>({
+  get: () => railCookie.value === 'icons',
+  set: (collapsed) => {
+    railCookie.value = collapsed ? 'icons' : 'expanded';
+  },
+});
+
+/** Шеврон вверху рейла и `Cmd/Ctrl+B`: свёрнутый ↔ развёрнутый. */
+function toggleRail(): void {
+  railCollapsed.value = !railCollapsed.value;
+}
+
 /** «Бургер» в шапке: после закрытия drawer фокус возвращается на него. */
 const railButton = useTemplateRef<{ $el: HTMLElement }>('rail-button');
 /** Палитра команд (Cmd+K / Ctrl+K). */
@@ -59,7 +92,13 @@ const serviceLinks = computed<AppNavItem[]>(() => [
  * и из виджета на «Дашборде», а не постоянным пунктом в списке разделов курса.
  */
 const accountLinks: AppNavItem[] = [
-  { label: 'Прогресс', icon: 'i-lucide-line-chart', to: '/progress' },
+  {
+    label: 'Прогресс',
+    icon: 'i-lucide-line-chart',
+    to: '/progress',
+    description:
+      'Что уже получается и что стоит подтянуть. Считается само по вашим занятиям, повторениям и сочинениям — отмечать ничего не нужно.',
+  },
 ];
 
 const brandTagline = computed(() => brandSubtitle.value || 'Личный репетитор');
@@ -108,6 +147,15 @@ const currentSection = computed<AppNavItem | undefined>(() =>
 );
 
 const sectionLabel = computed(() => currentSection.value?.label ?? brandTitle.value);
+
+/**
+ * Описание текущего раздела для подсказки в шапке.
+ *
+ * Текст живёт в `APP_SECTIONS`/`accountLinks` (`app-nav.ts`), а не первым
+ * абзацем страницы: один источник на рейл, палитру и шапку. У «Дашборда» и
+ * сервисных страниц описания нет — тогда подсказки просто не рендерим.
+ */
+const sectionDescription = computed(() => currentSection.value?.description);
 
 /**
  * Дата дня по-русски: «Среда, 3 декабря».
@@ -183,7 +231,8 @@ const paletteGroups = computed<PaletteGroup[]>(() => {
  *
  * `meta_k` в Nuxt UI сам превращается в Ctrl+K на не-Mac: своих слушателей
  * `keydown` не пишем. `usingInput: true` — чтобы сочетание срабатывало и из
- * поля ввода.
+ * поля ввода. `meta_b` (Cmd/Ctrl+B) сворачивает рейл до иконок и обратно —
+ * то же, что шеврон вверху рейла; в полях ввода не перехватывается.
  *
  * `escape` объявлен **только пока открыт мобильный drawer**, и это не
  * оптимизация: Nuxt UI на каждом совпадении делает `preventDefault()`, а
@@ -204,6 +253,7 @@ const shortcuts = computed<LayoutShortcuts>(() => {
       },
       usingInput: true,
     },
+    meta_b: { handler: () => toggleRail() },
   };
   if (railOpen.value) config.escape = { handler: () => closeRail() };
   return config;
@@ -260,33 +310,66 @@ onUnmounted(() => {
 
     <div class="mx-auto flex h-full w-full max-w-[104rem] gap-3 p-3.5 sm:p-4 lg:gap-4 lg:p-5">
       <!--
-        Рейл: на `lg+` — постоянная колонка 240px на всю высоту контейнера,
-        ниже `lg` — выезжающая панель по кнопке в шапке. `visibility` (а не
-        только сдвиг) нужна на телефоне: пункты закрытой колонки не должны
-        ловить Tab; на `lg+` рейл виден всегда.
+        Рейл: на `lg+` — постоянная колонка на всю высоту контейнера (240px
+        с подписями или 64px с иконками, cookie `shell_rail`), ниже `lg` —
+        выезжающая панель по кнопке в шапке. `visibility` (а не только сдвиг)
+        нужна на телефоне: пункты закрытой колонки не должны ловить Tab; на
+        `lg+` рейл виден всегда.
       -->
       <aside
         id="app-rail"
-        class="surface-panel fixed inset-y-3.5 left-3.5 z-50 flex w-60 shrink-0 flex-col p-2.5 transition-transform duration-200 lg:visible lg:static lg:inset-auto lg:z-auto lg:h-full lg:translate-x-0"
-        :class="railOpen ? 'visible translate-x-0' : 'invisible -translate-x-[110%]'"
+        class="surface-panel fixed inset-y-3.5 left-3.5 z-50 flex w-60 shrink-0 flex-col p-2.5 transition-[transform,width] duration-200 lg:visible lg:static lg:inset-auto lg:z-auto lg:h-full lg:translate-x-0"
+        :class="[
+          railOpen ? 'visible translate-x-0' : 'invisible -translate-x-[110%]',
+          railCollapsed ? 'lg:w-16' : 'lg:w-60',
+        ]"
       >
-        <!-- Бренд: знак 32×32 и две строки подписи -->
+        <!--
+          Верх рейла: бренд и шеврон сворачивания. Шеврон стоит на строке
+          заголовка «Разделы» (а не рядом с брендом): в 240px бренду и без него
+          тесно, и название не должно терять ширину из-за кнопки.
+        -->
         <NuxtLink
           to="/"
           class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 short:py-1"
+          :class="railCollapsed ? 'lg:justify-center lg:px-0' : ''"
         >
           <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-inverted">
             <UIcon name="i-lucide-notebook-pen" class="size-4" aria-hidden="true" />
           </span>
-          <span class="min-w-0">
+          <!-- Подпись не удаляется из DOM: в свёрнутом виде она остаётся
+               доступным именем ссылки (`sr-only`). -->
+          <span class="min-w-0" :class="railCollapsed ? 'lg:sr-only' : ''">
             <span class="block truncate text-sm font-semibold text-highlighted">{{ brandTitle }}</span>
             <span class="block truncate text-xs text-muted">{{ brandTagline }}</span>
           </span>
         </NuxtLink>
 
-        <p class="mt-4 px-2.5 text-xs font-medium uppercase tracking-wider text-muted short:mt-3">
-          Разделы
-        </p>
+        <div
+          class="mt-4 flex items-center justify-between gap-1 pl-2.5 pr-1 short:mt-3"
+          :class="railCollapsed ? 'lg:justify-center lg:px-0' : ''"
+        >
+          <p
+            class="text-xs font-medium uppercase tracking-wider text-muted"
+            :class="railCollapsed ? 'lg:sr-only' : ''"
+          >
+            Разделы
+          </p>
+
+          <!-- Шеврон есть только на `lg+`: на телефоне рейл — drawer, и он всегда
+               развёрнут (сворачивать нечего). 36×36 — порог тап-таргета
+               `DESIGN.md` §5. -->
+          <UButton
+            :icon="railCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-left'"
+            class="hidden shrink-0 lg:inline-flex"
+            color="neutral"
+            variant="ghost"
+            size="lg"
+            :aria-label="railCollapsed ? 'Развернуть меню' : 'Свернуть меню до иконок'"
+            :aria-expanded="!railCollapsed"
+            @click="toggleRail"
+          />
+        </div>
 
         <nav class="mt-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto" aria-label="Разделы приложения">
           <!--
@@ -296,41 +379,76 @@ onUnmounted(() => {
             Tab. Активный пункт помечен и цветом, и `aria-current`.
           -->
           <template v-for="section in APP_SECTIONS" :key="section.label">
-            <NuxtLink
+            <UTooltip
               v-if="section.to"
-              :to="section.to"
-              :aria-current="isActive(section.to) ? 'page' : undefined"
-              class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
-              :class="isActive(section.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted'"
+              :text="section.label"
+              :content="{ side: 'right' }"
+              :disabled="!railCollapsed"
             >
-              <UIcon :name="section.icon" class="size-4 shrink-0" aria-hidden="true" />
-              <span class="truncate">{{ section.label }}</span>
-            </NuxtLink>
+              <NuxtLink
+                :to="section.to"
+                :aria-current="isActive(section.to) ? 'page' : undefined"
+                class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
+                :class="[
+                  isActive(section.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted',
+                  railCollapsed ? 'lg:h-9 lg:justify-center lg:px-0' : '',
+                ]"
+              >
+                <UIcon :name="section.icon" class="size-4 shrink-0" aria-hidden="true" />
+                <span class="truncate" :class="railCollapsed ? 'lg:sr-only' : ''">{{ section.label }}</span>
+              </NuxtLink>
+            </UTooltip>
 
-            <span
+            <UTooltip
               v-else
-              class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-muted short:py-1.5"
+              :text="`${section.label} — скоро`"
+              :content="{ side: 'right' }"
+              :disabled="!railCollapsed"
             >
-              <UIcon :name="section.icon" class="size-4 shrink-0" aria-hidden="true" />
-              <span class="truncate">{{ section.label }}</span>
-              <UBadge class="ml-auto" color="neutral" variant="subtle" size="sm">скоро</UBadge>
-            </span>
+              <span
+                class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-muted short:py-1.5"
+                :class="railCollapsed ? 'lg:h-9 lg:justify-center lg:px-0' : ''"
+              >
+                <UIcon :name="section.icon" class="size-4 shrink-0" aria-hidden="true" />
+                <span class="truncate" :class="railCollapsed ? 'lg:sr-only' : ''">{{ section.label }}</span>
+                <!-- Бейдж «скоро» в 44px полезной ширины нечитаем: в свёрнутом
+                     виде остаётся только значок, а «скоро» приходит в тултипе. -->
+                <UBadge
+                  class="ml-auto"
+                  :class="railCollapsed ? 'lg:hidden' : ''"
+                  color="neutral"
+                  variant="subtle"
+                  size="sm"
+                >
+                  скоро
+                </UBadge>
+              </span>
+            </UTooltip>
           </template>
 
           <!-- Сервисные ссылки: витрина вида и админка -->
           <div class="my-2 h-px bg-border" />
 
-          <NuxtLink
+          <UTooltip
             v-for="link in serviceLinks"
             :key="link.to"
-            :to="link.to"
-            :aria-current="isActive(link.to) ? 'page' : undefined"
-            class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
-            :class="isActive(link.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted'"
+            :text="link.label"
+            :content="{ side: 'right' }"
+            :disabled="!railCollapsed"
           >
-            <UIcon :name="link.icon" class="size-4 shrink-0" aria-hidden="true" />
-            <span class="truncate">{{ link.label }}</span>
-          </NuxtLink>
+            <NuxtLink
+              :to="link.to"
+              :aria-current="isActive(link.to) ? 'page' : undefined"
+              class="surface-hover flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none short:py-1.5"
+              :class="[
+                isActive(link.to) ? 'bg-primary-soft font-medium accent-on-soft' : 'text-muted hover:text-highlighted',
+                railCollapsed ? 'lg:h-9 lg:justify-center lg:px-0' : '',
+              ]"
+            >
+              <UIcon :name="link.icon" class="size-4 shrink-0" aria-hidden="true" />
+              <span class="truncate" :class="railCollapsed ? 'lg:sr-only' : ''">{{ link.label }}</span>
+            </NuxtLink>
+          </UTooltip>
         </nav>
 
         <!--
@@ -345,7 +463,14 @@ onUnmounted(() => {
             :content="{ align: 'start', side: 'top' }"
             :ui="{ item: 'min-h-9' }"
           >
-            <UButton color="neutral" variant="ghost" size="lg" block class="justify-start">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="lg"
+              block
+              class="justify-start"
+              :class="railCollapsed ? 'lg:justify-center lg:px-0' : ''"
+            >
               <span class="sr-only">Меню профиля:</span>
               <span
                 class="flex size-7 shrink-0 items-center justify-center rounded-full bg-elevated text-xs font-medium text-highlighted"
@@ -353,7 +478,7 @@ onUnmounted(() => {
               >
                 {{ userInitial }}
               </span>
-              <span class="min-w-0 text-left">
+              <span class="min-w-0 text-left" :class="railCollapsed ? 'lg:sr-only' : ''">
                 <span class="block truncate text-sm text-highlighted">{{ user?.login ?? 'Вы вошли' }}</span>
                 <span class="block truncate text-xs text-muted">{{ userRoleLabel }}</span>
               </span>
@@ -364,10 +489,11 @@ onUnmounted(() => {
 
       <div class="flex h-full min-w-0 flex-1 flex-col gap-3 lg:gap-4">
         <!--
-          Шапка — строка, а не карточка: слева раздел и дата, справа поиск,
+          Шапка — панель (`surface-panel`, как рейл и карточки: радиус 28px,
+          та же плотность и стекло): слева раздел и дата, справа поиск, вид,
           тема и аватар. Название — `p`: `h1` остаётся в контенте страницы.
         -->
-        <header class="flex shrink-0 items-center gap-2">
+        <header class="surface-panel flex shrink-0 items-center gap-2 px-4 py-2">
           <UButton
             ref="rail-button"
             class="lg:hidden"
@@ -382,7 +508,28 @@ onUnmounted(() => {
           />
 
           <div class="min-w-0">
-            <p class="truncate text-sm font-medium text-highlighted">{{ sectionLabel }}</p>
+            <!--
+              Название раздела — и есть триггер подсказки: наведение (и фокус с
+              клавиатуры) показывает, что это за экран. Текст — `description` из
+              `app-nav.ts`, тот же, что раньше был первым абзацем страницы.
+              Отдельной кнопки-«ⓘ» нет: она делала строку на 16px выше и
+              разъезжались высоты шапки между разделами.
+            -->
+            <UTooltip
+              v-if="sectionDescription"
+              :text="sectionDescription"
+              :content="{ side: 'bottom', align: 'start' }"
+              :ui="{ content: 'max-w-xs h-auto items-start', text: 'whitespace-normal' }"
+              :delay-duration="200"
+            >
+              <p
+                tabindex="0"
+                class="truncate rounded text-sm font-medium text-highlighted focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+              >
+                {{ sectionLabel }}
+              </p>
+            </UTooltip>
+            <p v-else class="truncate text-sm font-medium text-highlighted">{{ sectionLabel }}</p>
             <p class="hidden truncate text-xs text-muted sm:block">{{ todayLabel }}</p>
           </div>
 

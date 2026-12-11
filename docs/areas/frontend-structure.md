@@ -56,7 +56,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
 │   ├── layouts/
 │   │   ├── default.vue         # Шапка публичных страниц (Nuxt UI: UButton, UColorModeButton)
-│   │   ├── app.vue             # Оболочка авторизованного по макету: рейл 240 + шапка-строка + Cmd+K + «активность» (см. «Оболочка»)
+│   │   ├── app.vue             # Оболочка: рейл 240/64 + шапка-панель + Cmd+K + «активность» (см. «Оболочка»)
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
@@ -68,7 +68,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle
-│   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem, TodayDrillCard
+│   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -177,8 +177,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 | Что | Токены | Классы (ставятся на `<html>`) |
 |---|---|---|
-| Заливка поверхностей и её плотность | `--surface-fill`, `--surface-fill-alpha`, `--surface-row-alpha` (= `calc(--surface-fill-alpha * 0.72)`), `--surface-panel-bg` = `--surface-fill`, `--surface-row-bg` | `fill-theme`, `fill-mist`, `fill-sand`, `fill-mint`, `fill-lilac` (светлая), `fill-graphite`, `fill-night`, `fill-pine`, `fill-plum` (тёмная) |
-| Полупрозрачные поверхности («стекло») | те же | `.surface-glass` (на корне; панель — `blur(24px)`, строка — `blur(12px)`) |
+| Заливка поверхностей и её плотность | `--surface-fill`, `--surface-fill-alpha`, `--surface-row-alpha` (= `calc(--surface-fill-alpha * 0.72)`), `--surface-fill-a` (= `color-mix` заливки с плотностью), `--surface-panel-bg` = `--surface-fill`, `--surface-row-bg` | `fill-theme`, `fill-mist`, `fill-sand`, `fill-mint`, `fill-lilac` (светлая), `fill-graphite`, `fill-night`, `fill-pine`, `fill-plum` (тёмная) |
+| Полупрозрачные поверхности («стекло») | те же | `.surface-glass` (на корне; панель и `.surface-fill` — `blur(24px)`, строка — `blur(12px)`, поля ввода/селекты — `blur(12px)`); плотность берут панель, строка, карточка `UCard` (outline), `.surface-fill` и поля ввода; поповеры/модалки/меню остаются сплошными |
 | Цвет холста | `--wash-a`, `--wash-b`, `--page-bg-tint`, `--page-bg-tint-mix` | `wash-plain`, `wash-lavender`, `wash-mint`, `wash-sand`, `wash-sky`, `wash-graphite` (светлая), `wash-indigo`, `wash-pine`, `wash-amber`, `wash-berry` (тёмная) + `.page-bg-tint` |
 | Узоры фона | `--pattern-opacity`, `--wash-a` (краска) | `pattern-dots`, `pattern-grid`, `pattern-diagonal`, `pattern-rings`, `pattern-grain` + базовый `.pattern` (opacity + `pointer-events: none`) |
 | Акцент | `--accent-ink`, `--accent-solid` (+ `--ui-primary`) | `accent-indigo`, `accent-teal`, `accent-green`, `accent-brown`, `accent-orange`, а также `.accent-ink` (текст) и `.accent-solid` (залитая кнопка) |
@@ -316,17 +316,24 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 ## Оболочка приложения (layout `app`, рейл, палитра команд)
 
 Рабочее место авторизованного — по макету `/preview` (`mockup_shell_layout`): слева
-постоянный рейл 240px с разделами курса, сверху шапка-строка (раздел и дата слева,
+рейл 240px (свёрнутый — 64px) с разделами курса, сверху шапка-панель (раздел и дата слева,
 поиск, тема и аватар справа). Прокручивается только контент (`<main>`), шапка и рейл
 неподвижны. Своих колонок у оболочки нет: виджет «Активность за неделю» живёт только
 на главной (`/`, задача `week_activity_home_only`). Гость на тех же маршрутах видит
 прежний публичный вид — маршрут один, вид разный.
 
+**Dev-стенд = продукт: Nuxt DevTools отключён** (`devtools: { enabled: false }`
+в `nuxt.config.ts`). Онбординг DevTools держал в `<body>` абсолютную подсветку,
+которая вылезала за низ окна и давала `documentElement.scrollHeight` на 24px
+больше окна — при полностью помещающемся контенте появлялась полоса прокрутки
+страницы. В проде этого узла нет, поэтому отключаем и в dev (e2e-хелперы
+`hideDevOverlay` остаются на случай, если DevTools включат обратно).
+
 | Файл | Роль |
 |---|---|
-| `layouts/app.vue` | композиция оболочки: рейл, шапка-строка, контент, вызов палитры |
+| `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры |
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
-| `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи раздела: из `APP_SECTIONS` её берут рейл, шапка-строка и палитра команд, поэтому название меняется одной строкой. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись |
+| `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) и там **гибкий по высоте**: корень `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1` с полом 96px (`week_activity_panel_scale`, подробности — ниже) |
 | `components/today/*` | Экран «Дашборд» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
@@ -346,7 +353,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   занимает остаток экрана (`min-h-0 flex-1 overflow-y-auto`), поэтому корень
   `components/today/Dashboard.vue` — `flex min-h-0 flex-col gap-3 lg:h-full
   lg:gap-4 short:gap-2` (`lg:h-full`, а не `h-full`: ниже `lg` высота
-  свободная, иначе флекс сжимал бы панель вместо прокрутки страницы); приветствие, карточка `ProgressTodayDrillCard` и
+  свободная, иначе флекс сжимал бы панель вместо прокрутки страницы); приветствие и
   `TodayStats` — `shrink-0` (высоту диктует содержимое); панель —
   `grid lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]
   lg:overflow-hidden`
@@ -405,14 +412,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `WeekActivity`) меняют `py-3 … sm:px-5` на `short:py-2`, `Word` и
   `WeakSpots` дополнительно сжимают интервалы (`short:mt-1.5/2`,
   `short:space-y-2`), полоса показателей (`TodayStats`) — тоже `short:py-2`.
-  **Карточка отработки (`components/progress/TodayDrillCard.vue`) компактна на
-  всех высотах** — `short`-варианта у неё нет: `UCard` с `:ui.body` = `py-2.5
-  sm:py-2.5` (≈62px по высоте), заголовок `text-sm`, а поясняющего абзаца в
-  разметке нет вовсе (его удалили: он забирал у панели ~56px, которых на
-  1440×900 не хватало «Активности за неделю»). Действия остаются: «Начать»
-  (`/progress/drill/:topic`) и «Прогресс» (`/progress`) — сжимаются отступ и
-  необязательный текст, а не кнопка (`DESIGN.md` §5). Порядок в CSS
-  предсказуем и проверен по собранному `entry.*.css`: блок
+  Порядок классов в CSS предсказуем и проверен по собранному `entry.*.css`: блок
   `@media (height<=820px)` идёт после брейкпоинтов (`sm` — `@media
   (width>=40rem)`), поэтому `short:py-*` перекрывает `sm:p-*`. Обратное
   (полагаться на `!important` или на порядок классов в атрибуте) не нужно.
@@ -425,13 +425,16 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   рейл и палитра подхватывают сами.
 - **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
   `/reading/12` подсвечивает «Чтение» (у самих страниц название раздела — скрытый `h1`).
-- **Шапка — строка** (`mockup_shell_layout`): слева название текущего раздела (по
-  маршруту, `<p>` — в контенте название не дублируется, там скрытый `h1`) и дата
-  дня по-русски (`Среда, 3 декабря`;
+- **Шапка — панель** (`surface-panel px-4 py-2`, 54px на всех разделах): слева
+  название текущего раздела (по маршруту, `<p tabindex="0">` — наведение и фокус
+  показывают описание раздела подсказкой; в контенте название не дублируется, там
+  скрытый `h1`) и дата дня по-русски (`Среда, 3 декабря`;
   строку считает сервер и передаёт через `useState` — гидрация без рассинхрона),
   справа поле поиска (`surface-row` 208px, `⌘K` открывает ту же палитру), кнопка
   «Настройки вида» (`ThemePanel`, `i-lucide-sliders-horizontal`), `ThemeToggle` и
-  аватар 32px. `Escape` в оболочке объявлен **только пока открыт мобильный drawer**
+  аватар 32px. Высота строки — высота текста: иконочных кнопок 36px рядом с
+  названием нет (с ними шапка «прыгала» между разделами, `page-titles`-регрессия
+  держится в `shell-rail.spec.ts`). `Escape` в оболочке объявлен **только пока открыт мобильный drawer**
   (`usingInput`): `defineShortcuts` на совпадении делает `preventDefault()`, и безусловный
   обработчик съедал `Escape` у слоёв reka-ui — панель «Настройки вида» не закрывалась
   с клавиатуры. Пока закрывать нечего, `Escape` остаётся поповерам.
@@ -440,23 +443,29 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   открывается с него, поэтому выход ровно в одном месте.
 - **Заголовок страницы — один и скрытый** (`pages_single_title`, `section_remove_visible_title`):
   в пяти разделах (`/reading`, `/chat`, `/cards`, `/dictionary`, `/progress`) `h1`
-  с названием остаётся в DOM, но визуально скрыт (`sr-only`), а первый видимый
-  текст — одна строка описания (`max-w-xl text-sm text-muted`): ритм
-  **описание → 16px (`space-y-4`) → контент**, крупного названия над описанием нет
-  (оно уже в шапке оболочки, `DESIGN.md` §4). Метки-надзаголовка «Раздел» тоже нет.
-  Кнопки в шапке контента (`Добавить слово`, `Настройки профиля`, `К занятиям`)
-  выровнены по описанию (`items-start`) и остаются на месте. У вложенных экранов
+  с названием остаётся в DOM, но визуально скрыт (`sr-only`); видимого
+  абзаца-описания в контенте нет — название **и** описание живут в шапке оболочки
+  (`description` в `utils/app-nav.ts` → подсказка у названия). Ритм страницы —
+  **контент → 16px (`space-y-4`) → контент**, метки-надзаголовка «Раздел» нет.
+  Кнопки действий (`Добавить слово`, `Настройки профиля`, `К занятиям`) остаются
+  отдельной строкой над контентом, прижаты вправо (`ml-auto`). У вложенных экранов
   (`reading/[id]`, `chat/[id]`, `progress/drill/[topic]`) `h1` видимый и крупный —
   там это имя книги/занятия/темы, а не раздела. `title` вкладки —
   `<Раздел> · <бренд>`, бренд — из `useBranding().title` (`BRAND_TITLE`, не хардкод);
   у вложенных экранов — по содержимому: `Чтение · <книга> · <бренд>`,
   `<название занятия> · <бренд>`, `Прогресс · <тема> · <бренд>`.
-- **Рейл всегда виден на `lg+` и всегда 240px** (`surface-panel w-60 p-2.5`): состояний
-  (свернуть в иконки, спрятать) и cookie `shell_rail` больше нет — скрытый рейл уносил
-  навигацию из вида, а макет его постоянный. На `<lg` рейл — выезжающая колонка
-  (`fixed left-3.5 inset-y-3.5`): открывается «бургером» в шапке, закрывается оверлеем,
-  `Escape` и сменой маршрута, фокус возвращается на «бургер». `visibility` на телефоне
-  нужна, чтобы пункты закрытой колонки не ловили Tab.
+- **Рейл на `lg+`: два состояния** (`surface-panel p-2.5`) — `expanded` 240px
+  (`lg:w-60`) и `icons` 64px (`lg:w-16`). Переключают шеврон на строке «Разделы»
+  (`aria-expanded`, подпись «Свернуть меню до иконок» / «Развернуть меню») и
+  `Cmd/Ctrl+B` (`meta_b` в `defineShortcuts`). Состояние — cookie `shell_rail`
+  (`expanded`/`icons`, год, `sameSite=lax`), читается на сервере, поэтому ширина
+  приходит уже нужной (чужое/старое значение = `expanded`). В свёрнутом виде
+  подписи — `sr-only` + тултип справа, бейдж «скоро» скрыт (текст уходит в
+  тултип), пункты центрированы при той же высоте 36px, профиль — только аватар.
+  Третьего состояния («спрятать») нет. На `<lg` рейл — выезжающая колонка
+  (`fixed left-3.5 inset-y-3.5`) и всегда развёрнут: открывается «бургером» в шапке,
+  закрывается оверлеем, `Escape` и сменой маршрута, фокус возвращается на «бургер».
+  `visibility` на телефоне нужна, чтобы пункты закрытой колонки не ловили Tab.
 - **Геометрия и скролл:** корень оболочки `h-[100svh] overflow-hidden`, контейнер
   `mx-auto max-w-[104rem] p-3.5 sm:p-4 lg:p-5 gap-3 lg:gap-4`, прокручивается только
   `<main class="overflow-y-auto">`. Корневые обёртки страниц поэтому без `mx-auto max-w-*`:
@@ -482,8 +491,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `components/dictionary/`, типы — `utils/lexemes.ts`, подписи и пределы —
   `utils/dictionary.ts`, API — `docs/areas/lexemes.md`.
 - **Два лимита тем на «Дашборде» — не один:** `focus` (`progress.focus`) — темы для
-  отработок, их по правилу D29 **не больше двух** (на бэке `FOCUS_MAX = 2`; в нём
-  живут карточка `ProgressTodayDrillCard` и экран `/progress`), а витрина «Что
+  отработок, их по правилу D29 **не больше двух** (на бэке `FOCUS_MAX = 2`; он
+  кормит экран `/progress` и его отработки), а витрина «Что
   подтянуть» — **top-3 по `progress.topics`**: это витрина частот, у неё свой лимит
   (`WEAK_SPOTS_COUNT`), и на `focus` она не опирается — иначе две строки и прочерк
   вместо третьей ошибки. Числа берутся из ответа `/api/progress`, на клиенте ничего
@@ -491,7 +500,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   источник строк витрины. Подробности агрегатов — `docs/areas/errors.md`.
 - **Раздел «Прогресс» в рейле не появляется намеренно** (D29: прогресс смотрят по
   запросу): входы — пункт «Прогресс» в меню профиля (низ рейла в `layouts/app.vue`, на
-  телефоне — аватар в шапке) и карточка «Отработать 5 минут» на «Дашборде». `/progress` — сводка (три навыка с
+  телефоне — аватар в шапке); блока «Отработка дня» на «Дашборде» нет — его сняли
+  по решению владельца (в макете `/preview` такого раздела не было). `/progress` — сводка (три навыка с
   изменением за месяц, строка недели, счётчики), список тем (спарклайн, статус
   без «красных двоек», первые две — в фокусе, остальные под «Показать все») и
   деталь темы с примерами `excerpt → correction`; `/progress/drill/:topic` —

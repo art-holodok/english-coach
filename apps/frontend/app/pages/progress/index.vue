@@ -76,25 +76,21 @@ function toggleTopic(code: string): void {
 </script>
 
 <template>
-  <!-- Ритм DESIGN.md §4: описание → 16px (space-y-4) → контент. Название раздела
-       живёт в шапке оболочки, в контенте остаётся только скрытый `h1`. -->
+  <!-- Название и описание раздела живут в шапке оболочки (подсказка у названия):
+       в контенте остаётся только скрытый `h1` для структуры и скринридера. -->
   <div class="w-full space-y-4">
-    <!-- Один `h1` раздела, визуально скрытый; первый видимый текст — описание.
-         Кнопка действия выровнена по описанию (items-start), а не по заголовку. -->
-    <header>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <h1 class="sr-only">Прогресс</h1>
-          <p class="max-w-xl text-sm text-muted">
-            Что уже получается и что стоит подтянуть. Считается само по вашим занятиям,
-            повторениям и сочинениям — отмечать ничего не нужно.
-          </p>
-        </div>
-
-        <UButton to="/chat" color="neutral" variant="outline" size="lg" icon="i-lucide-message-circle">
-          К занятиям
-        </UButton>
-      </div>
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="sr-only">Прогресс</h1>
+      <UButton
+        class="ml-auto"
+        to="/chat"
+        color="neutral"
+        variant="outline"
+        size="lg"
+        icon="i-lucide-message-circle"
+      >
+        К занятиям
+      </UButton>
     </header>
 
     <!-- Загрузка: скелетоны той же формы, что и сводка с темами -->

@@ -359,22 +359,14 @@ defineShortcuts(pageShortcuts);
 </script>
 
 <template>
-  <!-- Ритм DESIGN.md §4: описание → 16px (space-y-4) → контент. Название раздела
-       живёт в шапке оболочки, в контенте остаётся только скрытый `h1`. -->
+  <!-- Название и описание раздела живут в шапке оболочки (подсказка у названия):
+       в контенте остаётся только скрытый `h1` для структуры и скринридера. -->
   <div class="w-full space-y-4">
-    <!-- Один `h1` раздела, визуально скрытый; первый видимый текст — описание.
-         Кнопка действия выровнена по описанию (items-start), а не по заголовку. -->
-    <header>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <h1 class="sr-only">Словарь</h1>
-          <p class="max-w-xl text-sm text-muted">
-            Слова и фразы, которые вы сохранили из книг и добавили сами. Отсюда они
-            уходят в повторение: слово с переводом сразу получает карточки.
-          </p>
-        </div>
-        <UButton size="lg" icon="i-lucide-plus" @click="openCreate">Добавить слово</UButton>
-      </div>
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="sr-only">Словарь</h1>
+      <UButton class="ml-auto" size="lg" icon="i-lucide-plus" @click="openCreate">
+        Добавить слово
+      </UButton>
     </header>
 
     <!-- Счётчики: всего / новые / в повторении / освоенные -->

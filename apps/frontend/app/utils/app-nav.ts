@@ -22,15 +22,47 @@ export interface AppNavItem {
   to?: string;
   /** Раздел ещё не реализован: пункт неактивен, в палитре его нет. */
   soon?: boolean;
+  /**
+   * Короткое описание раздела — одна-две фразы «зачем этот экран».
+   *
+   * Живёт здесь, а не первым абзацем страницы: описание показывает шапка
+   * оболочки (подсказка у названия раздела), поэтому текст один на всё
+   * приложение (рейл, палитра, шапка) и не дублируется на экранах.
+   */
+  description?: string;
 }
 
 /** Разделы приложения по порядку (как в макете `/preview`). */
 export const APP_SECTIONS: AppNavItem[] = [
   { label: 'Дашборд', icon: 'i-lucide-sparkles', to: '/' },
-  { label: 'Чтение', icon: 'i-lucide-book-open', to: '/reading' },
-  { label: 'Занятия', icon: 'i-lucide-message-circle', to: '/chat' },
-  { label: 'Карточки', icon: 'i-lucide-layers', to: '/cards' },
-  { label: 'Словарь', icon: 'i-lucide-library-big', to: '/dictionary' },
+  {
+    label: 'Чтение',
+    icon: 'i-lucide-book-open',
+    to: '/reading',
+    description:
+      'Книги на английском с сохранением позиции: продолжайте с того места, где остановились, — на любом устройстве.',
+  },
+  {
+    label: 'Занятия',
+    icon: 'i-lucide-message-circle',
+    to: '/chat',
+    description:
+      'Разговор с репетитором текстом: он знает ваш уровень, цели и частые ошибки, поэтому новое занятие продолжает прошлое, а не начинается с нуля.',
+  },
+  {
+    label: 'Карточки',
+    icon: 'i-lucide-layers',
+    to: '/cards',
+    description:
+      'Повторение слов из чтения с интервалами: то, что помните, вернётся позже, трудное — раньше. Оценка одна, расписание считает алгоритм.',
+  },
+  {
+    label: 'Словарь',
+    icon: 'i-lucide-library-big',
+    to: '/dictionary',
+    description:
+      'Слова и фразы, которые вы сохранили из книг и добавили сами. Отсюда они уходят в повторение: слово с переводом сразу получает карточки.',
+  },
   { label: 'Упражнения', icon: 'i-lucide-pen-line', soon: true },
   { label: 'Сочинения', icon: 'i-lucide-feather', soon: true },
   { label: 'План', icon: 'i-lucide-calendar-check', soon: true },

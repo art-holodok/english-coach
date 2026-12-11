@@ -640,14 +640,15 @@ uiDescribe('Раздел «Словарь» /dictionary (UI)', () => {
       await page.waitForURL(/\/dictionary$/, { timeout: 15_000 });
       // Заголовок раздела визуально скрыт (`sr-only`, `section_remove_visible_title.md`),
       // поэтому `toBeVisible()` здесь не годится: проверяем наличие и текст `h1`,
-      // а готовность экрана ловим по описанию — оно первый видимый текст раздела.
+      // а готовность экрана ловим по кнопке действия — описание живёт подсказкой
+      // в шапке оболочки (`app-nav.ts`), в контенте его нет.
       await expect(page.getByRole('heading', { level: 1, name: 'Словарь' })).toHaveText(
         'Словарь',
         { timeout: 15_000 },
       );
       await expect(
-        page.getByRole('main').getByText(/Слова и фразы, которые вы сохранили/),
-        'описание раздела «Словарь» отрисовано',
+        page.getByRole('main').getByRole('button', { name: 'Добавить слово' }),
+        'кнопка раздела «Словарь» отрисована',
       ).toBeVisible({ timeout: 15_000 });
       await waitForHydration(page);
 

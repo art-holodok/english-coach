@@ -2,8 +2,8 @@ import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 import axios from 'axios';
 
-// Оболочка приложения по макету `/preview` (`tasks/done/mockup_shell_layout.md`):
-// постоянный рейл 240px слева и шапка-строка сверху, прокручивается только контент.
+// Оболочка приложения: рейл 240px (свёрнутый — 64px) слева и шапка-панель сверху,
+// прокручивается только контент.
 //
 // Стиль — браузерный (DOM + `getBoundingClientRect`): проверяется раскладка в
 // числах (рейл ровно 240px, отступы контейнера, скролл только в `<main>`),
@@ -12,25 +12,27 @@ import axios from 'axios';
 // сервере (`useState('shell:today-label')`), а не дорисовывается после гидрации.
 //
 // Что покрыто:
-//   1. `lg+` (1440): рейл виден всегда и ровно 240px на всю высоту контейнера,
-//      документ не прокручивается (`scrollHeight === innerHeight`), прокручивается
-//      только `main`; состояний рейла больше нет — ни `[data-rail-toggle]`, ни
-//      кнопок «Свернуть/Скрыть», ни cookie `shell_rail`;
-//   2. шапка — строка: название раздела из маршрута («Дашборд») и дата дня
-//      по-русски (та же строка в SSR-разметке), `h1` в шапке нет, `ThemeToggle`
-//      остаётся 36×36;
+//   1. `lg+` (1440): рейл по умолчанию 240px на всю высоту контейнера, документ не
+//      прокручивается (`scrollHeight === innerHeight`), прокручивается только `main`;
+//      состояний два (`expanded` / `icons`), третьего «спрятать» нет;
+//   2. свёрнутый рейл: шеврон и `Ctrl+B` переключают 240 ↔ 64, подписи уходят в
+//      `sr-only` и приходят в тултипе, состояние живёт в cookie `shell_rail` и
+//      рендерится на сервере (в SSR-разметке уже `lg:w-16`), контент добирает ширину;
+//   4. шапка — панель (`surface-panel`): название раздела из маршрута («Дашборд») и
+//      дата дня по-русски (та же строка в SSR-разметке), `h1` в шапке нет,
+//      `ThemeToggle` остаётся 36×36, высота шапки одна на всех разделах;
 //   3. поле поиска в шапке (208×32, `aria-keyshortcuts="Meta+K"`) открывает
 //      палитру команд, `Escape` и Ctrl+K её закрывают, Ctrl+K открывает снова;
-//   4. профиль внизу рейла: меню «Меню профиля: …» с пунктами «Прогресс» и «Выйти»;
-//   5. `<lg` (390): рейл скрыт, «бургер» 36×36 открывает drawer (240px, отступ 14),
+//   5. профиль внизу рейла: меню «Меню профиля: …» с пунктами «Прогресс» и «Выйти»;
+//   6. `<lg` (390): рейл скрыт, «бургер» 36×36 открывает drawer (240px, отступ 14),
 //      `Escape` закрывает и возвращает фокус на «бургер», клик по затемнению тоже
 //      закрывает; документ не прокручивается, горизонтального скролла нет;
-//   6. активный раздел на вложенном маршруте (`/reading` → `aria-current="page"`
+//   7. активный раздел на вложенном маршруте (`/reading` → `aria-current="page"`
 //      на «Чтение», шапка показывает «Чтение»); на `/progress` в рейле ничего не
 //      подсвечено — «Прогресс» живёт в меню профиля (D29);
-//   7. «Активность за неделю» — только на главной: виджет рендерит страница, а не
+//   8. «Активность за неделю» — только на главной: виджет рендерит страница, а не
 //      лейаут, поэтому в рейле и в остальных разделах его нет;
-//   8. график «Активность за неделю» тянется на свободную высоту правой колонки
+//   9. график «Активность за неделю» тянется на свободную высоту правой колонки
 //      панели (`week_activity_panel_scale`): на 1440×900 он ≥96px и строго выше
 //      96px, низ графика совпадает с низом панели ±2px, 7 подписей дней видны
 //      и не обрезаны, `aria-label` сводки на месте; на 1440×800, 1024×768, 768 и
@@ -39,9 +41,9 @@ import axios from 'axios';
 //
 // ПОЧЕМУ так:
 //   * числа раскладки снимаем `getBoundingClientRect` в браузере: это ровно то,
-//     что видит пользователь. У рейла больше нет `transition-[width]` (переход
-//     остался только у `transform` мобильного drawer'а и на `lg+` не действует),
-//     поэтому промежуточный кадр не поймать;
+//     что видит пользователь. У рейла на `lg+` теперь есть переход ширины
+//     (`transition-[transform,width]`, 200мс), поэтому ширину после клика по
+//     шеврону ждём через `expect.poll`, а не мерим в первом кадре;
 //   * шапку ищем фильтром по `aria-keyshortcuts="Meta+K"`: у страниц в контенте
 //     есть свои `<header>` (в них `h1`), и `page.locator('header')` без фильтра
 //     поймал бы их вместо шапки оболочки;
@@ -58,13 +60,13 @@ import axios from 'axios';
 //   * `Escape` — `window`-shortcut (`defineShortcuts`): после закрытия фокус обязан
 //     вернуться на «бургер», иначе следующая Tab начнётся с начала страницы;
 //   * палитру ищем по доступному имени (`getByRole('dialog', { name: … })`), а не
-//     по роли без имени: в dev в DOM всегда висит панель онбординга Nuxt DevTools
-//     с `role="dialog"` (та же грабля, что в `dictionary.spec.ts`);
-//   * перед замером «документ не прокручивается» снимаем dev-оверлей Nuxt
-//     DevTools (`<devframes-onboard>`, он накидывает ровно +24px к
-//     `documentElement.scrollHeight` даже на нетронутых `/` и `/login`; в prod
-//     его нет): `hideDevOverlay`. Сравнение после этого остаётся строгим
-//     (`===`, без допуска), чтобы настоящий скролл документа всё равно падал;
+//     по роли без имени: онбординг Nuxt DevTools (если его включат обратно) висит в
+//     DOM панелью `role="dialog"` (та же грабля, что в `dictionary.spec.ts`);
+//   * DevTools в `nuxt.config.ts` отключён (`devtools.enabled: false`): раньше его
+//     `<devframes-onboard>` накидывал ровно +24px к `documentElement.scrollHeight`
+//     даже на нетронутых `/` и `/login`, и страница, ровно вписанная в экран,
+//     получала полосу прокрутки. Снятие оверлея через `hideDevOverlay` оставлено
+//     на случай возврата DevTools; без него сравнение строгое (`===`, без допуска);
 //   * axios идёт с `proxy: false`: в шелле агента заданы http(s)_proxy, и запрос
 //     к localhost через них получает 503 от гейтвея; cookie контекста (включая
 //     httpOnly `auth_token`) передаём заголовком;
@@ -92,6 +94,8 @@ const MOBILE = { width: 390, height: 844 };
 
 /** Ширина рейла по макету: `w-60` = 240px, на `lg+` постоянная. */
 const RAIL_WIDTH = 240;
+/** Свёрнутый рейл — `lg:w-16`: только значки (подписи остаются в `sr-only`). */
+const RAIL_WIDTH_ICONS = 64;
 
 /** Отступ контейнера от края окна: `lg:p-5` = 20px, `<sm`/мобильный drawer — `3.5` = 14px. */
 const EDGE_DESKTOP = 20;
@@ -207,12 +211,14 @@ function expectedTodayLabel(): string {
 /**
  * Убрать из раскладки dev-оверлей Nuxt DevTools.
  *
- * В dev-стенде Nuxt DevTools всегда вставляет в `<body>` хост-кастом-элемент
+ * Раньше Nuxt DevTools в dev всегда вставлял в `<body>` хост-кастом-элемент
  * `<devframes-onboard>` (онбординг панели, разметка лежит в его shadow-root).
  * В потоке он нулевой (`display: inline`, высота 0), но содержимое shadow-root
- * вылезает за нижнюю границу окна и добавляет к `documentElement.scrollHeight`
+ * вылезало за нижнюю границу окна и добавляло к `documentElement.scrollHeight`
  * ровно +24px — в том числе на неизменённых `/` и `/login`, то есть к оболочке
- * отношения не имеет. В prod-сборке узла нет вовсе.
+ * отношения не имело. Теперь DevTools отключён в `nuxt.config.ts`
+ * (`devtools.enabled: false`), поэтому узла нет и проверки строгие; хелпер
+ * оставлен на случай возврата DevTools.
  *
  * Поэтому перед замером «документ не прокручивается» убираем оверлей из
  * раскладки (`display: none`), а не ослабляем проверку допуском в 24px:
@@ -294,8 +300,8 @@ const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 
 /* ══════════════════ раскладка оболочки на lg+ ══════════════════ */
 
-uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)', () => {
-  test('рейл всегда 240px на всю высоту, документ не скроллится — скроллится только main', async ({
+uiDescribe('Оболочка: рейл 240/64 и шапка-панель (UI, lg+)', () => {
+  test('рейл по умолчанию 240px на всю высоту, документ не скроллится — скроллится только main', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -348,22 +354,31 @@ uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)'
       'горизонтального переполнения страницы нет',
     ).toBeLessThanOrEqual(metrics.docClientWidth + 1);
 
-    // ── Состояний рейла больше нет: ни шеврона, ни кнопок, ни cookie ──
+    // ── Состояний два: по умолчанию развёрнутый, третьего («спрятать») нет ──
+    const toggle = page.getByRole('button', { name: 'Свернуть меню до иконок' });
+    await expect(toggle, 'шеврон сворачивания есть на lg+').toBeVisible();
+    await expect(toggle, 'по умолчанию рейл развёрнут').toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     await expect(
-      page.locator('[data-rail-toggle]'),
-      'шеврон состояний рейла удалён',
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /^(Свернуть|Развернуть|Скрыть|Показать меню)$/ }),
-      'кнопок «Скрыть/Показать меню» больше нет',
+      page.getByRole('button', { name: /^(Скрыть|Показать меню)$/ }),
+      'третьего состояния «спрятать» нет',
     ).toHaveCount(0);
     await expect(
       railButton(page),
       'на lg+ «бургер» скрыт — drawer там не нужен',
     ).toBeHidden();
 
-    const cookieNames = (await page.context().cookies()).map((cookie) => cookie.name);
-    expect(cookieNames, 'cookie `shell_rail` больше не выставляется').not.toContain('shell_rail');
+    // Cookie появляется только после первого переключения: до него состояние —
+    // дефолт `expanded` (см. `useCookie('shell_rail', { default: 'expanded' })`).
+    const railCookie = (await page.context().cookies()).find(
+      (cookie) => cookie.name === 'shell_rail',
+    );
+    expect(
+      railCookie?.value ?? 'expanded',
+      'состояние рейла живёт в cookie `shell_rail`',
+    ).toBe('expanded');
 
     // ── Навигация рейла: доступное имя сохранено, активный пункт — по `aria-current` ──
     const nav = railNav(page);
@@ -394,6 +409,94 @@ uiDescribe('Оболочка: рейл 240 и шапка-строка (UI, lg+)'
       nav.getByRole('link', { name: 'Сегодня', exact: true }),
       'пункта «Сегодня» в рейле больше нет — раздел называется «Дашборд»',
     ).toHaveCount(0);
+  });
+
+  test('свёрнутый рейл: шеврон и Ctrl+B дают 64px, подписи в sr-only и тултипе, cookie в SSR', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    const toggle = page.getByRole('button', { name: 'Свернуть меню до иконок' });
+    await expect(toggle, 'шеврон сворачивания').toBeVisible();
+
+    // ── Свернуть: ширина 64px, контент добирает место ──
+    await toggle.click();
+    await expect
+      .poll(async () => Math.round((await rectOf(page, '#app-rail'))?.width ?? -1), {
+        message: 'рейл сворачивается до 64px (`lg:w-16`)',
+        timeout: 5_000,
+      })
+      .toBe(RAIL_WIDTH_ICONS);
+
+    const mainBox = await page.getByRole('main').boundingBox();
+    expect(mainBox, 'main виден').not.toBeNull();
+    expect(
+      Math.round(mainBox!.x),
+      'контент сдвигается на освободившиеся 176px',
+    ).toBe(EDGE_DESKTOP + RAIL_WIDTH_ICONS + GAP_DESKTOP);
+
+    const collapsedCookie = (await page.context().cookies()).find(
+      (cookie) => cookie.name === 'shell_rail',
+    );
+    expect(collapsedCookie?.value, 'свёрнутое состояние уходит в cookie').toBe('icons');
+
+    // ── Подпись пункта остаётся доступным именем (`sr-only`), а не удаляется ──
+    const nav = railNav(page);
+    const reading = nav.getByRole('link', { name: 'Чтение', exact: true });
+    await expect(reading, 'пункт остаётся ссылкой с прежним именем').toBeVisible();
+    const labelBox = await reading.locator('span').last().evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    });
+    expect(labelBox.width, 'подпись визуально скрыта (`sr-only`)').toBeLessThanOrEqual(1.5);
+    expect(labelBox.height, 'подпись визуально скрыта (`sr-only`)').toBeLessThanOrEqual(1.5);
+
+    // ── Наведение показывает подпись тултипом ──
+    await reading.hover();
+    await expect(page.getByRole('tooltip'), 'тултип со подписью пункта').toContainText('Чтение', {
+      timeout: 5_000,
+    });
+
+    // ── Сервер отдаёт уже свёрнутый рейл (cookie, без «прыжка» после гидрации) ──
+    const html = await fetchServerHtml(page);
+    expect(html, 'в SSR-разметке рейл свёрнут').toContain('lg:w-16');
+
+    // ── Ctrl+B возвращает 240px (то же, что шеврон) ──
+    await page.keyboard.press('Control+b');
+    await expect
+      .poll(async () => Math.round((await rectOf(page, '#app-rail'))?.width ?? -1), {
+        message: 'Ctrl+B разворачивает рейл обратно',
+        timeout: 5_000,
+      })
+      .toBe(RAIL_WIDTH);
+    const expandedCookie = (await page.context().cookies()).find(
+      (cookie) => cookie.name === 'shell_rail',
+    );
+    expect(expandedCookie?.value, 'развёрнутое состояние тоже в cookie').toBe('expanded');
+  });
+
+  test('шапка одной высоты во всех разделах: панель, название раздела, дата дня', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await openApp(page, DESKTOP, '/');
+
+    // Высота шапки не должна зависеть от раздела: раньше кнопка-«ⓘ» в разделах
+    // с описанием делала строку выше и шапка «прыгала» между экранами.
+    const heights: number[] = [];
+    for (const path of ['/', '/reading', '/chat', '/cards', '/dictionary', '/progress']) {
+      await page.goto(`${BASE_URL}${path}`);
+      await page.getByRole('main').waitFor({ state: 'visible', timeout: 20_000 });
+      await waitForHydration(page);
+      const box = await shellHeader(page).boundingBox();
+      expect(box, `шапка «${path}» видна`).not.toBeNull();
+      heights.push(Math.round(box!.height));
+    }
+    expect(new Set(heights).size, `высоты шапки по разделам: ${heights.join(', ')}`).toBe(1);
+    expect(heights[0], 'шапка-панель: 36px строки + py-2 + границы').toBe(54);
   });
 
   test('шапка: название раздела «Дашборд» и дата дня по-русски, h1 в шапке нет', async ({
