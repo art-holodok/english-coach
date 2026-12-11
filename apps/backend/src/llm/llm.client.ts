@@ -25,6 +25,10 @@ import type {
  *   - трафик идёт ТОЛЬКО через `ProxyAgent(LLM_PROXY_URL)`; пустой прокси —
  *     предупреждение в лог, но запрос делается (на проде это 403 — ожидаемо);
  *   - модели — только `:free`, иначе `llm_paid_model_forbidden`;
+ *   - явная модель (из `settings.llm`) идёт первой, но при отказе провайдера
+ *     шлюз перебирает `LLM_MODELS` — 429/5xx/404 не оставляют без ответа;
+ *   - `reasoning: { enabled: false }` в каждом запросе: «думающие» бесплатные
+ *     модели иначе съедают `max_tokens` рассуждениями и отдают пустой `content`;
  *   - ретраи 429/5xx и сетевых ошибок: 3 повтора, пауза 0.5 → 1 → 2 с,
  *     `Retry-After` уважается (но не больше 30 с);
  *   - таймауты: соединение 15 с, первый токен 30 с, ответ целиком 120 с;
@@ -59,6 +63,17 @@ const MAX_RETRIES = 3;
 const RETRY_DELAYS_MS = [500, 1_000, 2_000];
 /** Потолок паузы из `Retry-After`: провайдер не должен вешать запрос на минуты. */
 const MAX_RETRY_AFTER_MS = 30_000;
+/**
+ * «Рассуждения» выключены для всех вызовов шлюза.
+ *
+ * Каталог — новые бесплатные «думающие» модели: по умолчанию они тратят
+ * `max_tokens` на reasoning, и при небольшом лимите `content` приходит пустым
+ * (`finish_reason=length`, `reasoning_tokens` = весь лимит, проверено на проде
+ * 2026-12-11: nemotron-3.5-super-vl, max_tokens=120). Перевод, чат и дистилляция
+ * рассуждений не требуют, поэтому просим провайдера их не генерировать;
+ * `reasoning: { effort: 'low' }` не помогает (сотни reasoning-токенов всё равно).
+ */
+const REASONING_DISABLED = { enabled: false } as const;
 /** Сколько символов тела писать в debug-лог (`LLM_DEBUG=true`). */
 const DEBUG_BODY_LIMIT = 2_000;
 
@@ -319,8 +334,14 @@ export class LlmClient {
   // ---------------------------------------------------------------------------
 
   /**
-   * Список моделей для вызова: переданная явно (одна) либо `LLM_MODELS`
-   * в порядке приоритета. Платная модель — отказ, а не «попробуем всё равно».
+   * Список моделей для вызова: переданная явно, затем `LLM_MODELS`
+   * в порядке приоритета (без дубля явной). Платная модель — отказ, а не
+   * «попробуем всё равно».
+   *
+   * Явная модель идёт первой, но не остаётся единственной: провайдер отвечает
+   * 429 «temporarily rate-limited upstream» на популярные бесплатные модели, и
+   * без перебора владелец получал бы `llm_unavailable` вместо ответа. Пустой
+   * `LLM_MODELS` — прежнее поведение, только явная модель.
    *
    * Без ключа отвечаем сразу: модель теперь приходит из настроек владельца
    * (`settings.llm`), то есть передаётся почти всегда, а запрос без ключа всё
@@ -345,7 +366,8 @@ export class LlmClient {
           model: requested,
         };
       }
-      return [requested];
+      const others = this.config.models.filter((model) => model !== requested);
+      return [requested, ...others];
     }
 
     if (this.config.models.length === 0) {
@@ -540,6 +562,7 @@ export class LlmClient {
           ok: false,
           code: 'llm_unavailable',
           message: `Провайдер LLM ограничил частоту запросов (429)${tail}`,
+          httpStatus: status,
         },
         retryable: true,
       };
@@ -550,6 +573,7 @@ export class LlmClient {
           ok: false,
           code: 'llm_unavailable',
           message: `Провайдер LLM ответил ошибкой ${status}${tail}`,
+          httpStatus: status,
         },
         retryable: true,
       };
@@ -560,6 +584,7 @@ export class LlmClient {
           ok: false,
           code: 'llm_model_unavailable',
           message: `Модель недоступна (404) — возможно, её сняли с производства${tail}`,
+          httpStatus: status,
         },
         retryable: false,
       };
@@ -570,6 +595,7 @@ export class LlmClient {
           ok: false,
           code: 'llm_unavailable',
           message: `Провайдер отклонил запрос (${status}) — проверь OPENROUTER_API_KEY и LLM_PROXY_URL${tail}`,
+          httpStatus: status,
         },
         retryable: false,
       };
@@ -580,6 +606,7 @@ export class LlmClient {
         ok: false,
         code: 'llm_unavailable',
         message: `Провайдер LLM ответил ошибкой ${status}${tail}`,
+        httpStatus: status,
       },
       // 400/402/422 повторять бессмысленно: запрос не станет валидным сам.
       retryable: false,
@@ -604,6 +631,11 @@ export class LlmClient {
 
       lastError = result;
       this.logger.warn(`LLM: модель ${model} не ответила (${result.code}): ${result.message}`);
+      if (model === requested && result.httpStatus === 429) {
+        this.logger.warn(
+          `LLM: явная модель ${model} упёрлась в rate limit (429) — пробуем следующие из LLM_MODELS`,
+        );
+      }
     }
 
     return lastError ?? {
@@ -621,6 +653,7 @@ export class LlmClient {
       stream: false,
       temperature: opts.temperature ?? 0.7,
       usage: { include: true },
+      reasoning: REASONING_DISABLED,
     };
     if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
     if (opts.json) payload.response_format = { type: 'json_object' };
@@ -702,6 +735,7 @@ export class LlmClient {
         temperature: opts.temperature ?? 0.7,
         usage: { include: true },
         stream_options: { include_usage: true },
+        reasoning: REASONING_DISABLED,
       };
       if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
 
@@ -709,6 +743,11 @@ export class LlmClient {
       if (sent.ok === false) {
         lastError = { ...sent.error, model };
         this.logger.warn(`LLM: модель ${model} не открыла стрим (${lastError.code}): ${lastError.message}`);
+        if (model === requested && lastError.httpStatus === 429) {
+          this.logger.warn(
+            `LLM: явная модель ${model} упёрлась в rate limit (429) — пробуем следующие из LLM_MODELS`,
+          );
+        }
         continue;
       }
 
