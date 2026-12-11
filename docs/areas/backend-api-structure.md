@@ -21,7 +21,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`): лимит карточек, режим занятий, выбранные модели LLM (JWT) |
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
-| `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
+| `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля, `ChatLexemeExtractionService` — кандидаты в словарь из занятия (`POST /api/sessions/:id/lexeme-candidates`, читает `LexemeEntity` только для отметок «уже есть»/«было удалено») (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
@@ -216,11 +216,17 @@ FSRS-детали, счётчики дня, идемпотентность и э
 | PATCH | `/api/sessions/:id` | JWT | Только `title` |
 | DELETE | `/api/sessions/:id` | JWT | Мягкое удаление → `{ ok, id }` |
 | POST | `/api/sessions/:id/messages` | JWT | Реплика `{ content, retry? }` → **поток SSE** (`start`/`delta`/`done`/`error`) |
+| POST | `/api/sessions/:id/lexeme-candidates` | JWT | Кандидаты в словарь из занятия → `{ candidates: [{ text, translation, context, exists, deleted }], emptyReason }` (200; в `lexemes` ничего не пишет). 404 — занятие не найдено/удалено, 400 — нечисловой id, 503/429/502 — отказ модели |
 
 Ошибки **до** открытия потока (404 на чужое занятие, 400 на тело) приходят
 обычным JSON; внутри потока — событие `error { code, message }` с кодами шлюза
 (`llm_unavailable`, `llm_budget_exceeded`, ...). Пределы: сообщение 1..8000,
 `title` ≤ 200, цели ≤ 20×200, ошибок ≤ 50 (`kind` 1..40, `example` ≤ 200), методика ≤ 2000.
+
+`POST /api/sessions/:id/lexeme-candidates` — единственная ручка чата, которая
+**не пишет** ни в `sessions`, ни в `lexemes`: читает занятие, зовёт модель
+(`purpose: 'extract'`) и отдаёт предпросмотр; сохранение — клиент через
+`POST /api/lexemes` (`docs/areas/lexemes.md`), коды → `503`/`429`/`502` (`docs/areas/llm.md`).
 
 ### Progress & Errors
 

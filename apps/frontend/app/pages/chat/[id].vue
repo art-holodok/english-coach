@@ -76,6 +76,8 @@ const chatError = ref<ChatErrorEvent | null>(null);
 const lastSent = ref<string | null>(null);
 /** Панель настроек профиля. */
 const profileOpen = ref(false);
+/** Диалог «Лексика из занятия»: предпросмотр слов и чанков из диалога. */
+const extractionOpen = ref(false);
 
 /** Ссылка на прокручиваемую ленту. */
 const feed = ref<HTMLElement | null>(null);
@@ -173,6 +175,18 @@ function openSettings(): void {
   profileOpen.value = true;
 }
 
+/**
+ * «Лексика из занятия»: слова и чанки, которые стоит выучить.
+ *
+ * Кнопка неактивна, пока в занятии нет реплик: извлекать нечего, а запрос к
+ * модели тратит дневной лимит токенов. Диалог сам зовёт сервер и сохраняет
+ * выбранное — странице не нужно ничего перечитывать (словарь живёт на `/dictionary`).
+ */
+function openExtraction(): void {
+  if (messages.value.length === 0) return;
+  extractionOpen.value = true;
+}
+
 /* `Esc` — сначала закрыть настройки, потом остановить стрим. Своими силами нужно
    потому, что Nuxt UI на совпадении шортката делает `preventDefault()`, и слой
    reka-ui сам не закроется.
@@ -189,6 +203,9 @@ type PageShortcuts = Record<
 
 const pageShortcuts = computed<PageShortcuts>(() => {
   const shortcuts: PageShortcuts = {};
+  // Диалог лексики закрывает `Esc` сам (reka-ui): страница в это время молчит,
+  // иначе первый `Esc` остановил бы ответ репетитора под открытым диалогом.
+  if (extractionOpen.value) return shortcuts;
   if (!profileOpen.value && !streaming.value) return shortcuts;
 
   shortcuts.escape = {
@@ -241,6 +258,19 @@ onUnmounted(() => stop());
             {{ sessionDate }} · {{ messagesCountLabel(messages.length) }}
           </p>
         </div>
+
+        <!-- Лексика из занятия: предпросмотр слов и чанков из диалога -->
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="lg"
+          icon="i-lucide-book-plus"
+          aria-label="Лексика из занятия"
+          :disabled="messages.length === 0"
+          @click="openExtraction"
+        >
+          <span class="hidden sm:inline">Лексика из занятия</span>
+        </UButton>
 
         <UButton
           color="neutral"
@@ -367,5 +397,6 @@ onUnmounted(() => stop());
     </div>
 
     <ChatProfilePanel v-model:open="profileOpen" />
+    <ChatLexemeExtractionDialog v-model:open="extractionOpen" :session-id="sessionId" />
   </div>
 </template>

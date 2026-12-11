@@ -11,7 +11,12 @@
  */
 import { READER_DEFAULT_PREFS, type ReaderPrefs } from '~/composables/useReaderPrefs';
 import type { BookListItem, ChapterRef } from '~/utils/reading';
-import type { Lexeme, LexemeProgress, LexemeStatus } from '~/utils/lexemes';
+import type {
+  Lexeme,
+  LexemeCandidateDraft,
+  LexemeProgress,
+  LexemeStatus,
+} from '~/utils/lexemes';
 import type { CardOption, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
@@ -360,6 +365,44 @@ const demoProfile: LearnerProfile = {
   method: { notes: 'Меньше грамматики, больше разговора; 3–5 новых слов за сообщение' },
   updatedAt: '2026-12-02T09:00:00.000Z',
 };
+
+/* Лексика из занятия (кнопка в шапке занятия): список кандидатов с чекбоксами.
+   Витрина показывает вид, а не поведение: сохранение здесь не работает — слова
+   не уходят в API, тоста тоже нет. */
+const demoExtractionCandidates = ref<LexemeCandidateDraft[]>([
+  {
+    text: 'look forward to',
+    translation: 'с нетерпением ждать',
+    context: 'I look forward to our next lesson.',
+    exists: false,
+    deleted: false,
+    selected: true,
+  },
+  {
+    text: 'get the hang of',
+    translation: 'освоиться, наловчиться',
+    context: 'It took me a week to get the hang of the new editor.',
+    exists: false,
+    deleted: false,
+    selected: true,
+  },
+  {
+    text: 'on purpose',
+    translation: 'нарочно',
+    context: 'Did you say that on purpose?',
+    exists: false,
+    deleted: true,
+    selected: true,
+  },
+  {
+    text: 'besides',
+    translation: 'кроме того',
+    context: 'Besides, I had no time for it.',
+    exists: true,
+    deleted: false,
+    selected: false,
+  },
+]);
 
 /* ── Прогресс и отработки: образцы экрана /progress и задания ─────────────
    Новые элементы (задача `progress_and_error_drills`): карточка темы в трёх
@@ -1308,6 +1351,20 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           Уровень — стартовая калибровка с подписью «дальше система уточнит сама»; цели —
           по одной в строке; ошибки — тема и пример, добавляются и удаляются; методика —
           свободный текст. Всё это уходит в системный промпт репетитора.
+        </p>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">
+          Лексика из занятия (предпросмотр перед словарём)
+        </p>
+        <ChatLexemeCandidates :candidates="demoExtractionCandidates" />
+        <p class="text-xs text-muted">
+          Диалог открывается кнопкой в шапке занятия: на телефоне список выезжает снизу,
+          на компьютере — открывается по центру. Новые слова включены, «уже в словаре»
+          выключено и помечено, «было удалено» вернётся вместе с карточками. Перевод и
+          контекст правятся здесь же: контекст — настоящее предложение из диалога, а не
+          пример из головы модели. На витрине сохранение не работает.
         </p>
       </div>
     </section>

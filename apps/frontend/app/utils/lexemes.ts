@@ -117,3 +117,103 @@ export interface WordOfDay {
   /** Предложение, в котором слово встретилось; `''` — контекста нет. */
   context: string;
 }
+
+/* ───────────────────────── лексика из занятия ───────────────────────── */
+
+/**
+ * Почему предпросмотр лексики пуст: в занятии нет реплик или модель не нашла
+ * ничего нового. Пустой список — штатный ответ (`200`), а не ошибка.
+ */
+export type LexemeCandidatesEmptyReason = 'no_messages' | 'nothing_found';
+
+/**
+ * Кандидат в словарь из занятия (`POST /api/sessions/:id/lexeme-candidates`).
+ *
+ * `exists`/`deleted` считает **сервер** по словарю (включая мягко удалённые):
+ * клиент не угадывает, «уже есть» это или нет. `context` — реальное предложение
+ * из диалога, найденное на сервере, а не пример из головы модели.
+ */
+export interface LexemeCandidate {
+  /** Слово или чанк 2–4 слова в начальной форме. */
+  text: string;
+  /** Перевод по контексту занятия (правится в предпросмотре). */
+  translation: string;
+  /** Предложение из диалога, где встретился кандидат (тоже правится). */
+  context: string;
+  /** `true` — такое слово уже есть в словаре: чекбокс выключен. */
+  exists: boolean;
+  /** `true` — слово было в словаре и мягко удалено: «вернуть». */
+  deleted: boolean;
+}
+
+/** Ответ `POST /api/sessions/:id/lexeme-candidates`. */
+export interface LexemeCandidatesResponse {
+  candidates: LexemeCandidate[];
+  /** `null` — кандидаты есть; иначе причина пустого списка. */
+  emptyReason: LexemeCandidatesEmptyReason | null;
+}
+
+/** Кандидат в предпросмотре: к ответу сервера добавлен выбор чекбокса. */
+export interface LexemeCandidateDraft extends LexemeCandidate {
+  selected: boolean;
+}
+
+/**
+ * Ответ сервера → строки предпросмотра.
+ *
+ * Новые и «было удалено» включены сразу (владелец нажал кнопку именно за этим),
+ * «уже есть» — выключены и помечены: повтор ничего не создаст, но и смысла в нём
+ * нет.
+ */
+export function candidateDrafts(response: LexemeCandidatesResponse | null): LexemeCandidateDraft[] {
+  return (response?.candidates ?? []).map((candidate) => ({
+    ...candidate,
+    selected: !candidate.exists,
+  }));
+}
+
+/** Пустой ответ — дефолт состояния диалога, пока запрос не пришёл. */
+export function emptyCandidatesResponse(): LexemeCandidatesResponse {
+  return { candidates: [], emptyReason: null };
+}
+
+/** Выбранные строки, которые реально уйдут в словарь (с переводом). */
+export function readyCandidates(list: LexemeCandidateDraft[]): LexemeCandidateDraft[] {
+  return list.filter(
+    (candidate) => candidate.selected && !candidate.exists && candidate.translation.trim().length > 0,
+  );
+}
+
+/** Сколько строк выбрано (счётчик «Добавить выбранные (N)»). */
+export function selectedCount(list: LexemeCandidateDraft[]): number {
+  return list.filter((candidate) => candidate.selected && !candidate.exists).length;
+}
+
+/** Есть ли выбранная строка с пустым переводом — её подсвечиваем и блокируем отправку. */
+export function hasEmptyTranslation(list: LexemeCandidateDraft[]): boolean {
+  return list.some(
+    (candidate) => candidate.selected && !candidate.exists && !candidate.translation.trim(),
+  );
+}
+
+/**
+ * Тексты ошибок извлечения по коду шлюза (`llm_unavailable` и т.п.).
+ *
+ * Коды в интерфейсе не показываем (`DESIGN.md` §5), но по ним выбираем текст:
+ * «лимит токенов» и «модель не отвечает» требуют разных действий владельца.
+ */
+export const EXTRACTION_ERROR_TEXTS: Record<string, string> = {
+  llm_unavailable: 'Модель сейчас не отвечает. Попробуйте ещё раз через минуту.',
+  llm_model_unavailable: 'Выбранная модель недоступна. Повторите — сервер попробует другую.',
+  llm_budget_exceeded: 'На сегодня лимит токенов исчерпан — слова из занятия вернутся завтра.',
+  llm_invalid_json: 'Модель ответила не по формату. Попробуйте ещё раз.',
+  llm_paid_model_forbidden:
+    'Настроена платная модель, а разрешены только бесплатные. Нужна правка настроек сервера.',
+};
+
+/** Русский текст ошибки извлечения: по коду, иначе — то, что пришло с сервера. */
+export function extractionErrorText(code?: string | null, fallback?: string | null): string {
+  if (code && EXTRACTION_ERROR_TEXTS[code]) return EXTRACTION_ERROR_TEXTS[code];
+  const message = String(fallback ?? '').trim();
+  return message || 'Слова из занятия сейчас не получились. Попробуйте ещё раз.';
+}

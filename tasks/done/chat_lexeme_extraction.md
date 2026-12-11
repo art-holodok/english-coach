@@ -104,3 +104,15 @@
 - Живая приёмка после деплоя: занятие на 15–20 реплик → кнопка → в предпросмотре 5–10 чанков с
   осмысленными переводами и реальными предложениями-контекстами → добавить 5 → в `/dictionary` они
   «Вручную», в `/cards` появились новые карточки.
+
+---
+
+## Реализация (batch, 2026-12-11)
+
+- **Что сделано**: новая ручка `POST /api/sessions/:id/lexeme-candidates` (JWT): читает реплики занятия, зовёт «мозг программы» (`settings.llm.brain`, один повтор на `DEFAULT_BRAIN_MODEL` при `llm_model_unavailable`), возвращает до 10 слов и чанков 2–4 слова с контекстом — реальным предложением из диалога; в `lexemes` ничего не пишет (только `llm_calls` с `purpose: 'extract'`); `exists`/`deleted` считает сервер по ручным словам с `withDeleted`; коды шлюза → 503/429/502. Фронт: кнопка «Лексика из занятия» в шапке занятия (неактивна без реплик), диалог `UDrawer`/`UModal` со списком кандидатов (чекбоксы с кликабельной зоной 36×36, «новое»/«было удалено, вернуть»/«уже в словаре», правимые перевод и контекст, счётчик, блокировка при пустом переводе, ошибки с «Повторить»), сохранение по одному `POST /api/lexemes`, тост «Добавлено N, уже было M»; образец на витрине `/design`.
+- **Файлы**: `apps/backend/src/chat/{chat.controller,chat.module,lexeme-extraction.service}.ts`, `apps/backend/src/lexemes/extraction.prompt.ts`, `apps/frontend/app/pages/chat/[id].vue`, `apps/frontend/app/components/chat/{LexemeExtractionDialog,LexemeCandidates}.vue`, `apps/frontend/app/utils/lexemes.ts`, `apps/frontend/app/pages/design.vue`, `e2e/tests/chat-lexeme-extraction.spec.ts`.
+- **E2E**: `e2e/tests/chat-lexeme-extraction.spec.ts` — 6 тестов зелёно (401 без токена, пустое занятие → 200 `no_messages`, 404/400 на несуществующее/удалённое/нечисловое, 503/429/502 вместо 500 без ключа, ручное добавление 201 и повтор 200 + existing, UI: кнопка → диалог → ошибка → «Повторить»); регрессия `chat-sessions-profile`, `dictionary`, `llm-health`, `error-tracking`, `page-titles` — 29 зелёно.
+- **Вид**: PASS (уровень средний, 390/768/1440 × обе темы, диалог с mock-кандидатами). После первой приёмки починено: кликабельная зона чекбокса (`as="label"`, 36×36 вместо 16×16), `UTextarea size="lg"` (32 → 36px), `gap-1.5` → `gap-2`, `text-dimmed` → `text-muted` у цитаты контекста; в тексте витрины убраны markdown-бэктики.
+- **Docs**: обновлены `docs/areas/{chat,lexemes,llm,frontend-structure,backend-api-structure}.md`, `docs/testing.md`, `docs/context-index.md`, `docs/tutor/90-state.md`.
+- **Коммит**: `1d69f80`.
+- **Проверка**: `tsc --noEmit` (backend), `vue-tsc --noEmit` + `typecheck` (frontend), сборки, e2e зелёно. Живой прогон качества кандидатов — после деплоя с ключом (на стенде `llm_unavailable`).

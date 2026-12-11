@@ -21,9 +21,12 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | `apps/backend/src/chat/chat.service.ts` | Список/детали/переименование/удаление занятий, стриминг ответа, чтение `settings.chat.coaching` и `settings.llm.chat` (повтор на дефолтной модели при `llm_model_unavailable`), `debug`-лог состава промпта |
 | `apps/backend/src/chat/sse.ts` | Заголовки и запись событий SSE (`start`/`delta`/`done`/`error`) |
 | `apps/backend/src/chat/chat.controller.ts` | `/api/sessions*` под `JwtAuthGuard` |
+| `apps/backend/src/chat/lexeme-extraction.service.ts` | `POST /api/sessions/:id/lexeme-candidates`: чтение занятия, вызов модели (`settings.llm.brain`, `purpose: 'extract'`), пост-обработка кандидатов, отметки `exists`/`deleted` |
+| `apps/backend/src/lexemes/extraction.prompt.ts` | Промпт и пределы извлечения (`EXTRACT_*`): слова и чанки 2–4 слова, ≤10, усечение входа 12 000 символов с приоритетом реплик `user` |
 | `apps/frontend/app/pages/chat/index.vue` | `/chat`: список занятий, «Новое занятие», пустое состояние |
-| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, «Стоп», автоскролл, ошибка + «Повторить» |
-| `apps/frontend/app/components/chat/` | `ChatMessage`, `ChatMarkdown`, `ChatTypingIndicator`, `ChatComposer`, `ChatProfileForm`, `ChatProfilePanel`, `ChatCoachingToggle` |
+| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, «Стоп», автоскролл, ошибка + «Повторить», кнопка «Лексика из занятия» |
+| `apps/frontend/app/components/chat/` | `ChatMessage`, `ChatMarkdown`, `ChatTypingIndicator`, `ChatComposer`, `ChatProfileForm`, `ChatProfilePanel`, `ChatCoachingToggle`, `ChatLexemeExtractionDialog` (диалог предпросмотра), `ChatLexemeCandidates` (строки списка) |
+| `apps/frontend/app/utils/lexemes.ts` | Типы кандидатов (`LexemeCandidate`, `LexemeCandidateDraft`), `candidateDrafts`/`readyCandidates`/`selectedCount`, русские тексты ошибок извлечения |
 | `apps/frontend/app/utils/progress.ts` | Типы `/api/progress*` и `/api/drills*` (тумблер берёт оттуда `FocusTopic`) |
 | `apps/frontend/app/composables/useChatStream.ts` | Чтение SSE через `fetch` + `ReadableStream`, `AbortController` |
 | `apps/frontend/app/utils/chat.ts` | Типы ответов API, пределы профиля, накопитель SSE |
@@ -41,6 +44,7 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | PATCH | `/api/sessions/:id` | только `title` |
 | DELETE | `/api/sessions/:id` | мягкое удаление (`deleted_at`) |
 | POST | `/api/sessions/:id/messages` | `{ content, retry? }` → **поток SSE** |
+| POST | `/api/sessions/:id/lexeme-candidates` | `{ candidates: [{ text, translation, context, exists, deleted }], emptyReason }` — предпросмотр лексики, в `lexemes` **ничего не пишет** |
 
 Все ручки под JWT: занятие — личные данные, отправка реплики тратит дневной лимит
 токенов. Тумблер разбора читается и пишется через `GET/PATCH /api/settings`
@@ -78,6 +82,34 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 
 Отмена: `AbortController` на запрос; `res.on('close')` его взводит, поэтому
 брошенный стрим не тратит токены и не пишет в закрытый ответ.
+
+## Лексика из занятия
+
+Кнопка «Лексика из занятия» в шапке `/chat/:id` (неактивна, пока в занятии нет
+реплик) → `POST /api/sessions/:id/lexeme-candidates` → диалог предпросмотра.
+
+- **Ничего не создаёт.** Сервис читает занятие, зовёт модель и пишет только
+  журнал `llm_calls` (`purpose: 'extract'`). Сохранение делает клиент по одному
+  `POST /api/lexemes` — там дедупликация, «оживление» удалённого и карточки
+  (`docs/areas/lexemes.md`).
+- **Что возвращает.** До 10 кандидатов: слова и чанки 2–4 слова с переводом и
+  **реальным** предложением из диалога (`includes` без регистра; придуманный
+  контекст отбрасывается). `exists`/`deleted` считает сервер по ручным словам
+  (`source_book_id IS NULL`, `withDeleted`): клиент не угадывает.
+- **Пусто — не ошибка.** `200` с `emptyReason`: `'no_messages'` (нет реплик) или
+  `'nothing_found'` (модель ничего годного не дала); диалог показывает причину и
+  «Повторить».
+- **Ошибки.** Чужое/несуществующее/мягко удалённое занятие → `404`, нечисловой
+  `id` → `400` (`ParseIntPipe`). Коды шлюза → HTTP: `llm_unavailable` /
+  `llm_model_unavailable` → `503`, `llm_budget_exceeded` → `429`,
+  `llm_invalid_json` → `502`; тело `{ code, message, details }`, `message` —
+  русский текст для диалога (`docs/areas/llm.md`).
+- **Модель** — `settings.llm.brain` (нужен `response_format`); на
+  `llm_model_unavailable` — один повтор на `DEFAULT_BRAIN_MODEL`, как в
+  дистилляции. Промпт и пост-обработка — `apps/backend/src/lexemes/extraction.prompt.ts`
+  и `ChatLexemeExtractionService` (терпимая Zod-схема, trim/снятие кавычек,
+  `text` ≤120 и ≤4 слова, `translation`/`context` ≤400, дедуп по `lower(text)`,
+  отброс пустого и не-английского).
 
 ## Промпт
 
@@ -155,22 +187,38 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
   русскими названиями тем из `GET /api/progress/focus`. (Это строка самой
   страницы занятия, а не шапка оболочки: шапка `layouts/app.vue` показывает
   только название раздела и дату, см. `docs/areas/frontend-structure.md`.)
+  Рядом — кнопка «Лексика из занятия» (та же 36px, иконочная до `sm`, неактивна
+  без реплик);
+  диалог — `ChatLexemeExtractionDialog`: `UDrawer` снизу на телефоне / `UModal` на
+  десктопе, строки `ChatLexemeCandidates` на `.surface-row` с чекбоксом (зона
+  ≥36×36; новые включены, `exists` выключены и помечены, `deleted` — «было
+  удалено, вернуть»), правимыми переводом и контекстом (`UTextarea size="lg"`),
+  счётчиком «Выбрано N из M»; пустой перевод блокирует отправку. Сохранение — по
+  одному `POST /api/lexemes`, итог — тост «Добавлено N, уже было M», частичный отказ
+  остаётся в диалоге с ошибкой и «Повторить».
 - Ответ репетитора — markdown-минимум (`**жирный**`, `*курсив*`, `` `code` ``,
   списки), **без `v-html`**: разбор `utils/markdown.ts` отдаёт структуру, Vue
   экранирует текст.
-- Новые элементы (сообщение, индикатор печати, композер, форма профиля) — на
-  витрине `/design` в обеих темах.
+- Новые элементы (сообщение, индикатор печати, композер, форма профиля,
+  предпросмотр лексики) — на витрине `/design` в обеих темах.
 
 ## Чего здесь нет (осознанно)
 
 Инструменты репетитора (function calling, `propose_lexemes`), автодистилляция
-профиля и резюме занятий, извлечение чанков в словарь, сочинения, офлайн, поиск
-по истории, вложения. В v1 — просто разговор с профилем; отработки живут отдельно
+профиля и резюме занятий, **автоматическое** извлечение лексики (триггер — только
+кнопка, владелец отложил авто-режим), сочинения, офлайн, поиск по истории,
+вложения. В v1 — просто разговор с профилем; отработки живут отдельно
 (`/progress/drill/:topic`, `docs/areas/errors.md`).
 
 ## Проверка
 
 - `npx tsc --noEmit` (backend) и `npx vue-tsc --noEmit` (frontend).
+- `npm run test:e2e -- chat-lexeme-extraction` — 6 кейсов: `401` без JWT, пустое
+  занятие → `200` + `no_messages`, несуществующее/удалённое/нечисловое занятие →
+  `404`/`400`, занятие с репликой → `503`/`429`/`502` либо `200` с пустым списком
+  (**не** `500`), сохранение кандидата как ручного слова (`201`, повтор `200` +
+  `existing`, две карточки), UI: кнопка → диалог → понятная ошибка → «Повторить».
+  Живой ответ модели не требуется — как и у чата; см. `docs/testing.md`.
 - `npm run test:e2e -- chat-sessions-profile` — 9 кейсов (8 API + 1 UI): профиль
   (`level` только для чтения — присланное значение игнорируется, `goals` при этом
   сохраняются), сессии, SSE-поток и экран `/chat`. Спека не требует живого

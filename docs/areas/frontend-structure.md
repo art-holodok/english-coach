@@ -71,7 +71,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
-│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle
+│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeExtractionDialog, LexemeCandidates
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm — блоки экрана /settings
 │   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
 │   ├── composables/
@@ -88,7 +88,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── today.ts            # Подписи главной: приветствие по часу, «слово/слова/слов», «фраза/слово», подсветка слова, нормировка полосок
 │   │   ├── app-opens.ts        # Тип ответа /api/app-opens/stats (виджет недели + «дней подряд» на главной)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
-│   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики) + lexemeKey()
+│   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики), lexemeKey(), кандидаты лексики из занятия и тексты ошибок извлечения
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
