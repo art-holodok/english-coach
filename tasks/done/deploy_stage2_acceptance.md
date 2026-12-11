@@ -75,3 +75,16 @@
 - `curl -sS --noproxy '*' https://en-coach.duckdns.org/healthz`; `npm run ui:check:prod`;
   `npm run design:check:prod`.
 - Живые сценарии — вручную владельцем в браузере (Mac и телефон), по списку из Acceptance.
+
+---
+
+## Реализация (batch, 2026-12-11)
+
+- **Что сделано**: выложены на LXC (`tutor:/srv/tutor`) три задачи этапа 2 — настройки с выбором моделей LLM, извлечение лексики из занятия, перевод предложения/абзаца в читалке; в `docker/env` на сервере дописаны `LLM_MODELS` (5 free-моделей каталога, порядок = приоритет) и `LLM_DAILY_TOKEN_LIMIT=200000` (бэкап `env.bak.20261211-183422`, права 600 сохранены); `rsync` с исключениями `docker/env`, `docker/volumes`, артефактов сборки, затем `compose up -d --build` (пересобраны backend и frontend).
+- **Стенд после выкладки**: три контейнера `healthy`; применены все миграции (13, включая `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddTranslations`), ошибок наката в логах нет; `healthz` → `ok`; `ui:check:prod` — 2 страницы 200 без ошибок консоли; `design:check:prod` — 18 конфигураций, 0 критичных a11y и 0 ошибок консоли (замечания только на витрине `/design` и на ссылке логина — существующее, не новые экраны).
+- **Живая приёмка на провайдере**: `GET /api/llm/health` → `ok: true`, модель `nvidia/nemotron-3.5-super-vl:free` живая (1.3 с), бюджет 10 915 / 200 000 токенов; перевод — 5.0 с свежий, повтор 77 мс `cached: true` (кэш в `translations`); чат — ответ потоком, `done` с токенами; `POST /api/sessions/:id/lexeme-candidates` — 200, 6 кандидатов с реальными предложениями из диалога; разбор ошибок — `distill_jobs` в `done`, 8 событий с `excerpt`/`correction` (`a orange → an orange`, `a honest team → an honest team`), тема `articles` ушла в фокус после трёх сообщений; `/api/drills/today` → `drilledToday: true` после попытки; `/api/progress` отдаёт темы с частотой и трендом. В логах бэкенда `excerpt` нет, ключа провайдера нет ни в логах, ни в образе фронтенда.
+- **Найдено и исправлено на приёмке** (коммит `bf95036`, пересобран только backend): бесплатные модели каталога «думающие» — при малом `max_tokens` весь лимит уходил в reasoning и `content` приходил пустым (перевод и дистилляция падали), а провайдер отдавал 429 «rate-limited upstream» на gemma. В шлюз добавлены `reasoning: { enabled: false }` и перебор `[явная модель из настроек, ...LLM_MODELS]` при 429/5xx/404 с `warn` в лог. После пересборки чат, перевод и разбор работают.
+- **Файлы**: `docker/env` (на сервере), код — коммиты `1999f3f`, `0e74032`, `3f570b4`, `bf95036`.
+- **Docs**: обновлены `docs/tutor/{90-state,50-risks-and-questions,70-runbook}.md` (R20 rate limit, R21 reasoning), `docs/areas/{llm,env-vars}.md`, `docs/context-index.md`.
+- **Проверка**: `healthz`, `ui:check:prod`, `design:check:prod`, API-сценарии приёмки (см. выше), живые сценарии в браузере — за владельцем (Mac и телефон).
+- **Остаточное**: free-модели периодически отдают 429 — шлюз переходит на следующую модель из списка; `LLM_MODELS` — запасной список, приоритет у выбора в `/settings`.

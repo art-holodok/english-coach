@@ -101,8 +101,7 @@ zerotier-cli listnetworks            # OK PRIVATE, <ZT-IP>/24  (ACCESS_DENIED �
 zerotier-cli peers                   # PLANET и контроллер сети должны быть DIRECT с латентностью
 ```
 
-Требуется `/dev/net/tun` в LXC (см. §1); без него в журнале
-`unable to configure virtual network port: could not open TUN/TAP device`.
+Требуется `/dev/net/tun` в LXC (см. §1); без него в журнале `unable to configure virtual network port: could not open TUN/TAP device`.
 
 После получения ZT-IP — A-запись DuckDNS на него (§2):
 
@@ -111,9 +110,7 @@ TOKEN=$(grep '^DUCKDNS_TOKEN=' /srv/tutor/docker/env | cut -d= -f2-)
 curl -sS "https://www.duckdns.org/update?domains=en-coach&token=$TOKEN&ip=<ZT-IP>"
 ```
 
-Устройства владельца: в приложении ZeroTier `join` тот же ID, затем авторизовать узел в кабинете.
-Ограничения: десктоп держит сколько угодно сетей одновременно, **мобильные — только одну**;
-подсети разных сетей не должны совпадать, managed-маршрута `0.0.0.0/0` быть не должно.
+Устройства владельца: в приложении ZeroTier `join` тот же ID, затем авторизовать узел в кабинете. Ограничения: десктоп держит сколько угодно сетей одновременно, **мобильные — только одну**; подсети разных сетей не должны совпадать, managed-маршрута `0.0.0.0/0` быть не должно.
 
 ### Мобильный интернет (LTE/5G): что знать
 
@@ -149,8 +146,7 @@ docker compose --env-file env -f compose.tutor.yml ps
 docker compose --env-file env -f compose.tutor.yml logs -f caddy | head -50
 ```
 
-В логах Caddy должно появиться `certificate obtained successfully` для `en-coach.duckdns.org`.
-Первый выпуск занимает 1–3 минуты (DNS-01 + `propagation_delay 15s`).
+В логах Caddy должно появиться `certificate obtained successfully` для `en-coach.duckdns.org`; первый выпуск занимает 1–3 минуты (DNS-01 + `propagation_delay 15s`).
 
 ## 4. Приёмка этапа 1
 
@@ -178,11 +174,7 @@ crontab -e
 
 Ротация — 14 дней внутри `backup-sqlite.sh`; внешний слой (restic на USB-диск / папку хоста Proxmox) добавляется на этапе 9.
 
-Бэкапится **только SQLite**. Файлы книг читалки лежат в `/data/books` (тот же том
-`volumes/data`, `BOOKS_DIR` по умолчанию) и в бэкап не входят: текст глав
-хранится в БД (`book_chapters`), поэтому для чтения бэкапа базы достаточно, а
-оригиналы EPUB/FB2 при переезде копируются вместе с `volumes/data`
-(см. `docs/areas/books.md`). Словарь читалки — артефакт сборки (`dict:fetch`), в бэкап не нужен.
+Бэкапится **только SQLite**. Файлы книг читалки лежат в `/data/books` (тот же том `volumes/data`, `BOOKS_DIR` по умолчанию) и в бэкап не входят: текст глав хранится в БД (`book_chapters`), поэтому для чтения бэкапа базы достаточно, а оригиналы EPUB/FB2 при переезде копируются вместе с `volumes/data` (см. `docs/areas/books.md`). Словарь читалки — артефакт сборки (`dict:fetch`), в бэкап не нужен.
 
 ## 6. Тест восстановления (раз в месяц, обязательно)
 
@@ -229,10 +221,9 @@ docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
 
 ## 8. Обновление приложения (rsync с машины разработчика)
 
-**На сервере нет git-репозитория**: в `/srv/tutor` отсутствует `.git` (код переносится rsync-ом, см. §0.1).
-Поэтому `git pull` на сервере невыполним — источник правды по коду остаётся рабочая копия на машине разработчика.
+**На сервере нет git-репозитория**: в `/srv/tutor` отсутствует `.git` (код переносится rsync-ом, см. §0.1), поэтому `git pull` на сервере невыполним — источник правды по коду остаётся рабочая копия на машине разработчика.
 
-Выкладка целиком — две команды **с машины разработчика** (проверено 2026-12-02, exit 0):
+Выкладка целиком — две команды **с машины разработчика** (проверено 2026-12-02 и 2026-12-11, exit 0):
 
 ```bash
 cd /srv/projects/english-coach
@@ -244,24 +235,21 @@ rsync -az --delete --exclude .git --exclude node_modules --exclude docker/env \
 ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
 
-Почему именно так:
+Почему именно так: `--delete` синхронизирует удаления, поэтому исключения обязательны — `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать, они живут только на сервере; `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, они собираются в образе; `.git` не переносится сознательно — сервер только рантайм, история версий в репозитории разработчика.
 
-- `--delete` синхронизирует удаления, поэтому исключения обязательны: `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать — они живут только на сервере;
-- `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, на сервер не едут (собираются в образе);
-- `.git` не переносится сознательно: сервер — только рантайм, история версий — в репозитории разработчика.
+**Правка только бэкенда** (срочный фикс шлюза и т.п.) — пересобирается один сервис, frontend и Caddy не трогаются (так выложен `bf95036` с отключением рассуждений моделей, 2026-12-11):
 
-**Сборка frontend тянет словарь из интернета.** `docker/Dockerfile.frontend` перед `nuxi build`
-вызывает `scripts/fetch-dict.mjs` и качает запиненный zip словаря с github.com (≈ 6 МБ, sha256):
-сборке нужен egress к github.com, локальный `public/dict` в образ не едет (`.dockerignore`),
-билд дольше на ~10–20 с. В рантайме внешних запросов нет (`docs/areas/lexemes.md`).
+```bash
+ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build backend'
+```
+
+**Переменные окружения — только на сервере.** `docker/env` не приезжает rsync-ом: `LLM_MODELS` / `LLM_DAILY_TOKEN_LIMIT` дописываются вручную (файл 600, перед правкой — копия `env.bak.<дата>-<время>`), после правки нужен `up -d`, иначе контейнер живёт со старым окружением.
+
+**Сборка frontend тянет словарь из интернета.** `docker/Dockerfile.frontend` перед `nuxi build` вызывает `scripts/fetch-dict.mjs` и качает запиненный zip словаря с github.com (≈ 6 МБ, sha256): сборке нужен egress к github.com, локальный `public/dict` в образ не едет (`.dockerignore`), билд дольше на ~10–20 с. В рантайме внешних запросов нет (`docs/areas/lexemes.md`).
 
 ### Миграции БД — автоматически, руками не запускать
 
-При старте контейнера backend (`DB_SYNCHRONIZE=false` → `migrationsRun: true`) TypeORM сам применяет
-неприменённые миграции. Отдельного шага «накатить миграции» в процедуре выкладки нет.
-Проверено 2026-12-02: после выкладки применилась `AddAppOpens1796192077384`, появилась таблица `app_opens`.
-
-Проверить, что миграции применились (внутри контейнера backend):
+При старте контейнера backend (`DB_SYNCHRONIZE=false` → `migrationsRun: true`) TypeORM сам применяет неприменённые миграции; отдельного шага «накатить миграции» в процедуре выкладки нет. Проверка — внутри контейнера backend:
 
 ```bash
 cd /srv/tutor/docker
@@ -269,8 +257,16 @@ docker compose --env-file env -f compose.tutor.yml exec -T backend \
   sqlite3 /data/tutor.sqlite 'select name from migrations;'
 ```
 
-Если ожидаемой миграции в списке нет — смотреть `docker compose logs backend`: ошибка наката
-(как правило, конфликт схемы) видна там же, и контейнер не переходит в `healthy`.
+Если ожидаемой миграции в списке нет — смотреть `docker compose logs backend`: ошибка наката (как правило, конфликт схемы) видна там же, и контейнер не переходит в `healthy`. Проверено 2026-12-11: накатились все ожидаемые (`AddCards`, `AddLexemeManualSource`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddTranslations` — всего 13 записей), ошибок наката в логах нет.
+
+### Что ожидать в логах backend
+
+При старте — одна строка состояния LLM: `LLM: proxy=есть, models=nvidia/nemotron-3.5-super-vl:free, google/gemma-4-31b-it:free, … budget=200000/день`. `proxy=нет` или пустой `models` — сразу смотреть `docker/env` (`LLM_PROXY_URL`, `LLM_MODELS`). На каждый вызов — строка с `model`, `purpose`, `tokens`, `ms`, `status`; текстов владельца и промптов там быть не должно (`docker compose logs backend | grep -c excerpt` → `0`).
+
+### 429 и «думающие» модели — не ошибка выкладки
+
+- `429 temporarily rate-limited upstream` — лимит провайдера, а не шлюза. Шлюз сам переходит к следующей модели (`resolveModels`: явная из `/settings` → остальные `LLM_MODELS`) и пишет `warn` о переходе; чат и перевод работают, ответ даёт другая модель. Если 429 у всех моделей списка — ждать или сменить модель в `/settings`.
+- Пустой ответ при малом `max_tokens` (`finish_reason=length`) — «думающая» модель ушла в reasoning. Шлюз отключает рассуждения в каждом запросе (`reasoning: { enabled: false }`); если пустые ответы вернулись — проверить, что в контейнере свежий образ backend, и пересобрать его.
 
 ### Проверка после выкладки
 
@@ -283,12 +279,12 @@ npm run ui:check:prod
 
 # 3. дизайн-система и a11y (18 конфигураций, ожидается 0 критичных)
 npm run design:check:prod
+
+# 4. LLM со стороны API (под JWT): ok: true и реальная модель из списка
+curl -sS --noproxy '*' -H "Cookie: <сессия из браузера>" https://en-coach.duckdns.org/api/llm/health
 ```
 
-Важно про DNS: **изнутри LXC** домен `en-coach.duckdns.org` резолвится, **с машины разработчика — нет**
-(в домашней сети имя не разрешается). Скрипты `ui:check:prod`/`design:check:prod` решают это сами
-(`design:check:prod` передаёт `--resolve en-coach.duckdns.org:192.168.9.165`); при ручных `curl`
-с машины разработчика нужен `--resolve en-coach.duckdns.org:443:192.168.9.165`.
+Важно про DNS: **изнутри LXC** домен `en-coach.duckdns.org` резолвится, **с машины разработчика — нет** (в домашней сети имя не разрешается). Скрипты `ui:check:prod`/`design:check:prod` решают это сами (`design:check:prod` передаёт `--resolve en-coach.duckdns.org:192.168.9.165`); при ручных `curl` с машины разработчика нужен `--resolve en-coach.duckdns.org:443:192.168.9.165`.
 
 Без blue-green и CI (D16): короткий простой при пересборке принят.
 
