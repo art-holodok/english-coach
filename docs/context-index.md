@@ -21,16 +21,16 @@
 | `tutor/60-owner-guide.md` | Руководство владельца без техники | Что можно самому, когда звать агента |
 | `tutor/70-runbook.md` | **Эксплуатация:** LXC, DuckDNS, ZeroTier, запуск, приёмка, бэкапы, траблшутинг, деплой | При деплое и инцидентах |
 | `tutor/90-state.md` | Текущее состояние и следующий шаг | В начале каждой сессии |
-| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида и `theme-profiles` — профили и панель), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты (снимаются на чистых темах), грабли окружения | Перед сдачей кода |
+| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида, `theme-profiles` — профили и панель и `settings` — раздел настроек и выбор моделей), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты (снимаются на чистых темах), грабли окружения | Перед сдачей кода |
 | `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
-| `areas/frontend-structure.md` | Frontend: структура `app/`, composables, PWA, прокси API, дизайн-токены, правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) и слои профиля вида (токены → `theme-tune`/`useThemeProfile` → плагин → панель → `ThemeBackdrop`) | Работа с UI, правки стилей |
+| `areas/frontend-structure.md` | Frontend: структура `app/`, страницы/разделы (в т.ч. `/settings` и `components/settings/*`), composables, PWA, прокси API, дизайн-токены, правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) и слои профиля вида (токены → `theme-tune`/`useThemeProfile` → плагин → панель → `ThemeBackdrop`) | Работа с UI, правки стилей |
 | `areas/backend-api-structure.md` | NestJS: эндпоинты (в т.ч. профили вида `/api/theme-profiles`), guard'ы, seeding, env | Работа с API |
 | `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM: режимы БД, миграции, seeding, скрипты | Изменения схемы |
 | `areas/database-entities.md` | Таблицы библиотеки, словаря и карточек (колонки, ограничения, индексы) | Добавление/правка сущности |
 | `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек, `llm_calls` и `theme_profiles` | Ошибки/прогресс/чат, `settings` и профили вида |
-| `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
+| `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), каталог моделей в коде и выбор владельца (`settings.llm`, `llm_model_unavailable`), журнал `llm_calls`, дневной лимит, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
 | `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
 | `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление) | Перевод слова и работа со словарём |
 | `areas/cards.md` | Карточки повторения: модель, FSRS (`ts-fsrs`), очередь дня, оценки, настройки, `/cards` | Работа с карточками/повторением |

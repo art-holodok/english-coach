@@ -3,7 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { Repository } from 'typeorm';
 import { LlmService } from '../llm/llm.service';
-import type { LlmStreamEvent } from '../llm/llm.types';
+import type { LlmMessage, LlmStreamEvent } from '../llm/llm.types';
+import { fallbackModel } from '../llm/llm-catalog';
 import { DistillService } from '../errors/distill.service';
 import { ProgressService } from '../errors/progress.service';
 import { ProfileService } from '../profile/profile.service';
@@ -36,6 +37,8 @@ const LLM_ERROR_MESSAGES: Record<string, string> = {
     'Дневной лимит токенов исчерпан — репетитор сможет ответить завтра. Сообщение сохранено.',
   llm_unavailable:
     'Репетитор сейчас не отвечает: модель недоступна. Попробуйте ещё раз через минуту.',
+  llm_model_unavailable:
+    'Выбранная модель перестала быть доступной. Ответ придёт от другой модели — просто повторите запрос.',
   llm_paid_model_forbidden:
     'Настроена платная модель, а разрешены только бесплатные. Нужна правка настроек сервера.',
   llm_invalid_json: 'Ответ модели не удалось разобрать. Попробуйте ещё раз.',
@@ -94,6 +97,18 @@ export interface SessionDetail {
   summary: string | null;
   messages: SessionMessage[];
 }
+
+/**
+ * Чем закончился один проход стрима.
+ *
+ * `closed` — поток закрылся без `done`/`error` (шлюз так не делает, но текст
+ * уже мог уйти клиенту); `error` — шлюз назвал код. `text` — всё, что успело
+ * прийти, — сохраняется как прерванный ответ в любом из этих случаев.
+ */
+type ChatStreamOutcome =
+  | { kind: 'done'; text: string; event: Extract<LlmStreamEvent, { type: 'done' }> }
+  | { kind: 'error'; text: string; event: Extract<LlmStreamEvent, { type: 'error' }> }
+  | { kind: 'closed'; text: string };
 
 /** Заголовок по умолчанию: «Занятие 05.12.2026» (локальная дата владельца). */
 export function defaultSessionTitle(now: Date = new Date()): string {
@@ -325,27 +340,23 @@ export class ChatService {
       retry: Boolean(dto.retry),
     });
 
+    // Модель для общения и заданий — из настроек владельца (`settings.llm.chat`).
+    // Если её сняли с производства (404 → `llm_model_unavailable`), ответ
+    // повторяется на дефолтной модели каталога: занятие не должно упираться в
+    // «модель недоступна» только потому, что провайдер убрал free-вариант.
+    const chatModel = (await this.settings.getLlm()).chat;
+    const models: string[] = [chatModel];
+
     let text = '';
     try {
-      const stream = this.llm.chat({
-        messages: prompt,
-        stream: true,
-        signal: controller.signal,
-        purpose: 'chat',
-        maxTokens: MAX_REPLY_TOKENS,
-      });
+      for (const model of models) {
+        const outcome = await this.streamOnce(prompt, res, controller.signal, model);
+        text = outcome.text;
 
-      for await (const event of stream) {
-        if (event.type === 'delta') {
-          text += event.text;
-          writeSse(res, 'delta', { text: event.text });
-          continue;
-        }
-
-        if (event.type === 'done') {
+        if (outcome.kind === 'done') {
           const saved = await this.saveAssistant(session, text, {
-            tokensIn: event.usage.tokensIn,
-            tokensOut: event.usage.tokensOut,
+            tokensIn: outcome.event.usage.tokensIn,
+            tokensOut: outcome.event.usage.tokensOut,
             interrupted: false,
           });
 
@@ -360,8 +371,8 @@ export class ChatService {
 
           writeSse(res, 'done', {
             messageId: saved?.id ?? null,
-            tokensIn: event.usage.tokensIn,
-            tokensOut: event.usage.tokensOut,
+            tokensIn: outcome.event.usage.tokensIn,
+            tokensOut: outcome.event.usage.tokensOut,
             interrupted: false,
           });
           finished = true;
@@ -369,43 +380,45 @@ export class ChatService {
           return;
         }
 
-        // event.type === 'error'
-        await this.finishWithError(session, text, event, res);
+        if (outcome.kind === 'error') {
+          // Модель снята с производства: пока текст не начал идти, повторяем
+          // на другой модели каталога (одна попытка — дальше это уже отказ).
+          if (
+            outcome.event.code === 'llm_model_unavailable' &&
+            !text.trim() &&
+            models.length < 2
+          ) {
+            const next = fallbackModel('chat', model);
+            this.logger.warn(
+              `Чат: модель ${model} недоступна (${outcome.event.code}) — повторяю на ${next}`,
+            );
+            models.push(next);
+            continue;
+          }
+
+          await this.finishWithError(session, text, outcome.event, res);
+          finished = true;
+          endSse(res);
+          return;
+        }
+
+        // Стрим закрылся без `done`/`error` — считаем обрывом (шлюз так не делает,
+        // но история важнее предположений: текст не должен пропасть).
+        await this.finishBroken(session, text, 'Стрим закрылся без завершения', res);
         finished = true;
         endSse(res);
         return;
       }
 
-      // Стрим закрылся без `done`/`error` — считаем обрывом (шлюз так не делает,
-      // но история важнее предположений: текст не должен пропасть).
-      const saved = await this.saveAssistant(session, text, {
-        tokensIn: null,
-        tokensOut: null,
-        interrupted: true,
-      });
-      writeSse(res, 'error', {
-        code: 'llm_unavailable',
-        message: LLM_ERROR_MESSAGES.llm_unavailable,
-        details: 'Стрим закрылся без завершения',
-        partial: Boolean(saved),
-        messageId: saved?.id ?? null,
+      // Обе модели каталога оказались недоступны — штатный отказ, не зависание.
+      await this.finishBroken(session, text, 'Модель недоступна (404)', res, {
+        code: 'llm_model_unavailable',
       });
       finished = true;
       endSse(res);
     } catch (error: any) {
       this.logger.warn(`Чат: стрим прервался: ${error?.message ?? error}`);
-      const saved = await this.saveAssistant(session, text, {
-        tokensIn: null,
-        tokensOut: null,
-        interrupted: true,
-      });
-      writeSse(res, 'error', {
-        code: 'llm_unavailable',
-        message: LLM_ERROR_MESSAGES.llm_unavailable,
-        details: 'Стрим прервался',
-        partial: Boolean(saved),
-        messageId: saved?.id ?? null,
-      });
+      await this.finishBroken(session, text, 'Стрим прервался', res);
       finished = true;
       endSse(res);
     } finally {
@@ -417,6 +430,64 @@ export class ChatService {
   // ---------------------------------------------------------------------------
   // Внутреннее
   // ---------------------------------------------------------------------------
+
+  /**
+   * Один проход стрима на конкретной модели: пишет `delta` в SSE и сообщает,
+   * чем всё кончилось. Сохранение ответа и `done` — на вызывающей стороне: там
+   * же решается, повторять ли на другой модели.
+   */
+  private async streamOnce(
+    prompt: LlmMessage[],
+    res: Response,
+    signal: AbortSignal,
+    model?: string,
+  ): Promise<ChatStreamOutcome> {
+    let text = '';
+
+    for await (const event of this.llm.chat({
+      messages: prompt,
+      stream: true,
+      signal,
+      purpose: 'chat',
+      maxTokens: MAX_REPLY_TOKENS,
+      ...(model ? { model } : {}),
+    })) {
+      if (event.type === 'delta') {
+        text += event.text;
+        writeSse(res, 'delta', { text: event.text });
+        continue;
+      }
+
+      if (event.type === 'done') return { kind: 'done', text, event };
+      return { kind: 'error', text, event };
+    }
+
+    return { kind: 'closed', text };
+  }
+
+  /** Сохранить частичный текст и отдать событие `error` (обрыв, таймаут, отказ). */
+  private async finishBroken(
+    session: SessionEntity,
+    text: string,
+    details: string,
+    res: Response,
+    opts: { code?: string } = {},
+  ): Promise<void> {
+    const saved = await this.saveAssistant(session, text, {
+      tokensIn: null,
+      tokensOut: null,
+      interrupted: true,
+    });
+    const code = opts.code ?? 'llm_unavailable';
+
+    writeSse(res, 'error', {
+      code,
+      message: LLM_ERROR_MESSAGES[code] ?? 'Репетитор не смог ответить. Попробуйте ещё раз.',
+      details,
+      partial: Boolean(saved),
+      messageId: saved?.id ?? null,
+    });
+  }
 
   /** Сохранить частичный ответ и отдать событие `error`. */
   private async finishWithError(

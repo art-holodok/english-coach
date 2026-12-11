@@ -117,3 +117,15 @@ Ultra нельзя ставить «мозгом»: у неё нет `response_f
 - e2e и `design:check` — по правилам проекта (запускает оркестратор/владелец, `agents.md`).
 - Вручную после деплоя: `/settings` → выбрать обе модели → новый чат отвечает выбранной моделью
   (`/api/llm/health` показывает её id), в `llm_calls` пишется эта модель; смена пароля → релогин новым.
+
+---
+
+## Реализация (batch, 2026-12-11)
+
+- **Что сделано**: каталог 5 free-моделей OpenRouter в `apps/backend/src/llm/llm-catalog.ts` (id/подпись/заметка/поддержка JSON, дефолты brain/chat); секция `llm { brain, chat }` в `settings` с валидацией (`llm_paid_model_forbidden` 403, `llm_model_unknown` 400, `llm_model_no_json` 400) и санитизацией при чтении; `GET/PATCH /api/settings` отдают `llm` + серверный каталог (только чтение); чат отвечает моделью `llm.chat`, дистилляция ошибок — `llm.brain`, при 404 — `warn` и один повтор на дефолтной модели каталога; новый код `llm_model_unavailable`; страница `/settings` (повторение, занятия, модели, аккаунт со сменой пароля, внешний вид через существующую панель) и пункт «Настройки» в меню профиля/палитре.
+- **Файлы**: `apps/backend/src/llm/{llm-catalog,llm.client,llm.types}.ts`, `apps/backend/src/settings/*`, `apps/backend/src/chat/chat.service.ts`, `apps/backend/src/errors/distill.service.ts`, `apps/frontend/app/pages/settings.vue`, `apps/frontend/app/components/settings/*`, `apps/frontend/app/layouts/app.vue`, `apps/frontend/app/components/ThemePanel.vue`, `apps/frontend/app/utils/{cards,chat}.ts`, `e2e/tests/settings.spec.ts`.
+- **E2E**: `e2e/tests/settings.spec.ts` — 4 теста зелёно (каталог и отказы PATCH, санитизация битого значения в БД, гость/меню профиля, сохранение двух моделей и лимита карточек); регрессия `page-titles`, `shell-rail`, `cards-srs`, `llm-health`, `chat-sessions-profile`, `error-tracking` — 40 тестов зелёно.
+- **Вид**: PASS (уровень средний, 390/768/1440 × обе темы). После первой приёмки починено: горизонтальный скролл на 390 (`min-w-0` на grid-секциях, 449→362), контраст алертов в тёмной теме (`variant="outline"`), `label-content-name-mismatch` в селекте, шкала отступов, один акцент на экране. Плюс мягкий фолбэк вместо 500, если ответ без секции `llm`.
+- **Docs**: обновлены `docs/areas/{llm,env-vars,frontend-structure,cards,chat,errors,backend-api-structure,database-entities-learning}.md`, `docs/testing.md`, `docs/context-index.md`, `docs/tutor/{90-state,50-risks-and-questions,70-runbook}.md`.
+- **Коммит**: `05d1620`.
+- **Проверка**: `tsc --noEmit` (backend), `vue-tsc --noEmit` + `nuxt typecheck` (frontend), сборки backend/frontend, e2e зелёно.

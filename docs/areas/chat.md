@@ -6,7 +6,10 @@
 D27 (шлюз к LLM), D29 (уровень и ошибки — под капотом, мягкая коррекция в промпте).
 
 Модель вызывается **только** через `LlmService` (`docs/areas/llm.md`): ключ и
-прокси живут на сервере, браузер видит только `/api/...`.
+прокси живут на сервере, браузер видит только `/api/...`. Сама модель — выбор
+владельца на `/settings` (`settings.llm.chat`, каталог в `llm-catalog.ts`); если
+её сняли с производства (404 → `llm_model_unavailable`), ответ один раз
+повторяется на дефолтной модели каталога с `logger.warn`.
 
 ## Ключевые файлы
 
@@ -15,7 +18,7 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | `apps/backend/src/profile/` | `learner_profile`: одна строка (id = 1), `GET/PATCH /api/profile` |
 | `apps/backend/src/chat/entities/` | `sessions`, `session_messages` |
 | `apps/backend/src/chat/prompt.service.ts` | Системный промпт из профиля + окно истории (20 сообщений + первое) + блок «Темы в фокусе» и правила мягкой коррекции (D29, только при `chat.coaching`) |
-| `apps/backend/src/chat/chat.service.ts` | Список/детали/переименование/удаление занятий, стриминг ответа, чтение `settings.chat.coaching`, `debug`-лог состава промпта |
+| `apps/backend/src/chat/chat.service.ts` | Список/детали/переименование/удаление занятий, стриминг ответа, чтение `settings.chat.coaching` и `settings.llm.chat` (повтор на дефолтной модели при `llm_model_unavailable`), `debug`-лог состава промпта |
 | `apps/backend/src/chat/sse.ts` | Заголовки и запись событий SSE (`start`/`delta`/`done`/`error`) |
 | `apps/backend/src/chat/chat.controller.ts` | `/api/sessions*` под `JwtAuthGuard` |
 | `apps/frontend/app/pages/chat/index.vue` | `/chat`: список занятий, «Новое занятие», пустое состояние |
@@ -53,9 +56,9 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 - `delta` — `{ text }`: очередная порция ответа;
 - `done` — `{ messageId, tokensIn, tokensOut, interrupted: false }`;
 - `error` — `{ code, message, details, partial, messageId }`: `message` — понятный
-  русский текст, `code` — код шлюза (`llm_unavailable`, `llm_budget_exceeded`,
-  `llm_paid_model_forbidden`, `llm_invalid_json`, `llm_aborted`), `details` —
-  техническая причина.
+  русский текст, `code` — код шлюза (`llm_unavailable`, `llm_model_unavailable`,
+  `llm_budget_exceeded`, `llm_paid_model_forbidden`, `llm_invalid_json`,
+  `llm_aborted`), `details` — техническая причина.
 
 Заголовки ответа: `Content-Type: text/event-stream; charset=utf-8`,
 `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`. Последний

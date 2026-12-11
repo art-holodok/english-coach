@@ -12,8 +12,9 @@
 | Файл | Роль |
 |---|---|
 | `llm.client.ts` | Транспорт без Nest-зависимостей: `undici.request` + `ProxyAgent`, ретраи, таймауты, SSE-парсер, `json()` с Zod, `maskSecret` |
-| `llm.service.ts` | `chat` / `json` / стрим / `health`; перебор `LLM_MODELS`, журнал в `llm_calls`, дневной лимит, кэш health 60 с |
+| `llm.service.ts` | `chat` / `json` / стрим / `health`; явная модель из аргумента (её передают чат и дистилляция из `settings.llm`), запасной перебор `LLM_MODELS`, журнал в `llm_calls`, дневной лимит, кэш health 60 с |
 | `llm.config.ts` | `LlmConfig` из `process.env` (`useFactory`, как `files/s3.config.ts`), `isFreeModel()`, строка лога при старте |
+| `llm-catalog.ts` | Зашитый каталог 5 бесплатных моделей (`{ id, label, note, supportsJson }`), `DEFAULT_BRAIN_MODEL`, `DEFAULT_CHAT_MODEL`, `catalogModel()`/`isCatalogModel()`/`fallbackModel()` — источник вариантов для `/settings` |
 | `llm.types.ts` | Типы сообщений, событий стрима, кодов ошибок |
 | `llm.controller.ts` | `GET /api/llm/health` под `JwtAuthGuard` |
 | `llm.module.ts` | Провайдер конфига + сервис/контроллер, регистрация в `app.module.ts` |
@@ -48,8 +49,12 @@
 - `chat({ messages, model?, temperature?, maxTokens?, stream? })` — выбор модели:
   явная из аргумента (только `:free`) либо перебор `LLM_MODELS` по порядку
   приоритета. Отказ всех моделей — `llm_unavailable` с сообщением без стектрейса.
+- Пустой `OPENROUTER_API_KEY` — сразу `llm_unavailable`, без соединения и ретраев:
+  модель теперь почти всегда приходит из настроек, а запрос без ключа всё равно
+  получит `401` (на стенде без VPN это лишние секунды в каждом занятии).
 - Модель без суффикса `:free` — `llm_paid_model_forbidden` (платные модели
-  сейчас не разрешены).
+  сейчас не разрешены). HTTP `404` провайдера — `llm_model_unavailable` (модель
+  сняли с производства), `4xx` не ретраятся.
 - **Дневной лимит.** Перед вызовом считается сумма `tokensIn + tokensOut` за
   календарный день сервера (`llm_calls`, SQLite `date(..., 'localtime')`);
   превышение — `llm_budget_exceeded` **без** обращения к провайдеру. `0` в
@@ -77,7 +82,33 @@
   является и наружу отдаваться может — значения ключа там нет никогда.
 
 Коды ошибок шлюза (в ответах сервиса, не HTTP-статусы): `llm_paid_model_forbidden`,
-`llm_unavailable`, `llm_budget_exceeded`, `llm_invalid_json`, `llm_aborted`.
+`llm_model_unavailable`, `llm_unavailable`, `llm_budget_exceeded`,
+`llm_invalid_json`, `llm_aborted`.
+
+## Каталог моделей и выбор владельца
+
+Модель по умолчанию — **продуктовый выбор владельца**, а не настройка стенда
+(`llm-catalog.ts`, задача `settings_page_llm_model`):
+
+- **Каталог в коде.** `LLM_CATALOG` — пять самых сильных бесплатных моделей с
+  подписью, короткой заметкой и флагом `supportsJson`. Правится здесь, при
+  обновлении списка у провайдера. `LLM_MODELS` из env остаётся **запасным**
+  путём: он работает, когда модель не передана явно (health, будущие вызовы без
+  настроек).
+- **Выбор → `settings.llm`.** Владелец выбирает две независимые модели на
+  `/settings`: `brain` («мозг программы»: разбор ошибок и извлечение лексики) и
+  `chat` (общение и задания). Читает их `SettingsService.getLlm()`,
+  `GET /api/settings` отдаёт ещё `llm.catalog` (только чтение). Валидация
+  **до записи**: платная модель → `llm_paid_model_forbidden`, id вне каталога →
+  `llm_model_unknown`, `supportsJson: false` в роли `brain` → `llm_model_no_json`
+  (дистилляция просит `response_format`). Чужое/битое значение в БД читается
+  дефолтом каталога — ручная правка БД занятие не ломает.
+- **Потребители.** `ChatService` вызывает `settings.llm.chat`,
+  `DistillService` — `settings.llm.brain` (`purpose: 'chat'` / `'distill'`).
+- **Повтор при 404.** Если выбранную модель сняли с производства, оба сервиса
+  пишут `logger.warn` и делают **один** повтор на дефолтной модели каталога
+  (`fallbackModel(role, failed)`; для `brain` — обязательно с JSON). Это не
+  ошибка разбора: занятие/дистилляция не должны упираться в снятый free-вариант.
 
 ## Проверка связи
 
@@ -97,10 +128,13 @@ CLI использует тот же `LlmClient` и конфиг, Nest и SQLite
 `e2e/tests/llm-health.spec.ts` — 5 API-кейсов, живого провайдера не требуют:
 `401` без JWT и с мусорным токеном, форма ответа и суффикс `:free`, одинаковое
 тело при повторном вызове (кэш 60 с), отсутствие значения ключа в ответе.
-Детали запуска — `docs/testing.md`.
+Каталог моделей и его валидация — `e2e/tests/settings.spec.ts` (5 бесплатных
+моделей в `llm.catalog`, `403/400` на чужой/платной/без-JSON модели). Детали
+запуска — `docs/testing.md`.
 
 ## Чего здесь нет (осознанно)
 
-UI настроек провайдера, ключи в БД (шифрование `APP_ENCRYPTION_KEY`), платные
-модели, кэш ответов модели. Стрим отдаёт вызывающий модуль (`ChatModule` — через
+UI настроек **провайдера** (ключ и прокси — только env; на `/settings`
+выбирается лишь модель из каталога, `docs/areas/frontend-structure.md`), ключи в
+БД (шифрование `APP_ENCRYPTION_KEY`), платные модели, кэш ответов модели. Стрим отдаёт вызывающий модуль (`ChatModule` — через
 `res` Express, см. `docs/areas/chat.md`), а не сам шлюз.

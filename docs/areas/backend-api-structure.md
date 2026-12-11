@@ -18,7 +18,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
 | `apps/backend/src/lexemes/` | Словарь: список с поиском/фильтрами/прогрессом, ручное добавление, правка, мягкое удаление (JWT) |
 | `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
-| `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`), сейчас дневной лимит новых карточек (JWT) |
+| `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`): лимит карточек, режим занятий, выбранные модели LLM (JWT) |
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля (JWT). Детали — `docs/areas/chat.md` |
@@ -186,12 +186,16 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 }, chat: { coaching: true }, drills: { last } }` — сохранённые значения поверх дефолтов |
-| PATCH | `/api/settings` | JWT | Частичное обновление (`cards`, `chat`) → полный объект настроек |
+| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 }, chat: { coaching: true }, drills: { last }, llm: { brain, chat, catalog } }` — сохранённые значения поверх дефолтов; `llm.catalog` (5 моделей) — только чтение |
+| PATCH | `/api/settings` | JWT | Частичное обновление (`cards`, `chat`, `llm`) → полный объект настроек |
 
 `newPerDay` — целое 1..200 (вне границ — 400). `chat.coaching` — `true`/`false`
 («Разбор» / «Свободный разговор», D29: во втором режиме в промпт не попадают
-темы в фокусе и правила коррекции). Раздел `drills` читается, но не правится:
+темы в фокусе и правила коррекции). `llm.brain`/`llm.chat` — id моделей из
+каталога (`apps/backend/src/llm/llm-catalog.ts`): платная → 403
+`llm_paid_model_forbidden`, id вне каталога → 400 `llm_model_unknown`, без
+`supportsJson` в роли `brain` → 400 `llm_model_no_json`; `llm.catalog` в `PATCH`
+игнорируется. Раздел `drills` читается, но не правится:
 отметки «тема отработана сегодня» ставит только сервер (`POST
 /api/drills/attempt`). Неизвестные разделы и ключи отбрасываются (`whitelist` в
 `ValidationPipe`); битое значение в БД при чтении заменяется дефолтом.

@@ -6,10 +6,9 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Порядок 2026-12-11: настройки (фундамент выбора моделей) → извлечение лексики (использует «мозг») → перевод в читалке (использует «общение») → деплой последним: один rebuild со всеми фичами и одна живая приёмка (этап 2 + новые экраны). -->
 
-1. [settings_page_llm_model.md](todo/settings_page_llm_model.md) — раздел «Настройки» в меню профиля (повторение, занятия, аккаунт, вид) + две настройки модели LLM (мозг программы / общение) из зашитого каталога 5 free-моделей, id в `settings`, проверка `:free` на сервере
-2. [chat_lexeme_extraction.md](todo/chat_lexeme_extraction.md) — извлечение лексики из занятия по кнопке (LLM → предпросмотр с правкой → `lexemes` + карточки), недостающая часть этапа 3
-3. [reader_sentence_paragraph_translation.md](todo/reader_sentence_paragraph_translation.md) — перевод предложения и абзаца в читалке через LLM-шлюз с кэшем в БД (слово — офлайн StarDict), без внешних MT-сервисов
-4. [deploy_stage2_acceptance.md](todo/deploy_stage2_acceptance.md) — выкладка на LXC накопленного (8 миграций) + `LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT` в `docker/env` и живая приёмка этапа 2 на провайдере (`rsync` + `compose up --build`, сценарии из `90-state.md` пп.2–4)
+1. [chat_lexeme_extraction.md](todo/chat_lexeme_extraction.md) — извлечение лексики из занятия по кнопке (LLM → предпросмотр с правкой → `lexemes` + карточки), недостающая часть этапа 3
+2. [reader_sentence_paragraph_translation.md](todo/reader_sentence_paragraph_translation.md) — перевод предложения и абзаца в читалке через LLM-шлюз с кэшем в БД (слово — офлайн StarDict), без внешних MT-сервисов
+3. [deploy_stage2_acceptance.md](todo/deploy_stage2_acceptance.md) — выкладка на LXC накопленного (8 миграций) + `LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT` в `docker/env` и живая приёмка этапа 2 на провайдере (`rsync` + `compose up --build`, сценарии из `90-state.md` пп.2–4)
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 <!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
@@ -28,6 +27,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [settings_page_llm_model.md](done/settings_page_llm_model.md) — страница «Настройки»: повторение/занятия/модели/аккаунт/вид, каталог 5 free-моделей, `llm.brain`/`llm.chat` в `settings`, fallback при 404 (2026-12-11)
 - [cards_mode_switch_compact.md](done/cards_mode_switch_compact.md) — свитч «С выбором ответа»: трек 36×20, зона клика 36×36, без `description` (2026-12-06)
 - [section_remove_visible_title.md](done/section_remove_visible_title.md) — в 5 разделах `h1` скрыт (`sr-only`), видимым остаётся описание (2026-12-06)
 - [remove_theme_bg_mode.md](done/remove_theme_bg_mode.md) — три режима фона («Цвет»/«Узор»/«Фото»), `theme` оставлен legacy-значением (2026-12-06)

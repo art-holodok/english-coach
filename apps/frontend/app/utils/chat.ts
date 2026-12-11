@@ -246,6 +246,9 @@ function parseFrame(raw: string): ChatSseFrame | null {
 export const CHAT_ERROR_TITLES: Record<string, string> = {
   llm_budget_exceeded: 'Дневной лимит токенов исчерпан',
   llm_unavailable: 'Репетитор не ответил',
+  // Модель из настроек сняли с производства (404): сервер уже пробует
+  // дефолтную из каталога, но и её ответ не пришёл.
+  llm_model_unavailable: 'Выбранная модель недоступна',
   llm_paid_model_forbidden: 'Платная модель отключена',
   llm_invalid_json: 'Не удалось разобрать ответ',
   llm_aborted: 'Ответ отменён',

@@ -161,12 +161,13 @@ context }, choices, options }`.
 ## Настройки (`settings`)
 
 Таблица `settings` (`key` unique, `value_json`) — пары «раздел → JSON». Здесь —
-раздел `cards`; `chat.coaching` описан в `docs/areas/chat.md`, серверный
+раздел `cards`; `chat.coaching` описан в `docs/areas/chat.md`, выбранные модели —
+в `docs/areas/llm.md` (`settings.llm`, экран `/settings`), серверный
 `drills.last` — в `docs/areas/errors.md`.
 
 | Method | Endpoint | Описание |
 |---|---|---|
-| GET | `/api/settings` | `{ cards: { newPerDay }, chat, drills }` (дефолт `newPerDay` — 10) |
+| GET | `/api/settings` | `{ cards: { newPerDay }, chat, drills, llm: { brain, chat, catalog } }` (дефолт `newPerDay` — 10) |
 | PATCH | `/api/settings` | частичное обновление, возвращает полный объект |
 
 - `newPerDay` — целое 1..200 (ноль бессмыслен: новые не появятся никогда;

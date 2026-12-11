@@ -82,10 +82,63 @@ export interface ReviewResponse {
   counters: DayCounters;
 }
 
-/** Ответ `GET /api/settings`. */
+/**
+ * Модель каталога LLM — то, что сервер отдаёт в `settings.llm.catalog`.
+ *
+ * Своей копии каталога на фронтенде нет (`apps/backend/src/llm/llm-catalog.ts` —
+ * единственный источник): список приходит в ответе `GET /api/settings`, поэтому
+ * «пять моделей» не расходятся между сервером и селектором. `supportsJson` —
+ * модель умеет строгий JSON; такие можно ставить «мозгом программы».
+ */
+export interface LlmCatalogModel {
+  id: string;
+  label: string;
+  note: string;
+  supportsJson: boolean;
+}
+
+/**
+ * Модели, выбранные владельцем.
+ *
+ * `brain` — «мозг программы» (разбор ошибок, извлечение лексики), `chat` —
+ * общение и задания (занятия). `catalog` — варианты выбора, только чтение:
+ * сервер сам проверяет id, платность и поддержку JSON.
+ */
+export interface LlmSettings {
+  brain: string;
+  chat: string;
+  catalog: LlmCatalogModel[];
+}
+
+/**
+ * Ответ `GET/PATCH /api/settings` — один тип на все экраны.
+ *
+ * Им пользуются и `/cards` (дневной лимит), и чат (режим «Разбор»), и `/settings`
+ * (все разделы сразу). Второй такой же тип заводить не надо: сервер всегда
+ * отдаёт полный объект.
+ */
 export interface AppSettings {
   cards: {
     newPerDay: number;
+  };
+  chat: {
+    /** `true` — «Разбор», `false` — «Свободный разговор» (D29). */
+    coaching: boolean;
+  };
+  /** Служебные отметки отработок — правит только сервер. */
+  drills: {
+    last: Record<string, string>;
+  };
+  llm: LlmSettings;
+}
+
+/** Настройки до загрузки с сервера: значения по умолчанию, каталог пуст. */
+export function emptySettings(): AppSettings {
+  return {
+    cards: { newPerDay: 10 },
+    chat: { coaching: true },
+    drills: { last: {} },
+    llm: { brain: '', chat: '', catalog: [] },
   };
 }
 

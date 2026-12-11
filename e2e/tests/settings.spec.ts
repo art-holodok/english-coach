@@ -1,0 +1,786 @@
+import { test, expect } from '../fixtures';
+import type { Locator, Page } from '@playwright/test';
+import axios from 'axios';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Раздел «Настройки» (`tasks/todo/settings_page_llm_model.md`): одна страница
+// `/settings` с блоками «Повторение», «Занятия», «Модели», «Аккаунт», «Внешний
+// вид» и выбором двух LLM-моделей из зашитого каталога бэкенда.
+//
+// Стиль — смешанный: логика настроек живёт на сервере (`GET/PATCH /api/settings`),
+// поэтому контракт проверяется API-запросами (axios), а вход в раздел и
+// сохранение через селекты — в браузере (`connectedPage`).
+//
+// Что покрыто:
+//   1. API-контракт `GET /api/settings`: секция `llm` с каталогом из 5 бесплатных
+//      моделей (подписи, заметки, `supportsJson`), текущий выбор — id каталога;
+//   2. API-валидация выбора: платная модель → 403 `llm_paid_model_forbidden`
+//      (тот же код, что у шлюза), id вне каталога → 400 `llm_model_unknown`,
+//      модель без строгого JSON в роли «мозга» → 400 `llm_model_no_json`, при
+//      этом для роли «общение» та же модель допустима; каталог — только чтение;
+//      без JWT настройки закрыты (401);
+//   3. API-санитизация чтения: битое/чужое значение прямо в БД (не JSON, платная
+//      модель, id вне каталога, «мозг» без JSON) читается дефолтом каталога —
+//      ручная правка БД не может «сломать» ни занятия, ни разбор ошибок;
+//   4. UI-вход: гость на `/settings` отправляется на `/login`, пункт «Настройки»
+//      с иконкой `i-lucide-settings` живёт в меню профиля (и в палитре Cmd+K),
+//      а не в рейле; страница несёт `sr-only h1`, название раздела в шапке,
+//      title «Настройки · <бренд>», пять блоков и вход в штатную панель вида;
+//   5. UI-сохранение: две модели через селекты и лимит карточек через поле —
+//      значения уходят на сервер и видны после перезагрузки, а лимит совпадает
+//      с тем, что показывает `/cards` (одна запись в БД, без дублей).
+//
+// ПОЧЕМУ так:
+//   * живой LLM-провайдер не нужен ни одному кейсу: проверяются настройки и их
+//     валидация, а не ответ модели (на стенде `OPENROUTER_API_KEY` может быть
+//     пуст — `chat-sessions-profile.spec.ts` уже исходит из этого);
+//   * настройки — данные владельца: исходные значения снимаются до правок и
+//     возвращаются в `finally` тем же `PATCH`, чтобы прогон не «переезжал» на
+//     чужие модели и лимит;
+//   * «битое значение в БД» проверяется единственным честным способом — записью
+//     строки `llm` в таблицу `settings` напрямую (API такое значение отклонит,
+//     в этом и смысл валидации). Драйвер берём `node:sqlite` (Node 22+), с
+//     запасным `sqlite3` из корня; если БД не SQLite или файла нет — кейс
+//     честно пропускается, а не «зеленеет» впустую;
+//   * axios идёт с `proxy: false`: в шелле агента заданы http(s)_proxy, и запрос
+//     к localhost через них получает 503 от гейтвея;
+//   * локаторы держим по ролям и доступным именам (`combobox` с `aria-label`
+//     из `LlmModels.vue`, `spinbutton` из `CardsLimit.vue`), а не по классам:
+//     классы — дизайн-слой, который меняется при редизайне;
+//   * шапку оболочки опознаём по входу в палитру (`aria-keyshortcuts="Meta+K"`):
+//     у страниц в контенте есть свои `<header>`, и `locator('header')` без
+//     фильтра поймал бы их (тот же приём, что в `page-titles.spec.ts`).
+
+const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
+const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
+
+// Креды админа: backend сеет admin/admin, global-setup нормализует пароль к admin123.
+const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const API = { baseURL: API_URL, proxy: false as const, validateStatus: () => true };
+
+// Режим задаётся в `e2e/.env`; `e2e/fixtures.ts` подгружает его до чтения здесь.
+const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'false';
+
+/** Десктоп: рейл с профилем виден только на `lg+`. */
+const DESKTOP = { width: 1440, height: 900 };
+
+/** Дефолты каталога (`apps/backend/src/llm/llm-catalog.ts`) — их же ждём при санитизации. */
+const DEFAULT_BRAIN_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
+const DEFAULT_CHAT_MODEL = 'google/gemma-4-31b-it:free';
+
+/** В каталоге ровно пять бесплатных моделей (критерий задачи). */
+const CATALOG_SIZE = 5;
+
+/** Платная модель: без суффикса `:free` её отсекает и шлюз, и настройки. */
+const PAID_MODEL = 'openai/gpt-4o';
+
+/** Бесплатная по форме, но отсутствующая в каталоге — 400, а не «тихо сохранили». */
+const UNKNOWN_MODEL = 'acme/unknown-model:free';
+
+/** Дефолт `useBranding()`, если бренд не настроен (`BRAND_TITLE` пуст). */
+const DEFAULT_BRAND = 'VibeSetup UI';
+
+/** Пять блоков страницы — подписи `h2` из `pages/settings.vue`. */
+const SETTINGS_BLOCKS = ['Повторение', 'Занятия', 'Модели', 'Аккаунт', 'Внешний вид'] as const;
+
+// UI-часть включается только при `E2E_USE_BROWSER=true`: при `false` фикстура
+// `connectedPage` сознательно бросает исключение, поэтому группа пропускается
+// целиком через `describe.skip` (фикстуры разрешаются до проверки условий).
+const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
+
+/* ───────────────────────── типы ответов API ───────────────────────── */
+
+/** Модель каталога — ровно то, что отдаёт `llm.catalog` и строит селекторы. */
+interface LlmCatalogModel {
+  id: string;
+  label: string;
+  note: string;
+  supportsJson: boolean;
+}
+
+/** Ответ `GET/PATCH /api/settings` (в `llm` — ещё и каталог, только чтение). */
+interface SettingsResponse {
+  cards: { newPerDay: number };
+  chat: { coaching: boolean };
+  drills: { last: Record<string, string> };
+  llm: { brain: string; chat: string; catalog: LlmCatalogModel[] };
+}
+
+/* ───────────────────────── помощники API ───────────────────────── */
+
+async function getAdminToken(): Promise<string> {
+  const res = await axios.post(
+    `${API_URL}/auth/login`,
+    { login: ADMIN_LOGIN, password: ADMIN_PASSWORD },
+    API,
+  );
+  expect(res.status, 'POST /api/auth/login должен отдавать токен').toBe(200);
+  return res.data.access_token as string;
+}
+
+function authHeaders(token: string) {
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function getSettings(token: string): Promise<SettingsResponse> {
+  const res = await axios.get('/settings', { ...API, headers: authHeaders(token) });
+  expect(res.status, 'GET /api/settings').toBe(200);
+  return res.data as SettingsResponse;
+}
+
+function patchSettings(token: string, body: unknown) {
+  return axios.patch('/settings', body, { ...API, headers: authHeaders(token) });
+}
+
+/* ───────────────────────── помощники UI ───────────────────────── */
+
+/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
+async function waitForHydration(page: Page) {
+  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+}
+
+/** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
+async function loginInBrowser(page: Page) {
+  await page.goto(`${BASE_URL}/login`);
+  await page.getByPlaceholder('admin').waitFor({ state: 'visible', timeout: 10_000 });
+  await waitForHydration(page);
+
+  await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
+  await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+}
+
+/** Шапка оболочки (лейаут), а не шапка раздела в контенте — опознаём по входу в палитру. */
+function shellHeader(page: Page): Locator {
+  return page.locator('header').filter({ has: page.locator('[aria-keyshortcuts="Meta+K"]') });
+}
+
+/** Рейл оболочки: в нём живёт профиль с меню личных разделов. */
+function railOf(page: Page): Locator {
+  return page.locator('#app-rail');
+}
+
+/** Блок страницы настроек по `aria-labelledby` секции (`settings-cards-title` и т.д.). */
+function settingsSection(page: Page, labelledBy: string): Locator {
+  return page.locator(`section[aria-labelledby="${labelledBy}"]`);
+}
+
+/** Геометрия элемента: `sr-only h1` проверяем боксом, а не `toBeVisible()`. */
+async function measure(element: Locator) {
+  return element.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+}
+
+/** Бренд из `GET /api/branding` — тот же, что кладёт в title `useBranding()`. */
+async function fetchBrandTitle(): Promise<string> {
+  const res = await axios.get('/branding', API);
+  expect(res.status, 'GET /api/branding должен отдавать брендинг').toBe(200);
+
+  const title = typeof res.data?.title === 'string' ? res.data.title.trim() : '';
+  return title || DEFAULT_BRAND;
+}
+
+/* ───────────────────── прямой доступ к таблице `settings` ───────────────────── */
+//
+// Зачем: критерий «битое/чужое значение в БД читается дефолтом» проверяется
+// только записью в БД — через API такое значение не проходит (в этом и смысл
+// валидации `SettingsService.update`). Тест читает/подменяет одну строку
+// (`key = 'llm'`) и в `finally` возвращает её как было.
+
+/** Минимум, который нужен тесту от таблицы `settings`. */
+interface SettingsDb {
+  read(key: string): Promise<string | null>;
+  write(key: string, valueJson: string): Promise<void>;
+  restore(key: string, valueJson: string | null): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Одна строка на раздел: `key` уникален (`UQ_settings_key`), значение — JSON. */
+const UPSERT_SETTING =
+  'INSERT INTO settings (key, value_json) VALUES (?, ?) ' +
+  'ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Файл БД на стенде либо `null`.
+ *
+ * `DB_SQLITE_PATH` в `apps/backend/.env` относительный (`./data/database.sqlite`),
+ * а бэкенд запускается с cwd `apps/backend` — поэтому разрешаем его оттуда же.
+ * При `DB_TYPE=postgres` прямого доступа нет: кейс пропускается.
+ */
+function sqliteFile(): string | null {
+  if ((process.env.DB_TYPE || 'sqlite').trim().toLowerCase() === 'postgres') return null;
+
+  const configured = (process.env.DB_SQLITE_PATH || './data/database.sqlite').trim();
+  const file = path.isAbsolute(configured)
+    ? configured
+    : path.resolve(REPO_ROOT, 'apps/backend', configured);
+
+  return fs.existsSync(file) ? file : null;
+}
+
+/** Повтор записи: бэкенд держит тот же файл, изредка ловим `SQLITE_BUSY`. */
+async function retryBusy<T>(action: () => Promise<T>, attempts = 4): Promise<T> {
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await action();
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+    }
+  }
+
+  throw lastError;
+}
+
+/** Драйвер `node:sqlite` (Node 22+): синхронный API, оборачиваем в промисы. */
+async function openWithNodeSqlite(file: string): Promise<SettingsDb> {
+  const nodeSqlite: any = await import('node:sqlite' as string);
+  const db = new nodeSqlite.DatabaseSync(file, { timeout: 5_000 });
+
+  const read = (key: string): string | null => {
+    const row = db.prepare('SELECT value_json AS valueJson FROM settings WHERE key = ?').get(key);
+    return row?.valueJson ?? null;
+  };
+
+  return {
+    async read(key) {
+      return read(key);
+    },
+    async write(key, valueJson) {
+      await retryBusy(async () => db.prepare(UPSERT_SETTING).run(key, valueJson));
+    },
+    async restore(key, valueJson) {
+      await retryBusy(async () => {
+        if (valueJson === null) db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+        else db.prepare(UPSERT_SETTING).run(key, valueJson);
+      });
+    },
+    async close() {
+      db.close();
+    },
+  };
+}
+
+/** Запасной драйвер `sqlite3` из корня репозитория (Node < 22.5 / без `node:sqlite`). */
+async function openWithSqlite3(file: string): Promise<SettingsDb> {
+  const mod: any = await import('sqlite3' as string);
+  const sqlite3 = mod.default ?? mod;
+
+  let handle: any;
+  await new Promise<void>((resolve, reject) => {
+    handle = new sqlite3.Database(file, (error: any) => (error ? reject(error) : resolve()));
+  });
+  handle.configure('busyTimeout', 5_000);
+
+  const all = (sql: string, params: unknown[]) =>
+    new Promise<any[]>((resolve, reject) =>
+      handle.all(sql, params, (error: any, rows: any[]) => (error ? reject(error) : resolve(rows))),
+    );
+  const run = (sql: string, params: unknown[]) =>
+    new Promise<void>((resolve, reject) =>
+      handle.run(sql, params, (error: any) => (error ? reject(error) : resolve())),
+    );
+
+  return {
+    async read(key) {
+      const rows = await all('SELECT value_json AS valueJson FROM settings WHERE key = ?', [key]);
+      return rows[0]?.valueJson ?? null;
+    },
+    async write(key, valueJson) {
+      await retryBusy(() => run(UPSERT_SETTING, [key, valueJson]));
+    },
+    async restore(key, valueJson) {
+      await retryBusy(() =>
+        valueJson === null
+          ? run('DELETE FROM settings WHERE key = ?', [key])
+          : run(UPSERT_SETTING, [key, valueJson]),
+      );
+    },
+    async close() {
+      await new Promise<void>((resolve) => handle.close(() => resolve()));
+    },
+  };
+}
+
+/** Открыть БД стенда любым доступным драйвером; `null` — доступа нет. */
+async function openSettingsDb(): Promise<SettingsDb | null> {
+  const file = sqliteFile();
+  if (!file) return null;
+
+  for (const open of [openWithNodeSqlite, openWithSqlite3]) {
+    try {
+      return await open(file);
+    } catch {
+      // Драйвера нет или файл не открылся — пробуем следующий.
+    }
+  }
+  return null;
+}
+
+/* ══════════════════ API: каталог, валидация выбора, закрытость ══════════════════ */
+
+test.describe('Настройки и модели LLM (API)', () => {
+  test('GET отдаёт каталог из 5 моделей, PATCH проверяет выбор и не принимает платную модель', async () => {
+    const token = await getAdminToken();
+    const original = await getSettings(token);
+    const originalLlm = { brain: original.llm.brain, chat: original.llm.chat };
+
+    try {
+      // ── Каталог: пять бесплатных моделей с подписями ──
+      const catalog = original.llm.catalog;
+      expect(Array.isArray(catalog), 'llm.catalog приходит в GET /api/settings').toBe(true);
+      expect(catalog, 'в каталоге ровно пять моделей').toHaveLength(CATALOG_SIZE);
+
+      for (const model of catalog) {
+        expect(typeof model.id).toBe('string');
+        expect(model.id.trim().length).toBeGreaterThan(0);
+        // Все модели в списке бесплатные — это и есть пометка «платить не за что».
+        expect(model.id, `модель ${model.id} должна быть бесплатной (:free)`).toMatch(/:free$/i);
+        expect(typeof model.label, `у ${model.id} есть подпись для селектора`).toBe('string');
+        expect(model.label.trim().length).toBeGreaterThan(0);
+        expect(typeof model.note, `у ${model.id} есть фраза «зачем она»`).toBe('string');
+        expect(model.note.trim().length).toBeGreaterThan(0);
+        expect(typeof model.supportsJson, `у ${model.id} есть признак строгого JSON`).toBe(
+          'boolean',
+        );
+      }
+
+      const ids = catalog.map((model) => model.id);
+      expect(new Set(ids).size, 'id моделей в каталоге уникальны').toBe(ids.length);
+
+      // Дефолты каталога на месте: «мозг» умеет строгий JSON, модель общения — из каталога.
+      expect(ids, 'дефолтный «мозг программы» есть в каталоге').toContain(DEFAULT_BRAIN_MODEL);
+      expect(ids, 'дефолтная модель для общения есть в каталоге').toContain(DEFAULT_CHAT_MODEL);
+      expect(
+        catalog.find((model) => model.id === DEFAULT_BRAIN_MODEL)?.supportsJson,
+        'дефолтный «мозг» умеет строгий JSON (дистилляция просит response_format)',
+      ).toBe(true);
+
+      // Текущий выбор — id каталога (чужое значение сюда не доходит из БД).
+      expect(ids, 'текущий brain — модель каталога').toContain(originalLlm.brain);
+      expect(ids, 'текущий chat — модель каталога').toContain(originalLlm.chat);
+
+      // ── Платная модель: тот же отказ, что у шлюза ──
+      const paid = await patchSettings(token, { llm: { brain: PAID_MODEL } });
+      expect(paid.status, 'платная модель — 403').toBe(403);
+      expect(paid.data.code).toBe('llm_paid_model_forbidden');
+
+      // ── id вне каталога → 400 ──
+      const unknown = await patchSettings(token, { llm: { chat: UNKNOWN_MODEL } });
+      expect(unknown.status, 'id вне каталога — 400').toBe(400);
+      expect(unknown.data.code).toBe('llm_model_unknown');
+
+      // Отклонённое не сохранилось: значения остались прежними.
+      const afterRejects = await getSettings(token);
+      expect(afterRejects.llm, 'отклонённые значения не записались').toMatchObject(originalLlm);
+
+      // ── Модель без строгого JSON: «мозгом» нельзя, для общения — можно ──
+      const noJsonModels = catalog.filter((model) => !model.supportsJson);
+      // Каталог из задачи содержит такую модель (Nemotron Ultra) — иначе проверка ниже пустая.
+      expect(
+        noJsonModels.length,
+        'в каталоге есть модель без строгого JSON (иначе роль «мозга» ничем не ограничена)',
+      ).toBeGreaterThan(0);
+      const noJsonId = noJsonModels[0].id;
+
+      const noJsonBrain = await patchSettings(token, { llm: { brain: noJsonId } });
+      expect(noJsonBrain.status, 'модель без JSON в роли «мозга» — 400').toBe(400);
+      expect(noJsonBrain.data.code).toBe('llm_model_no_json');
+
+      const noJsonChat = await patchSettings(token, { llm: { chat: noJsonId } });
+      expect(noJsonChat.status, 'для общения модель без JSON допустима').toBe(200);
+      expect(noJsonChat.data.llm.chat).toBe(noJsonId);
+      expect(
+        noJsonChat.data.llm.catalog,
+        'каталог отдаётся и в ответе PATCH (фронт не держит своей копии)',
+      ).toHaveLength(CATALOG_SIZE);
+
+      // ── Осмысленный выбор обеих моделей сохраняется ──
+      const brainTarget = catalog.find(
+        (model) => model.supportsJson && model.id !== originalLlm.brain,
+      );
+      expect(brainTarget, 'в каталоге есть другая модель с JSON').toBeTruthy();
+      const chatTarget = catalog.find(
+        (model) => model.id !== originalLlm.chat && model.id !== brainTarget!.id,
+      );
+      expect(chatTarget, 'в каталоге есть ещё одна модель для общения').toBeTruthy();
+
+      const saved = await patchSettings(token, {
+        llm: { brain: brainTarget!.id, chat: chatTarget!.id },
+      });
+      expect(saved.status, 'выбор моделей каталога сохраняется').toBe(200);
+      expect(saved.data.llm.brain).toBe(brainTarget!.id);
+      expect(saved.data.llm.chat).toBe(chatTarget!.id);
+
+      // Значения в БД, а не только в ответе: перечитываем тем же GET.
+      const reread = await getSettings(token);
+      expect(reread.llm, 'выбор переживает перечитывание (одинаков на всех устройствах)')
+        .toMatchObject({ brain: brainTarget!.id, chat: chatTarget!.id });
+
+      // ── Каталог — только чтение: PATCH его игнорирует (whitelist) ──
+      const catalogPatch = await patchSettings(token, {
+        llm: { catalog: [{ id: PAID_MODEL, label: 'подмена', note: 'подмена', supportsJson: true }] },
+      });
+      expect(catalogPatch.status).toBe(200);
+      expect(
+        catalogPatch.data.llm.catalog.map((model: LlmCatalogModel) => model.id),
+        'каталог приходит с сервера, клиент его не подменяет',
+      ).toEqual(ids);
+      expect(catalogPatch.data.llm.brain, 'подмена каталога не задела выбранную модель').toBe(
+        brainTarget!.id,
+      );
+
+      // ── Без JWT настройки закрыты: это данные владельца ──
+      const anonymousGet = await axios.get('/settings', API);
+      expect(anonymousGet.status, 'GET /api/settings без токена — 401').toBe(401);
+
+      const anonymousPatch = await axios.patch('/settings', { llm: { brain: noJsonId } }, API);
+      expect(anonymousPatch.status, 'PATCH /api/settings без токена — 401').toBe(401);
+    } finally {
+      // Настройки — данные владельца: возвращаем выбор, который был до теста.
+      await patchSettings(token, { llm: originalLlm });
+    }
+  });
+
+  // Критерий «битое/чужое значение в БД → дефолт при чтении». Через API такое
+  // значение не записать (валидация не пустит), поэтому пишем строку напрямую и
+  // проверяем, что `GET /settings` всё равно отдаёт корректный объект.
+  test('битое и чужое значение в БД читается дефолтом каталога', async () => {
+    const token = await getAdminToken();
+    const before = await getSettings(token);
+
+    const db = await openSettingsDb();
+    if (!db) {
+      test.skip(true, 'нет прямого доступа к SQLite (не sqlite-стенд, нет файла БД или драйвера)');
+      return;
+    }
+
+    const originalRow = await db.read('llm');
+
+    try {
+      // ── 1. Не JSON: чтение не падает, обе модели — дефолт ──
+      await db.write('llm', '{"brain": "обрыв строки"');
+      const notJson = await getSettings(token);
+      expect(notJson.llm.brain, 'не JSON в БД → дефолтный «мозг»').toBe(DEFAULT_BRAIN_MODEL);
+      expect(notJson.llm.chat, 'не JSON в БД → дефолтная модель общения').toBe(DEFAULT_CHAT_MODEL);
+
+      // ── 2. Чужие id: платная модель и модель, которой нет в каталоге ──
+      await db.write('llm', JSON.stringify({ brain: PAID_MODEL, chat: UNKNOWN_MODEL }));
+      const foreign = await getSettings(token);
+      expect(foreign.llm.brain, 'платная модель из БД → дефолт').toBe(DEFAULT_BRAIN_MODEL);
+      expect(foreign.llm.chat, 'id вне каталога из БД → дефолт').toBe(DEFAULT_CHAT_MODEL);
+
+      // ── 3. Модель без строгого JSON в роли «мозга» → дефолт, для чата годится ──
+      const noJsonId = before.llm.catalog.find((model) => !model.supportsJson)?.id;
+      if (noJsonId) {
+        await db.write('llm', JSON.stringify({ brain: noJsonId, chat: noJsonId }));
+        const mixed = await getSettings(token);
+        expect(
+          mixed.llm.brain,
+          '«мозг» без response_format недопустим даже из БД — читается дефолтом',
+        ).toBe(DEFAULT_BRAIN_MODEL);
+        expect(mixed.llm.chat, 'для общения та же модель подходит').toBe(noJsonId);
+      }
+
+      // Каталог отдаётся независимо от содержимого строки: экран моделей не пустой.
+      const withCatalog = await getSettings(token);
+      expect(withCatalog.llm.catalog, 'каталог не зависит от битого значения в БД').toHaveLength(
+        CATALOG_SIZE,
+      );
+    } finally {
+      // Возвращаем строку как было (или убираем, если её не было — тогда снова дефолты).
+      try {
+        await db.restore('llm', originalRow);
+      } finally {
+        await db.close();
+      }
+    }
+
+    // После восстановления — прежние значения владельца.
+    const restored = await getSettings(token);
+    expect(restored.llm, 'восстановленная строка настроек читается как до теста').toMatchObject({
+      brain: before.llm.brain,
+      chat: before.llm.chat,
+    });
+  });
+});
+
+/* ══════════════════ UI: вход в раздел и содержимое страницы ══════════════════ */
+
+uiDescribe('Настройки: вход из меню профиля (UI)', () => {
+  test('гость не видит страницу, пункт «Настройки» в меню профиля открывает /settings', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+
+    // ── Гость: middleware auth уводит на вход, страницы не видно ──
+    await page.goto(`${BASE_URL}/settings`);
+    await page.waitForURL(/\/login$/, { timeout: 20_000 });
+    await expect(
+      page.getByRole('button', { name: 'Войти' }),
+      'гость видит форму входа, а не настройки',
+    ).toBeVisible({ timeout: 15_000 });
+
+    const brand = await fetchBrandTitle();
+    await loginInBrowser(page);
+    await page.goto(`${BASE_URL}/`);
+    await waitForHydration(page);
+    await expect(shellHeader(page).first(), 'шапка оболочки').toBeVisible({ timeout: 20_000 });
+
+    // ── Палитра Cmd+K: раздел там есть и ведёт на /settings ──
+    await shellHeader(page).getByRole('button', { name: 'Найти', exact: true }).click();
+    const palette = page.getByRole('dialog', { name: 'Команды приложения' });
+    const paletteItem = palette.getByRole('option', { name: 'Настройки', exact: true });
+    await expect(paletteItem, '«Настройки» — пункт палитры команд').toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(paletteItem, 'пункт палитры ведёт в раздел').toHaveAttribute(
+      'href',
+      '/settings',
+    );
+    await page.keyboard.press('Escape');
+    await expect(palette, 'Escape закрывает палитру').toBeHidden({ timeout: 10_000 });
+
+    // «Настройки» — личный раздел: в рейле его нет (как и «Прогресса», D29).
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Разделы приложения' })
+        .getByRole('link', { name: 'Настройки', exact: true }),
+      'в рейле пункта «Настройки» нет — он живёт в меню профиля',
+    ).toHaveCount(0);
+
+    // ── Меню профиля: пункт с иконкой i-lucide-settings ──
+    const profile = railOf(page).getByRole('button', { name: /^Меню профиля:/ });
+    await profile.click();
+
+    const menuItem = page.getByRole('menuitem', { name: 'Настройки', exact: true });
+    await expect(menuItem, '«Настройки» — пункт меню профиля').toBeVisible({ timeout: 10_000 });
+    expect(
+      await menuItem.locator('[data-slot="itemLeadingIcon"]').first().getAttribute('class'),
+      'иконка пункта — `i-lucide-settings`',
+    ).toContain('settings');
+
+    // ── Клик открывает страницу ──
+    await menuItem.click();
+    await page.waitForURL(/\/settings$/, { timeout: 15_000 });
+    await waitForHydration(page);
+
+    // Title и название раздела в шапке — как у остальных разделов.
+    await expect(page, 'вкладка — «Настройки · <бренд>»').toHaveTitle(`Настройки · ${brand}`, {
+      timeout: 20_000,
+    });
+    await expect(
+      shellHeader(page).locator('p').first(),
+      'шапка показывает личный раздел («Настройки» из `accountLinks`)',
+    ).toHaveText('Настройки', { timeout: 20_000 });
+
+    // `h1` ровно один и визуально скрыт (`sr-only`, DESIGN.md §4): текст в
+    // контенте дублировал бы название из шапки.
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1, 'на странице ровно один h1').toHaveCount(1, { timeout: 20_000 });
+    await expect(h1, 'h1 — название раздела').toHaveAccessibleName('Настройки');
+    const h1Box = await measure(h1);
+    expect(
+      h1Box.width,
+      `h1 должен быть визуально скрыт (ширина ${h1Box.width}px)`,
+    ).toBeLessThanOrEqual(1.5);
+    expect(
+      h1Box.height,
+      `h1 должен быть визуально скрыт (высота ${h1Box.height}px)`,
+    ).toBeLessThanOrEqual(1.5);
+
+    // ── Пять блоков одной страницы ──
+    for (const title of SETTINGS_BLOCKS) {
+      await expect(
+        page.getByRole('heading', { level: 2, name: title }),
+        `блок «${title}» на /settings`,
+      ).toBeVisible({ timeout: 20_000 });
+    }
+
+    // Аккаунт: логин и роль приходят из `/api/auth/me`.
+    const account = settingsSection(page, 'settings-account-title');
+    await expect(account, 'в блоке «Аккаунт» — логин вошедшего').toContainText(ADMIN_LOGIN);
+    await expect(account, 'в блоке «Аккаунт» — роль').toContainText(/Администратор|Ученик/);
+
+    // Внешний вид: контролы вида не дублируются — кнопка открывает штатную панель.
+    await page.getByRole('button', { name: 'Открыть настройки вида' }).click();
+    const themeProfiles = page.locator('section[aria-labelledby="theme-profiles-label"]');
+    await expect(themeProfiles, 'кнопка открывает существующую панель вида').toBeVisible({
+      timeout: 15_000,
+    });
+    await page.keyboard.press('Escape');
+    await expect(themeProfiles, 'Escape закрывает панель вида').toBeHidden({ timeout: 10_000 });
+  });
+});
+
+/* ══════════════════ UI: сохранение моделей и лимита карточек ══════════════════ */
+
+uiDescribe('Настройки: сохранение моделей и лимита (UI)', () => {
+  test('две модели и лимит карточек сохраняются со страницы и видны после перезагрузки', async ({
+    connectedPage,
+  }) => {
+    // Две загрузки страницы (SSR + перезагрузка) и переход на /cards — с запасом.
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    const token = await getAdminToken();
+    const original = await getSettings(token);
+    const catalog = original.llm.catalog;
+
+    // Цели выбираем из каталога с сервера и заведомо отличные от текущих:
+    // кнопка «Сохранить модели» активна только при изменении.
+    const brainTarget = catalog.find(
+      (model) => model.supportsJson && model.id !== original.llm.brain,
+    );
+    const chatTarget = catalog.find(
+      (model) => model.id !== original.llm.chat && model.id !== brainTarget?.id,
+    );
+    expect(brainTarget, 'в каталоге есть другая модель с JSON').toBeTruthy();
+    expect(chatTarget, 'в каталоге есть вторая модель для общения').toBeTruthy();
+
+    // Лимит — любое целое из 1..200, отличное от текущего (границы держит сервер).
+    const targetLimit = original.cards.newPerDay === 42 ? 43 : 42;
+
+    try {
+      await page.setViewportSize(DESKTOP);
+      await loginInBrowser(page);
+      await page.goto(`${BASE_URL}/settings`);
+      await waitForHydration(page);
+
+      const models = settingsSection(page, 'settings-llm-title');
+      await expect(models.getByRole('heading', { name: 'Модели' })).toBeVisible({
+        timeout: 20_000,
+      });
+
+      const brainSelect = page.getByRole('combobox', { name: 'Основная модель (мозг программы)' });
+      const chatSelect = page.getByRole('combobox', { name: 'Модель для общения и заданий' });
+      await expect(brainSelect, 'селект «мозга программы»').toBeVisible({ timeout: 20_000 });
+      await expect(chatSelect, 'селект модели для общения').toBeVisible();
+
+      // ── Список «мозга»: ровно 5 моделей каталога, модель без JSON выключена ──
+      await brainSelect.click();
+      const listbox = page.getByRole('listbox');
+      await expect(listbox, 'селект открывает список моделей').toBeVisible({ timeout: 10_000 });
+      await expect(
+        listbox.getByRole('option'),
+        'в списке ровно пять моделей каталога (своей копии списка у фронта нет)',
+      ).toHaveCount(CATALOG_SIZE);
+
+      if (catalog.some((model) => !model.supportsJson)) {
+        const disabledOption = listbox.getByRole('option').filter({ hasText: 'не умеет JSON' });
+        await expect(
+          disabledOption,
+          'модель без строгого JSON видна, но помечена как непригодная для «мозга»',
+        ).toHaveCount(1);
+        await expect(disabledOption).toHaveAttribute('aria-disabled', 'true');
+      }
+
+      await listbox
+        .getByRole('option')
+        .filter({ hasText: brainTarget!.label })
+        .first()
+        .click();
+      await expect(brainSelect, 'выбранная модель видна в селекте').toContainText(
+        brainTarget!.label,
+      );
+      // Список закрылся: иначе следующий селект открывал бы второй listbox в DOM
+      // и локатор по роли стал бы неоднозначным.
+      await expect(listbox, 'после выбора список моделей закрывается').toBeHidden({
+        timeout: 10_000,
+      });
+
+      // ── Список модели общения: те же пять моделей каталога ──
+      await chatSelect.click();
+      await expect(listbox, 'второй селект открывает список моделей').toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(
+        listbox.getByRole('option'),
+        'в списке для общения тоже пять моделей каталога',
+      ).toHaveCount(CATALOG_SIZE);
+
+      await listbox
+        .getByRole('option')
+        .filter({ hasText: chatTarget!.label })
+        .first()
+        .click();
+      await expect(chatSelect, 'выбранная модель общения видна в селекте').toContainText(
+        chatTarget!.label,
+      );
+
+      // ── Сохранение моделей: значения уходят на сервер ──
+      await models.getByRole('button', { name: 'Сохранить модели' }).click();
+      await expect
+        .poll(async () => (await getSettings(token)).llm, {
+          timeout: 20_000,
+          message: 'PATCH должен сохранить обе модели (brain и chat независимы)',
+        })
+        .toMatchObject({ brain: brainTarget!.id, chat: chatTarget!.id });
+
+      // ── Лимит «Повторения»: та же настройка, что на /cards ──
+      const cards = settingsSection(page, 'settings-cards-title');
+      const limitInput = cards.getByRole('spinbutton', { name: 'Новых карточек в день' });
+      await expect(limitInput, 'поле лимита показывает текущее значение').toHaveValue(
+        String(original.cards.newPerDay),
+      );
+
+      await limitInput.fill(String(targetLimit));
+      await cards.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await expect
+        .poll(async () => (await getSettings(token)).cards.newPerDay, {
+          timeout: 20_000,
+          message: 'новый лимит новых карточек должен сохраниться',
+        })
+        .toBe(targetLimit);
+
+      // ── Перезагрузка: значения приходят с сервера (не из памяти вкладки) ──
+      await page.reload();
+      await waitForHydration(page);
+
+      await expect(
+        page.getByRole('combobox', { name: 'Основная модель (мозг программы)' }),
+        'выбранный «мозг» пережил перезагрузку',
+      ).toContainText(brainTarget!.label, { timeout: 20_000 });
+      await expect(
+        page.getByRole('combobox', { name: 'Модель для общения и заданий' }),
+        'выбранная модель общения пережила перезагрузку',
+      ).toContainText(chatTarget!.label);
+      await expect(
+        settingsSection(page, 'settings-cards-title').getByRole('spinbutton', {
+          name: 'Новых карточек в день',
+        }),
+        'лимит пережил перезагрузку',
+      ).toHaveValue(String(targetLimit));
+
+      // ── Дублей в БД нет: на /cards тот же лимит ──
+      await page.goto(`${BASE_URL}/cards`);
+      await waitForHydration(page);
+      const cardsLimitOnCards = page.getByRole('button', { name: /Новых в день:/ });
+      await expect(cardsLimitOnCards, 'кнопка лимита на /cards').toBeVisible({ timeout: 30_000 });
+      await expect(
+        cardsLimitOnCards,
+        'лимит, сохранённый на /settings, — тот же, что на /cards (одна запись `cards`)',
+      ).toContainText(String(targetLimit));
+    } finally {
+      // Настройки — данные владельца: возвращаем модели и лимит к исходным.
+      await patchSettings(token, {
+        llm: { brain: original.llm.brain, chat: original.llm.chat },
+        cards: { newPerDay: original.cards.newPerDay },
+      });
+    }
+  });
+});

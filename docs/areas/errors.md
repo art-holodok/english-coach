@@ -66,7 +66,10 @@
 
 - `setInterval` 15 с + первый проход через ~2.5 с после старта; in-process, без
   Redis/BullMQ (D7/D16), батч 5 задач за проход, `unref()` на таймерах.
-- Модель: `LlmService.json({ schema, messages, temperature: 0, maxTokens: 600, purpose: 'distill' })`.
+- Модель: `LlmService.json({ schema, messages, temperature: 0, maxTokens: 600, purpose: 'distill', model })`,
+  где `model` — `settings.llm.brain` («мозг программы», только модели с `supportsJson`).
+  Если модель снята (404 → `llm_model_unavailable`) — один повтор на дефолтной
+  модели каталога с `warn`, без `attempts + 1` (см. `docs/areas/llm.md`).
   Схема мягкая по форме (free-модели отвечают частично): `{ errors[], level_signal?, lexicon_notes? }`.
 - Пост-обработка (чистая функция `postProcessDistillation`):
   неизвестный `topic` → отбросить; пустой `excerpt` → отбросить; дубли по

@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { z } from 'zod';
 import { LlmService } from '../llm/llm.service';
+import { fallbackModel } from '../llm/llm-catalog';
 import { ProfileService } from '../profile/profile.service';
+import { SettingsService } from '../settings/settings.service';
 import { DistillJobEntity } from './entities/distill-job.entity';
 import { ErrorEventEntity } from './entities/error-event.entity';
 import { ErrorTopicsService } from './error-topics.service';
@@ -210,6 +212,7 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
     private readonly topics: ErrorTopicsService,
     private readonly llm: LlmService,
     private readonly profile: ProfileService,
+    private readonly settings: SettingsService,
     private readonly levels: LevelService,
   ) {}
 
@@ -393,21 +396,11 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       job.text,
     );
 
-    const result = await this.llm.json({
-      schema: distillResponseSchema,
-      messages,
-      temperature: 0,
-      maxTokens: DISTILL_MAX_TOKENS,
-      purpose: 'distill',
-    });
-
-    if (result.ok !== true) {
-      await this.failAttempt(job, tag, result.code, result.message);
-      return;
-    }
+    const result = await this.distill(job, tag, messages);
+    if (result === null) return;
 
     const knownTopics = new Set(topics.map((topic) => topic.code));
-    const clean = postProcessDistillation(result.data, knownTopics);
+    const clean = postProcessDistillation(result, knownTopics);
 
     const inserted = await this.saveEvents(job, clean.errors);
     await this.markDone(job);
@@ -417,6 +410,52 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `Дистилляция ${tag}: status=done events=${inserted} dropped=${clean.dropped} ms=${Date.now() - startedAt}`,
     );
+  }
+
+  /**
+   * Разбор через «мозг программы» — модель из настроек владельца.
+   *
+   * `settings.llm.brain` — только модели с поддержкой строгого JSON (проверяет
+   * `SettingsService`), потому что дистилляция просит `response_format`.
+   * Если выбранную модель сняли с производства (404 → `llm_model_unavailable`),
+   * повторяем на дефолтной модели каталога: один раз, без записи в `attempts` -
+   * это не ошибка разбора, а смена модели.
+   */
+  private async distill(
+    job: DistillJobEntity,
+    tag: string,
+    messages: ReturnType<typeof buildDistillMessages>,
+  ): Promise<DistillResponse | null> {
+    const brain = (await this.settings.getLlm()).brain;
+    const models: string[] = brain ? [brain] : [];
+
+    for (const model of models) {
+      const result = await this.llm.json({
+        schema: distillResponseSchema,
+        messages,
+        temperature: 0,
+        maxTokens: DISTILL_MAX_TOKENS,
+        purpose: 'distill',
+        ...(model ? { model } : {}),
+      });
+
+      if (result.ok === true) return result.data;
+
+      if (result.code === 'llm_model_unavailable' && models.length < 2) {
+        const next = fallbackModel('brain', model);
+        this.logger.warn(
+          `Дистилляция ${tag}: модель ${model} недоступна (${result.code}) — повторяю на ${next}`,
+        );
+        models.push(next);
+        continue;
+      }
+
+      await this.failAttempt(job, tag, result.code, result.message);
+      return null;
+    }
+
+    await this.failAttempt(job, tag, 'llm_unavailable', 'Не задана модель разбора');
+    return null;
   }
 
   /** Записать события: дубли по уникальному ключу игнорируются (`orIgnore`). */

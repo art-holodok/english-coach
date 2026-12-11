@@ -4,7 +4,9 @@ import {
   IsInt,
   IsObject,
   IsOptional,
+  IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -50,6 +52,28 @@ export class ChatSettingsDto {
 }
 
 /**
+ * Настройки моделей (`llm`): «мозг программы» и модель для общения.
+ *
+ * Здесь только форма (строки-id): проверку «модель из каталога», «только
+ * бесплатная» и «у модели для основы есть строгий JSON» делает
+ * `SettingsService.update`. Причина — коды ошибок: `class-validator` умеет
+ * отдавать только общий 400, а платная модель обязана получить тот же
+ * `llm_paid_model_forbidden`, что и у шлюза (`LlmClient.resolveModels`), иначе
+ * экран не отличит «выбрали платную» от «опечатались в id».
+ */
+export class LlmSettingsDto {
+  @IsOptional()
+  @IsString({ message: 'brain должен быть строкой — id модели из каталога' })
+  @MaxLength(128, { message: 'brain слишком длинный для id модели' })
+  brain?: string;
+
+  @IsOptional()
+  @IsString({ message: 'chat должен быть строкой — id модели из каталога' })
+  @MaxLength(128, { message: 'chat слишком длинный для id модели' })
+  chat?: string;
+}
+
+/**
  * Тело `PATCH /api/settings`.
  *
  * Принимаются только известные разделы и ключи (`ValidationPipe` с
@@ -57,7 +81,8 @@ export class ChatSettingsDto {
  * заводит мусор в БД. Частичное обновление: можно прислать только `cards`.
  *
  * Раздела `drills` здесь нет намеренно: отметки «отработали тему сегодня» —
- * данные сервера, клиент их не правит.
+ * данные сервера, клиент их не правит. Каталога моделей (`llm.catalog`) тоже
+ * нет: он приходит только в ответе и только на чтение.
  */
 export class UpdateSettingsDto {
   @IsOptional()
@@ -71,4 +96,10 @@ export class UpdateSettingsDto {
   @ValidateNested()
   @Type(() => ChatSettingsDto)
   chat?: ChatSettingsDto;
+
+  @IsOptional()
+  @IsObject({ message: 'llm должен быть объектом' })
+  @ValidateNested()
+  @Type(() => LlmSettingsDto)
+  llm?: LlmSettingsDto;
 }

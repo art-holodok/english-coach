@@ -77,6 +77,8 @@ function toggleRail(): void {
 const railButton = useTemplateRef<{ $el: HTMLElement }>('rail-button');
 /** Палитра команд (Cmd+K / Ctrl+K). */
 const paletteOpen = ref(false);
+/** Состояние панели вида: её открывает и кнопка в шапке, и блок на `/settings`. */
+const themePanelOpen = useState<boolean>('theme:panel-open', () => false);
 
 /** Сервисные ссылки оболочки: витрина вида и админка (только администратору). */
 const serviceLinks = computed<AppNavItem[]>(() => [
@@ -85,11 +87,13 @@ const serviceLinks = computed<AppNavItem[]>(() => [
 ]);
 
 /**
- * Личные разделы: «Прогресс» живёт в меню профиля, а не в рейле.
+ * Личные разделы: «Прогресс» и «Настройки» живут в меню профиля, а не в рейле.
  *
  * Так решено в задаче `progress_and_error_drills`: прогресс смотрят по запросу
  * (D29: ничто не «кричит» о слабых местах само), поэтому вход — из меню профиля
  * и из виджета на «Дашборде», а не постоянным пунктом в списке разделов курса.
+ * Настройки — того же рода: их открывают редко и по делу (задача
+ * `settings_page_llm_model`), а не каждый заход в приложение.
  */
 const accountLinks: AppNavItem[] = [
   {
@@ -98,6 +102,13 @@ const accountLinks: AppNavItem[] = [
     to: '/progress',
     description:
       'Что уже получается и что стоит подтянуть. Считается само по вашим занятиям, повторениям и сочинениям — отмечать ничего не нужно.',
+  },
+  {
+    label: 'Настройки',
+    icon: 'i-lucide-settings',
+    to: '/settings',
+    description:
+      'Всё, что вы решаете сами: сколько новых карточек в день, режим занятий, модели для разбора и разговора, пароль и вид приложения.',
   },
 ];
 
@@ -292,6 +303,9 @@ watch(railOpen, (open) => {
 watch(() => route.path, () => {
   railOpen.value = false;
   paletteOpen.value = false;
+  // Панель вида могла быть открыта кнопкой со страницы настроек — маршрут
+  // сменился, и висеть над чужой страницей она не должна.
+  themePanelOpen.value = false;
 });
 
 onUnmounted(() => {

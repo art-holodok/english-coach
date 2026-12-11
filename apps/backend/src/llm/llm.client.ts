@@ -321,8 +321,21 @@ export class LlmClient {
   /**
    * Список моделей для вызова: переданная явно (одна) либо `LLM_MODELS`
    * в порядке приоритета. Платная модель — отказ, а не «попробуем всё равно».
+   *
+   * Без ключа отвечаем сразу: модель теперь приходит из настроек владельца
+   * (`settings.llm`), то есть передаётся почти всегда, а запрос без ключа всё
+   * равно получит 401 — только после попытки соединения и ретраев. На стенде
+   * без VPN это лишние секунды в каждом занятии и в дистилляции.
    */
   private resolveModels(requested?: string): string[] | LlmError {
+    if (!this.config.apiKey) {
+      return {
+        ok: false,
+        code: 'llm_unavailable',
+        message: 'OPENROUTER_API_KEY не задан — вызов LLM невозможен',
+      };
+    }
+
     if (requested) {
       if (!isFreeModel(requested)) {
         return {
@@ -545,8 +558,8 @@ export class LlmClient {
       return {
         error: {
           ok: false,
-          code: 'llm_unavailable',
-          message: `Модель недоступна (404) — обнови LLM_MODELS${tail}`,
+          code: 'llm_model_unavailable',
+          message: `Модель недоступна (404) — возможно, её сняли с производства${tail}`,
         },
         retryable: false,
       };

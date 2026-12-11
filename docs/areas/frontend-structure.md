@@ -13,6 +13,9 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 добавление, правка, удаление) — `docs/areas/lexemes.md`; раздел «Занятия»:
 `/chat` (список занятий) и `/chat/:id` (чат с репетитором, стриминг ответа,
 панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика) — `docs/areas/chat.md`.
+Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, вход в панель вида) —
+без отдельного doc-файла: данные и API — `docs/areas/cards.md`/`chat.md`/`llm.md`, на этой
+странице только их общий экран.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
 
 Frontend — отдельный сервис на порту **3000** (edge, за nginx-proxy). Backend
@@ -51,6 +54,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   ├── index.vue       # «Прогресс»: сводка навыков, неделя, счётчики, список тем, деталь темы
 │   │   │   └── drill/
 │   │   │       └── [topic].vue # Мини-отработка: по одному заданию, Enter — проверить/далее, итог
+│   │   ├── settings.vue        # «Настройки» (`/settings`): повторение, занятия, модели LLM, аккаунт, вид (один `useAsyncData`)
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
 │   │       └── files.vue       # Файлы S3: загрузка, фильтр, пагинация (layout: admin)
@@ -68,6 +72,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle
+│   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm — блоки экрана /settings
 │   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
@@ -306,6 +311,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/chat/:id` | `app/pages/chat/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress` | `app/pages/progress/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress/drill/:topic` | `app/pages/progress/drill/[topic].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/settings` | `app/pages/settings.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
 | `/design` | `app/pages/design.vue` | `default` гостю / `app` вошедшему | No (витрина дизайн-системы) |
@@ -331,7 +337,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 | Файл | Роль |
 |---|---|
-| `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры |
+| `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры; меню профиля (`accountLinks`) — «Прогресс» и «Настройки» (`i-lucide-settings` → `/settings`): их название и описание автоматически попадают в шапку и палитру `Cmd+K` |
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
 | `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
@@ -490,6 +496,21 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   страничный шорткат, фокус — внутрь диалога). Компоненты —
   `components/dictionary/`, типы — `utils/lexemes.ts`, подписи и пределы —
   `utils/dictionary.ts`, API — `docs/areas/lexemes.md`.
+- **Раздел «Настройки»:** `/settings` — один экран из пяти блоков (повторение,
+  занятия, модели LLM, аккаунт, внешний вид), задача `settings_page_llm_model`.
+  Вход — только меню профиля («Настройки», `i-lucide-settings`), в рейле пункта нет.
+  Данные — один `useAsyncData('app-settings')` на `GET /api/settings`; каждый блок
+  сохраняет через `PATCH` и заменяет `data` целиком (сервер возвращает полный
+  объект), поэтому дублей в БД нет: блоки правят те же ключи `cards`/`chat`/`llm`,
+  что и `/cards` и чат. Компоненты — `components/settings/` (`CardsLimit` — 1..200,
+  `ChatMode` — «Разбор»/«Свободный разговор», `LlmModels` — два селекта из
+  серверного `llm.catalog`, `PasswordForm` — `PATCH /api/auth/password`), типы —
+  `AppSettings`/`emptySettings()` в `utils/cards.ts` (третьего типа нет).
+  «Внешний вид» — только кнопка «Открыть настройки вида»: она поднимает общий
+  `useState('theme:panel-open')`, который читает штатная `ThemePanel` в шапке
+  (контролы вида здесь не дублируются). Если в ответе нет секции `llm` (старый
+  бэкенд), страница не падает в 500: блок «Модели» показывает `UAlert` +
+  «Повторить», остальное добирается из `emptySettings()`.
 - **Два лимита тем на «Дашборде» — не один:** `focus` (`progress.focus`) — темы для
   отработок, их по правилу D29 **не больше двух** (на бэке `FOCUS_MAX = 2`; он
   кормит экран `/progress` и его отработки), а витрина «Что
@@ -498,8 +519,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   вместо третьей ошибки. Числа берутся из ответа `/api/progress`, на клиенте ничего
   не пересчитывается; `FOCUS_MAX` менять нельзя (правило ядра D29), меняется только
   источник строк витрины. Подробности агрегатов — `docs/areas/errors.md`.
-- **Раздел «Прогресс» в рейле не появляется намеренно** (D29: прогресс смотрят по
-  запросу): входы — пункт «Прогресс» в меню профиля (низ рейла в `layouts/app.vue`, на
+- **Раздел «Прогресс» и «Настройки» в рейле не появляются намеренно** (D29: прогресс смотрят по
+  запросу): входы — пункты «Прогресс» и «Настройки» в меню профиля (низ рейла в `layouts/app.vue`, на
   телефоне — аватар в шапке); блока «Отработка дня» на «Дашборде» нет — его сняли
   по решению владельца (в макете `/preview` такого раздела не было). `/progress` — сводка (три навыка с
   изменением за месяц, строка недели, счётчики), список тем (спарклайн, статус

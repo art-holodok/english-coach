@@ -1,6 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import {
+  DEFAULT_BRAIN_MODEL,
+  DEFAULT_CHAT_MODEL,
+  LLM_CATALOG,
+  catalogModel,
+  type LlmCatalogModel,
+} from '../llm/llm-catalog';
+import { isFreeModel } from '../llm/llm.config';
 import { SettingEntity } from './entities/setting.entity';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 
@@ -35,23 +43,59 @@ export interface DrillSettings {
   last: Record<string, string>;
 }
 
+/**
+ * Модели LLM, выбранные владельцем (раздел `llm`).
+ *
+ * `brain` — «мозг программы»: разбор ошибок и извлечение лексики (дистилляция
+ * зовёт её с `response_format`, поэтому у модели обязателен `supportsJson`).
+ * `chat` — модель для общения и заданий (занятия с репетитором). Две настройки
+ * независимы: разбор можно держать на самой сильной модели, а разговор — на той,
+ * что отвечает быстрее. Значения — id из каталога (`llm-catalog.ts`), чужих id
+ * здесь быть не может: `fromRows` заменяет их дефолтом.
+ */
+export interface LlmSettings {
+  brain: string;
+  chat: string;
+}
+
 /** Все настройки приложения. */
 export interface AppSettings {
   cards: CardsSettings;
   chat: ChatSettings;
   drills: DrillSettings;
+  llm: LlmSettings;
+}
+
+/**
+ * Ответ `GET/PATCH /api/settings`: те же настройки плюс **каталог** моделей.
+ *
+ * Каталог отдаётся только на чтение — во фронтенде его копии нет: селектор
+ * моделей строится из этого списка. `PATCH` его игнорирует (`whitelist` в
+ * `ValidationPipe` не пропустит лишние поля).
+ */
+export interface SettingsResponse extends Omit<AppSettings, 'llm'> {
+  llm: LlmSettings & { catalog: LlmCatalogModel[] };
 }
 
 /** Границы дневного лимита новых карточек. */
 export const NEW_PER_DAY_MIN = 1;
 export const NEW_PER_DAY_MAX = 200;
 
-/** Значения по умолчанию: 10 новых карточек в день, разбор в чате включён. */
+/**
+ * Значения по умолчанию: 10 новых карточек в день, разбор в чате включён,
+ * «мозг» — Nemotron 3.5 Super, общение — Gemma 4 31B (см. `llm-catalog.ts`).
+ */
 export const DEFAULT_SETTINGS: AppSettings = {
   cards: { newPerDay: 10 },
   chat: { coaching: true },
   drills: { last: {} },
+  llm: { brain: DEFAULT_BRAIN_MODEL, chat: DEFAULT_CHAT_MODEL },
 };
+
+/** Настройки + каталог моделей — ответ API (`GET`/`PATCH /api/settings`). */
+export function settingsResponse(settings: AppSettings): SettingsResponse {
+  return { ...settings, llm: { ...settings.llm, catalog: LLM_CATALOG } };
+}
 
 /** Часовой пояс «сегодня» — тот же, что на экранах (`utils/datetime.ts`). */
 const TIME_ZONE = 'Europe/Moscow';
@@ -64,13 +108,17 @@ export function todayDate(now: Date = new Date()): string {
 /**
  * Пользовательские настройки (`settings`).
  *
- * Хранятся как пары «раздел → JSON» (`cards` → `{ newPerDay }`). Чтение всегда
+ * Хранятся как пары «раздел → JSON»: `cards` → `{ newPerDay }`, `chat` →
+ * `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`. Чтение всегда
  * возвращает полный корректный объект: неизвестные разделы игнорируются, битое
  * или выходящее за границы значение заменяется дефолтом. Так ручная правка БД
- * не может «сломать» экран повторения — она просто вернёт настройку к норме.
+ * не может «сломать» ни экран повторения, ни занятие — она просто вернёт
+ * настройку к норме (а `llm` ещё и к модели из каталога).
  *
  * Запись принимает только известные ключи (DTO + `whitelist` в ValidationPipe),
- * значения валидируются теми же границами, что и при чтении.
+ * значения валидируются теми же границами, что и при чтении. Исключение —
+ * `llm`: там проверка строже (каталог, `:free`, JSON у «мозга»), потому что
+ * неверная модель — это отказ шлюза на каждом занятии, а не «чужое число».
  */
 @Injectable()
 export class SettingsService {
@@ -106,6 +154,18 @@ export class SettingsService {
   }
 
   /**
+   * Выбранные модели (короткий путь для чата и дистилляции).
+   *
+   * Значение уже проверено при чтении: чужая/платная/снятая модель в БД
+   * превращается в дефолт каталога, поэтому вызывающему коду не нужно
+   * разбираться с мусором — он просто передаёт `model` в шлюз.
+   */
+  async getLlm(): Promise<LlmSettings> {
+    const settings = await this.get();
+    return settings.llm;
+  }
+
+  /**
    * Отметить, что тему отработали (дата по Москве).
    *
    * Зовёт только сервер после успешной/неуспешной попытки: карточка «Отработать
@@ -128,11 +188,18 @@ export class SettingsService {
   async update(dto: UpdateSettingsDto): Promise<AppSettings> {
     const rows = await this.settingsRepo.find();
     const current = this.fromRows(rows);
+
+    // Модели проверяются до записи: чужой id (400), платная модель
+    // (`llm_paid_model_forbidden`, как у шлюза) и модель без JSON в роли «мозга».
+    const llmPatch = this.pickLlm(dto);
+    this.assertLlmModels(llmPatch, current.llm);
+
     const next: AppSettings = {
       cards: { ...current.cards, ...this.pickCards(dto) },
       // `drills` клиентом не правится (это отметки сервера) — сохраняем как было.
       chat: { ...current.chat, ...this.pickChat(dto) },
       drills: current.drills,
+      llm: { ...current.llm, ...llmPatch },
     };
 
     if (dto.cards) {
@@ -140,6 +207,9 @@ export class SettingsService {
     }
     if (dto.chat) {
       await this.writeSection('chat', next.chat, rows.find((row) => row.key === 'chat'));
+    }
+    if (dto.llm) {
+      await this.writeSection('llm', next.llm, rows.find((row) => row.key === 'llm'));
     }
 
     return next;
@@ -159,6 +229,56 @@ export class SettingsService {
     const patch: Partial<ChatSettings> = {};
     if (dto.chat?.coaching !== undefined) patch.coaching = dto.chat.coaching;
     return patch;
+  }
+
+  /** Только присланные поля раздела `llm` (без `undefined`). */
+  private pickLlm(dto: UpdateSettingsDto): Partial<LlmSettings> {
+    const patch: Partial<LlmSettings> = {};
+    const brain = dto.llm?.brain?.trim();
+    const chat = dto.llm?.chat?.trim();
+    if (brain) patch.brain = brain;
+    if (chat) patch.chat = chat;
+    return patch;
+  }
+
+  /**
+   * Проверка выбранных моделей перед записью.
+   *
+   * Порядок проверок — от «самое понятное» к «самое частное»: платная модель
+   * отсекается тем же кодом, что и в шлюзе (`llm_paid_model_forbidden`, вторым
+   * рубежом он остаётся и там), затем «нет в каталоге» (400 — выбрать нечего),
+   * затем «модель без строгого JSON не может быть мозгом».
+   */
+  private assertLlmModels(patch: Partial<LlmSettings>, current: LlmSettings): void {
+    for (const role of ['brain', 'chat'] as const) {
+      const id = patch[role];
+      if (!id || id === current[role]) continue;
+
+      if (!isFreeModel(id)) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'llm_paid_model_forbidden',
+          message: `Модель ${id} не бесплатная: разрешены только бесплатные модели каталога`,
+        });
+      }
+
+      const model = catalogModel(id);
+      if (!model) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'llm_model_unknown',
+          message: `Модели ${id} нет в каталоге — выберите одну из списка`,
+        });
+      }
+
+      if (role === 'brain' && !model.supportsJson) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'llm_model_no_json',
+          message: `Модель ${model.label} не умеет строгий JSON — её нельзя поставить основной`,
+        });
+      }
+    }
   }
 
   /** Сохраняет раздел настроек (вставка или обновление существующей строки). */
@@ -191,7 +311,37 @@ export class SettingsService {
       drills: {
         last: this.readDrillLast(byKey.get('drills')),
       },
+      llm: this.readLlm(byKey.get('llm')),
     };
+  }
+
+  /**
+   * Раздел `llm`: только модели каталога.
+   *
+   * Чужой id (модель убрали из каталога), платная модель и «мозг» без строгого
+   * JSON читаются как дефолт: после обновления каталога старые значения не
+   * должны ломать ни занятия, ни разбор ошибок.
+   */
+  private readLlm(row: SettingEntity | undefined): LlmSettings {
+    const fallback: LlmSettings = { ...DEFAULT_SETTINGS.llm };
+    if (!row) return fallback;
+
+    const parsed = this.parseSection(row, 'llm');
+    if (parsed === undefined) return fallback;
+
+    const section = parsed as Partial<LlmSettings> | null;
+    return {
+      brain: this.readLlmModel(section?.brain, 'brain'),
+      chat: this.readLlmModel(section?.chat, 'chat'),
+    };
+  }
+
+  /** Одна модель из значения настройки: каталог + (для `brain`) поддержка JSON. */
+  private readLlmModel(value: unknown, role: keyof LlmSettings): string {
+    const model = catalogModel(value);
+    if (!model) return DEFAULT_SETTINGS.llm[role];
+    if (role === 'brain' && !model.supportsJson) return DEFAULT_SETTINGS.llm[role];
+    return model.id;
   }
 
   /** `chat.coaching` из строки настроек: только явный `false` выключает разбор. */
