@@ -25,7 +25,7 @@
  *
  * Высота (главная фиксируется в экране, а не прокручивается):
  *  - корень — `h-full min-h-0 flex-col`: высоту даёт `<main>` оболочки;
- *  - приветствие, карточка отработки и полоса показателей — `shrink-0`;
+ *  - приветствие и полоса показателей — `shrink-0`;
  *  - панель — `min-h-0 flex-1` на `lg+`, колонки — `min-h-0`.
  *  Поэтому остаток высоты забирает панель, а лишние строки занятий прокручиваются
  *  внутри своего списка (`TodaySessions`), и документ остаётся без полосы.
@@ -177,11 +177,6 @@ const topics = computed(() => progress.value?.topics ?? []);
        высоте) — 8px. -->
   <div class="flex min-h-0 flex-col gap-3 lg:h-full lg:gap-4 short:gap-2">
     <TodayGreeting :greeting="greeting" :subtitle="subtitle" :continue-to="continueTo" />
-
-    <!-- Отработка дня (D29): одна короткая практика по теме в фокусе. Компонент
-         сам решает, показываться ли (нет темы или уже отработано — ничего);
-         `shrink-0` — блок не должен отбирать высоту у панели. -->
-    <ProgressTodayDrillCard class="shrink-0" />
 
     <TodayStats :items="statItems" :loading="statsLoading" />
 

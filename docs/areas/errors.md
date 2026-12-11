@@ -94,7 +94,7 @@
 | POST | `/api/progress/essay` | `{ text }` → **202** `{ ok, source, sourceId }`; пустой/длинный текст → 400 |
 | GET | `/api/drills?topic=<code>` | `{ topic: { code, labelRu }, tasks: [{ eventId, templateIndex, excerpt, source: 'event'\|'template' }] }` — до 5 заданий, **без** `correction`; пустой `topic` → 400, неизвестная/неактивная тема → 404 |
 | POST | `/api/drills/attempt` | `{ topic, startedAt, answers: [{ eventId?, templateIndex?, answer }] }` → `{ topic, results: [{ eventId, templateIndex, excerpt, correct, expected, yourAnswer }], score, correct, total, percent, success, closed }` |
-| GET | `/api/drills/today` | `{ topic: { code, labelRu } \| null, date, lastDrillDate, drilledToday }` — карточка «Отработать 5 минут» на «Сегодня» |
+| GET | `/api/drills/today` | `{ topic: { code, labelRu } \| null, date, lastDrillDate, drilledToday }` — тема для отработки на сегодня и отметка дня |
 
 ## Агрегаты
 
@@ -166,8 +166,8 @@
   повторная отправка возвращает записанный ответ (`replay`), а не второй комплект
   событий; гонка двух запросов разрешается тем же ключом.
 - `today()` — первая тема из `focus()` и отметка `settings.drills.last[topic]`
-  (`YYYY-MM-DD`, Москва): карточка «Отработать 5 минут» исчезает до завтра после
-  любой попытки.
+  (`YYYY-MM-DD`, Москва): после любой попытки повторный `today()` в тот же день
+  отдаёт `drilledToday: true`.
 - В логах — только `topic`, `total`, `correct`, `success`, `closed`; текстов нет.
 
 ## Уровень под капотом
@@ -219,6 +219,6 @@
 - Ручной сценарий (нужен живой провайдер): текст с ошибкой в артикле → после
   ответа `distill_jobs` в `done` и событие `articles`; три сообщения → тема в
   `focus`; `grep -rn "excerpt" logs/backend.log` — текстов владельца нет.
-  Затем «Отработать 5 минут» → 4 из 5 верно → тема «улучшается», карточка на
-  «Сегодня» исчезла до завтра; повтор с 1 верным → снова «проблема» и новые
-  события.
+  Затем «Отработать 5 минут» → 4 из 5 верно → тема «улучшается», повторный
+  `GET /api/drills/today` — `drilledToday: true`; повтор с 1 верным →
+  снова «проблема» и новые события.

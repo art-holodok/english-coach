@@ -176,14 +176,6 @@ export interface DrillAttemptResult {
   closed: boolean;
 }
 
-/** Карточка «Отработать 5 минут» на «Дашборд» (`GET /api/drills/today`). */
-export interface TodayDrill {
-  topic: { code: string; labelRu: string } | null;
-  drilledToday: boolean;
-  date: string;
-  lastDrillDate: string | null;
-}
-
 /** Тело `POST /api/drills/attempt`. */
 export interface DrillAnswerPayload {
   eventId: number | null;

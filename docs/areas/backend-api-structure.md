@@ -234,7 +234,7 @@ FSRS-детали, счётчики дня, идемпотентность и э
 | POST | `/api/progress/essay` | JWT | `{ text }` → **202** `{ ok, source, sourceId }`: разбор сочинения фоном |
 | GET | `/api/drills?topic=<code>` | JWT | До 5 заданий темы **без** правильных ответов (`eventId` или `templateIndex`); пустой `topic` — 400, неизвестная — 404 |
 | POST | `/api/drills/attempt` | JWT | Проверка попытки `{ topic, startedAt, answers[] }` → `{ results[], score, correct, total, percent, success, closed }`; идемпотентна по `(topic, startedAt)` |
-| GET | `/api/drills/today` | JWT | Карточка «Отработать 5 минут»: `{ topic, date, lastDrillDate, drilledToday }` |
+| GET | `/api/drills/today` | JWT | Тема для отработки на сегодня: `{ topic, date, lastDrillDate, drilledToday }` |
 
 Фоновый воркер (`setInterval` 15 с, in-process) разбирает `distill_jobs` через
 `LlmService.json({ purpose: 'distill' })`; хуки постановки — после ответа чата,
