@@ -89,6 +89,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── app-opens.ts        # Тип ответа /api/app-opens/stats (виджет недели + «дней подряд» на главной)
 │   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики), lexemeKey(), кандидаты лексики из занятия и тексты ошибок извлечения
+│   │   ├── translation.ts      # POST /api/translate: типы, ключ и клиентский кэш переводов сессии (предложение/абзац)
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
@@ -482,7 +483,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 - **Раздел «Чтение»:** страницы `/reading` (библиотека) и `/reading/:id` (читалка),
   компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie
   `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`,
-  словарь и поповер — `docs/areas/lexemes.md`.
+  словарь и поповер — `docs/areas/lexemes.md`, перевод предложения/абзаца —
+  `docs/areas/llm.md` §«Перевод фрагмента».
 - **Раздел «Карточки»:** `/cards` — одна карточка за раз, режимы `self`/`choice`,
   счётчики дня, лимит новых в слайд-овере. Данные — `useAsyncData('cards-queue')`,
   режим — cookie `cards-mode` (`useCardsMode`), интервалы FSRS и счётчики приходят

@@ -6,6 +6,12 @@ import { chapterLabel, type BookDetail, type ChapterPayload } from '~/utils/read
 import { emptyLexemeList, lexemeKey, type Lexeme, type LexemeList } from '~/utils/lexemes';
 import type { WordLookupState, WordPick } from '~/utils/lookup';
 import {
+  TranslationError,
+  cachedTranslation,
+  requestTranslation,
+  translationErrorText,
+} from '~/utils/translation';
+import {
   DICT_ATTRIBUTION,
   DictError,
   compactDictTranslation,
@@ -386,6 +392,7 @@ function closeLookup(remember = true): void {
   drawerOpen.value = false;
   picked.value = null;
   anchor.value = null;
+  resetSentenceTranslation();
 }
 
 /**
@@ -445,6 +452,9 @@ function onPick(pick: WordPick): void {
 
   if (isPhone.value) drawerOpen.value = true;
   else popoverOpen.value = true;
+
+  // Другое слово — другое предложение: старый перевод к нему не относится.
+  resetSentenceTranslation();
 
   void runLookup(pick.word);
 }
@@ -528,6 +538,88 @@ async function addToDictionary(): Promise<void> {
   } finally {
     adding.value = false;
   }
+}
+
+/* ───────────────────────── перевод предложения ───────────────────────── */
+
+/**
+ * Перевод предложения из поповера слова (`POST /api/translate`).
+ *
+ * Почему отдельно от словаря: слово переводит офлайн-словарь StarDict (мгновенно,
+ * без сети), а предложение — модель на сервере, и фрагмент уходит провайдеру
+ * только по действию владельца. Состояние живёт здесь, в поповере — только вид.
+ *
+ * Поведение:
+ *  - перевод запрашивается один раз на предложение, дальше берётся из клиентского
+ *    кэша (`utils/translation.ts`) — повторный тап по тому же слову не тратит токены;
+ *  - ошибка шлюза показывается русским текстом с «Повторить», `loading` снимается
+ *    при любом исходе — поповер не залипает;
+ *  - «Скрыть» прячет перевод, но не забывает его: вернуть можно тем же нажатием.
+ */
+type SentenceTranslationState = 'idle' | 'loading' | 'ready' | 'error';
+
+const sentenceState = ref<SentenceTranslationState>('idle');
+const sentenceText = ref('');
+const sentenceError = ref('');
+const sentenceVisible = ref(false);
+
+/** Предложение для перевода — из текущего выделения (у фразы тоже есть контекст). */
+const pickedSentence = computed(() => picked.value?.sentence?.trim() ?? '');
+
+/** Сбросить перевод предложения: он относится к конкретному месту в главе. */
+function resetSentenceTranslation(): void {
+  sentenceState.value = 'idle';
+  sentenceText.value = '';
+  sentenceError.value = '';
+  sentenceVisible.value = false;
+}
+
+/** Запросить перевод предложения (кэш → сервер). Ошибка — текстом, не исключением. */
+async function translateSentence(): Promise<void> {
+  const sentence = pickedSentence.value;
+  if (!sentence) return;
+
+  const remembered = cachedTranslation('sentence', sentence);
+  if (remembered) {
+    sentenceText.value = remembered;
+    sentenceState.value = 'ready';
+    sentenceError.value = '';
+    sentenceVisible.value = true;
+    return;
+  }
+
+  sentenceState.value = 'loading';
+  sentenceError.value = '';
+  sentenceVisible.value = true;
+
+  try {
+    const result = await requestTranslation('sentence', sentence);
+    sentenceText.value = result.translation;
+    sentenceState.value = 'ready';
+  } catch (error) {
+    // Любой исход, кроме успеха, снимает loading: кнопка не залипает в спиннере.
+    const code = error instanceof TranslationError ? error.code : null;
+    const fallback = error instanceof TranslationError ? error.message : null;
+    sentenceError.value = translationErrorText(code, fallback);
+    sentenceState.value = 'error';
+  }
+}
+
+/**
+ * Кнопка «Перевести предложение» / «Скрыть».
+ *
+ * Пока перевода нет (или была ошибка) — переводим (ошибка = повтор). Когда
+ * перевод есть — кнопка прячет и показывает его, без нового запроса.
+ */
+function toggleSentenceTranslation(): void {
+  if (sentenceState.value === 'loading') return;
+
+  if (sentenceState.value === 'ready') {
+    sentenceVisible.value = !sentenceVisible.value;
+    return;
+  }
+
+  void translateSentence();
 }
 
 onMounted(() => {
@@ -661,6 +753,9 @@ watch(chapterIndex, () => closeLookup(false));
     <!-- Подсказка: без неё неочевидно, что по слову можно тапнуть -->
     <p class="font-sans text-xs text-muted">
       Нажмите на слово или выделите фразу — покажу перевод и предложу сохранить его в словарь.
+      У абзаца есть кнопка «Перевести абзац»: перевод появится под ним, повторное нажатие его скроет.
+      Слово переводит словарь на устройстве (работает без сети), предложение и абзац — репетитор:
+      фрагмент уходит на сервер, книга целиком — никогда.
     </p>
 
     <!-- `tabindex="-1"` — не для Tab, а чтобы можно было вернуть фокус на текст
@@ -708,8 +803,15 @@ watch(chapterIndex, () => closeLookup(false));
             :error-message="dictError"
             :saved="savedLexeme"
             :adding="adding"
+            :sentence="picked.sentence"
+            :translation="sentenceText"
+            :translation-loading="sentenceState === 'loading'"
+            :translation-error="sentenceState === 'error' ? sentenceError : null"
+            :translation-visible="sentenceVisible"
             @add="addToDictionary"
             @retry="retryLookup"
+            @translate="toggleSentenceTranslation"
+            @retry-translation="translateSentence"
           />
         </div>
       </template>
@@ -756,8 +858,15 @@ watch(chapterIndex, () => closeLookup(false));
             :error-message="dictError"
             :saved="savedLexeme"
             :adding="adding"
+            :sentence="picked.sentence"
+            :translation="sentenceText"
+            :translation-loading="sentenceState === 'loading'"
+            :translation-error="sentenceState === 'error' ? sentenceError : null"
+            :translation-visible="sentenceVisible"
             @add="addToDictionary"
             @retry="retryLookup"
+            @translate="toggleSentenceTranslation"
+            @retry-translation="translateSentence"
           />
         </div>
       </template>

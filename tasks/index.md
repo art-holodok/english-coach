@@ -6,8 +6,7 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Порядок 2026-12-11: настройки (фундамент выбора моделей) → извлечение лексики (использует «мозг») → перевод в читалке (использует «общение») → деплой последним: один rebuild со всеми фичами и одна живая приёмка (этап 2 + новые экраны). -->
 
-1. [reader_sentence_paragraph_translation.md](todo/reader_sentence_paragraph_translation.md) — перевод предложения и абзаца в читалке через LLM-шлюз с кэшем в БД (слово — офлайн StarDict), без внешних MT-сервисов
-2. [deploy_stage2_acceptance.md](todo/deploy_stage2_acceptance.md) — выкладка на LXC накопленного (8 миграций) + `LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT` в `docker/env` и живая приёмка этапа 2 на провайдере (`rsync` + `compose up --build`, сценарии из `90-state.md` пп.2–4)
+1. [deploy_stage2_acceptance.md](todo/deploy_stage2_acceptance.md) — выкладка на LXC накопленного (8 миграций) + `LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT` в `docker/env` и живая приёмка этапа 2 на провайдере (`rsync` + `compose up --build`, сценарии из `90-state.md` пп.2–4)
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
 <!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
@@ -26,6 +25,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [reader_sentence_paragraph_translation.md](done/reader_sentence_paragraph_translation.md) — перевод предложения/абзаца через LLM-шлюз, кэш `translations` по sha256, кнопки в поповере и у абзаца (2026-12-11)
 - [chat_lexeme_extraction.md](done/chat_lexeme_extraction.md) — «Лексика из занятия»: POST /api/sessions/:id/lexeme-candidates, диалог предпросмотра с правкой, сохранение в словарь + карточки (2026-12-11)
 - [settings_page_llm_model.md](done/settings_page_llm_model.md) — страница «Настройки»: повторение/занятия/модели/аккаунт/вид, каталог 5 free-моделей, `llm.brain`/`llm.chat` в `settings`, fallback при 404 (2026-12-11)
 - [cards_mode_switch_compact.md](done/cards_mode_switch_compact.md) — свитч «С выбором ответа»: трек 36×20, зона клика 36×36, без `description` (2026-12-06)

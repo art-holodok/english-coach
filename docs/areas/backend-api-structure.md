@@ -24,6 +24,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля, `ChatLexemeExtractionService` — кандидаты в словарь из занятия (`POST /api/sessions/:id/lexeme-candidates`, читает `LexemeEntity` только для отметок «уже есть»/«было удалено») (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
+| `apps/backend/src/translation/` | Перевод предложения/абзаца в читалке (D31): `POST /api/translate` под JWT, кэш `translations` (`sha256(kind + text + model)`), модель — `settings.llm.chat`, `purpose: 'translate'`. Детали — `docs/areas/llm.md` §«Перевод фрагмента» |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — общий разбор/формат дат колонок `datetime` (SQLite хранит локальное время строкой, с мс); используется `CardsModule` и `LexemesModule`, чтобы `due`/«сегодня» считались одинаково |
 
@@ -100,6 +101,24 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 Клиент (ретраи, таймауты, стрим, Zod), журнал `llm_calls`, дневной лимит, коды
 ошибок (`llm_unavailable`, `llm_budget_exceeded`, ...) — **`docs/areas/llm.md`**.
+
+### Translation
+
+Перевод предложения и абзаца в читалке (`TranslationModule`, решение D31): слово
+переводит офлайн-словарь, а фрагмент текста — своя модель через `LlmService`.
+Все ручки под JWT: запрос тратит дневной лимит токенов и отправляет фрагмент
+провайдеру. Промпт, кэш и пост-обработка — **`docs/areas/llm.md`** §«Перевод фрагмента».
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/translate` | JWT | `{ kind: 'sentence' \| 'paragraph', text }` → **200** `{ translation, cached, model }` |
+
+`text` 1..4000 символов, тримится до проверки длины; неизвестный `kind`,
+пустой/длинный текст → `400` с русским сообщением. Повторный перевод того же
+текста той же моделью отдаётся из `translations` с `cached: true` и токенов не
+тратит. Ошибки шлюза — `{ code, message, details? }`: `llm_unavailable` /
+`llm_model_unavailable` / `llm_aborted` → `503`, `llm_budget_exceeded` → `429`,
+`llm_invalid_json` → `502`.
 
 ### Books
 

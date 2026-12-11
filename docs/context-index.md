@@ -13,7 +13,7 @@
 | `design-ideas.md` | Backlog идей по виду (не задачи): шум на фоне, дрейф, пресеты вида | Когда ищешь, что улучшить в виде |
 | `tutor/README.md` | Обзор проекта, как продолжить | Точка входа в проектную часть |
 | `tutor/00-context.md` | Владелец, боли, устройства, ограничения | Понять «почему так» |
-| `tutor/10-decisions.md` | Журнал решений D1–D30 (D13 заменено D28; D30 — кастомизация темы профилями) | Перед изменением архитектуры |
+| `tutor/10-decisions.md` | Журнал решений D1–D31 (D13 заменено D28; D30 — кастомизация темы профилями, D31 — перевод предложения/абзаца через свой LLM-шлюз) | Перед изменением архитектуры |
 | `tutor/20-architecture.md` | Топология, модули, данные, офлайн-механика | Проектирование модулей |
 | `tutor/30-ai-and-agents.md` | LLM, learner profile, pi-worker, инструменты | Работа с AI-частью |
 | `tutor/40-scope.md` | Этапы v1, приёмка, вне скоупа | Планирование задач |
@@ -21,18 +21,18 @@
 | `tutor/60-owner-guide.md` | Руководство владельца без техники | Что можно самому, когда звать агента |
 | `tutor/70-runbook.md` | **Эксплуатация:** LXC, DuckDNS, ZeroTier, запуск, приёмка, бэкапы, траблшутинг, деплой | При деплое и инцидентах |
 | `tutor/90-state.md` | Текущее состояние и следующий шаг | В начале каждой сессии |
-| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида, `theme-profiles` — профили и панель, `settings` — раздел настроек и выбор моделей и `chat-lexeme-extraction` — лексика из занятия), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты (снимаются на чистых темах), грабли окружения | Перед сдачей кода |
+| `testing.md` | Тесты: e2e (Playwright, включая `theme-tokens` — наборы вида, `theme-profiles` — профили и панель, `settings` — раздел настроек и выбор моделей, `reader-translation` — перевод предложения/абзаца и `chat-lexeme-extraction` — лексика из занятия), ui-check, design-check (гостем и с `--auth`, `--accent`), визуальный эталон-скриншоты (снимаются на чистых темах), грабли окружения | Перед сдачей кода |
 | `areas/env-vars.md` | Все переменные окружения (backend / frontend / e2e / прод) | Добавление или поиск переменной |
 | `areas/frontend-structure.md` | Frontend: структура `app/`, страницы/разделы (в т.ч. `/settings` и `components/settings/*`), composables, PWA, прокси API, дизайн-токены, правило CSS-слоёв (`mock.css` только на `/preview` и вне `@layer`) и слои профиля вида (токены → `theme-tune`/`useThemeProfile` → плагин → панель → `ThemeBackdrop`) | Работа с UI, правки стилей |
-| `areas/backend-api-structure.md` | NestJS: эндпоинты (в т.ч. профили вида `/api/theme-profiles`), guard'ы, seeding, env | Работа с API |
+| `areas/backend-api-structure.md` | NestJS: эндпоинты (в т.ч. профили вида `/api/theme-profiles` и перевод `/api/translate`), guard'ы, seeding, env | Работа с API |
 | `areas/backend-modules.md` | NestJS: структура модулей (сервисы, DTO, сущности, миграции) | Изменения в модулях |
 | `areas/auth-structure.md` | JWT, cookie-auth, guard'ы | Вход/доступ |
 | `areas/database-structure.md` | TypeORM: режимы БД, миграции, seeding, скрипты | Изменения схемы |
 | `areas/database-entities.md` | Таблицы библиотеки, словаря и карточек (колонки, ограничения, индексы) | Добавление/правка сущности |
-| `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек, `llm_calls` и `theme_profiles` | Ошибки/прогресс/чат, `settings` и профили вида |
-| `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), каталог моделей в коде и выбор владельца (`settings.llm`, `llm_model_unavailable`), журнал `llm_calls` (`chat`/`distill`/`extract`), дневной лимит, маппинг кодов в HTTP у потребителей, `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, расход токенов |
-| `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading` | Работа с читалкой |
-| `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict, `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление), третий вход — лексика из занятия (кандидаты с контекстом-предложением) | Перевод слова и работа со словарём |
+| `areas/database-entities-learning.md` | Таблицы занятий, профиля, учёта ошибок (включая `drill_attempts`), настроек, `llm_calls`, кэша переводов `translations` и `theme_profiles` | Ошибки/прогресс/чат, `settings`, профили вида, перевод фрагмента |
+| `areas/llm.md` | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), каталог моделей в коде и выбор владельца (`settings.llm`, `llm_model_unavailable`), журнал `llm_calls` (`chat`/`distill`/`extract`/`translate`), дневной лимит, маппинг кодов в HTTP у потребителей, перевод фрагмента (`POST /api/translate` и кэш `translations`), `GET /api/llm/health`, `npm run llm:ping` | Вызовы моделей, ошибки шлюза, перевод абзаца/предложения, расход токенов |
+| `areas/books.md` | Библиотека чтения: API книг, парсеры EPUB/FB2, хранение файлов, `/reading`, перевод фрагмента в читалке (что и когда уходит наружу) | Работа с читалкой |
+| `areas/lexemes.md` | Слово в контексте и словарь: офлайн-словарь StarDict (слово никуда не уходит), `lookup`/поповер, API `lexemes`, раздел `/dictionary` (список, ручное добавление, правка, удаление), «Перевести предложение», третий вход — лексика из занятия | Перевод слова и работа со словарём |
 | `areas/cards.md` | Карточки повторения: модель, FSRS (`ts-fsrs`), очередь дня, оценки, настройки, `/cards` | Работа с карточками/повторением |
 | `areas/chat.md` | Занятия с репетитором: `learner_profile`, `sessions`, `session_messages`, `POST /api/sessions/:id/messages` (SSE), промпт из профиля + «темы в фокусе» и правила коррекции (тумблер `chat.coaching`), `POST /api/sessions/:id/lexeme-candidates` — лексика из занятия, экраны `/chat` и `/chat/:id` | Работа с чатом и профилем |
 | `areas/errors.md` | Учёт ошибок, прогресс и отработки (D29): справочник `error_topics`, журнал `error_events`, очередь `distill_jobs` и фоновый воркер, `GET /api/progress*` (темы, тренды, статусы, спарклайн), правило «закрыто», `GET/POST /api/drills*`, гистерезис `LevelService` | Сбор ошибок, прогресс, отработки, автоматический уровень |

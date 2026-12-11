@@ -139,8 +139,13 @@ const demoChapterHtml =
 
 /* ── Слово в контексте: образцы поповера перевода ──────────────────────────
    Состояния одинаковые везде: загрузка словаря, перевод найден, не найден,
-   слово уже в словаре. Кнопка «Перевести абзац» всегда неактивна — она
-   появится вместе с репетитором (LLM), сетевого вызова за ней нет.
+   слово уже в словаре. Ниже — перевод предложения (LLM, `POST /api/translate`):
+   оригинал, скелетон, готовый перевод и ошибка с «Повторить». Сам поповер
+   ничего не запрашивает: состояние приходит пропсами, действие — эмитом.
+
+   Абзац переводится своей кнопкой у абзаца (см. «Оглавление и текст главы»
+   выше): кнопка появляется при наведении/фокусе на десктопе и всегда видна на
+   телефоне, перевод показывается под абзацем.
 
    Разметка в данных — только разрешённые санитайзером теги и без атрибутов
    (`sanitizeDictHtml` снимает `style`/`class`): внешний вид статьи задаётся
@@ -151,6 +156,9 @@ const demoChapterHtml =
    В поповере он ограничен тремя строками с кнопкой «Показать полностью» —
    иначе длинный перевод многозначного слова снова растягивает шит на весь
    экран. Оба варианта (короткий и длинный) есть ниже. */
+/** Образец перевода предложения: обычный текст, без markdown и кавычек-оберток. */
+const demoSentenceTranslation = 'Он умело владел топором.';
+
 const demoDictHtml =
   '<div>/wiːld/</div><div><i>v.</i> '
   + '<b>владе́ть, ору́довать</b> <span>— To handle with skill and ease.</span></div>';
@@ -984,9 +992,9 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
             <p class="text-xs uppercase tracking-wider text-muted">Слово в контексте</p>
             <p class="max-w-2xl text-sm text-muted">
               Тап по слову в тексте или выделение фразы → поповер: статья локального словаря
-              (headword, часть речи, русский перевод), кнопка «В словарь» и неактивная
-              «Перевести абзац» (появится вместе с репетитором). На телефоне вместо поповера —
-              выдвижная панель снизу.
+              (headword, часть речи, русский перевод), кнопка «В словарь» и «Перевести
+              предложение» — перевод показывается под оригиналом, кнопка «Скрыть» его прячет.
+              На телефоне вместо поповера — выдвижная панель снизу.
             </p>
           </div>
 
@@ -1011,6 +1019,46 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
                 state="found"
                 :html="demoDictHtml"
                 :saved="demoLexeme"
+              />
+            </div>
+
+            <!-- Перевод предложения: оригинал + перевод под ним -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Перевод предложения</p>
+              <ReadingWordPopover
+                word="wielded"
+                headword="wield"
+                state="found"
+                :html="demoDictHtml"
+                sentence="He wielded the axe with skill."
+                :translation="demoSentenceTranslation"
+                translation-visible
+              />
+            </div>
+
+            <!-- Перевод предложения в работе: скелетон вместо текста -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Перевод идёт</p>
+              <ReadingWordPopover
+                word="wielded"
+                headword="wield"
+                state="found"
+                :html="demoDictHtml"
+                sentence="He wielded the axe with skill."
+                translation-loading
+              />
+            </div>
+
+            <!-- Ошибка шлюза: понятный текст и «Повторить», без кодов -->
+            <div class="rounded-lg bg-elevated/40 p-4">
+              <p class="mb-2 text-xs uppercase tracking-wider text-muted">Перевод не удался</p>
+              <ReadingWordPopover
+                word="wielded"
+                headword="wield"
+                state="found"
+                :html="demoDictHtml"
+                sentence="He wielded the axe with skill."
+                translation-error="Модель сейчас не отвечает. Попробуйте ещё раз через минуту."
               />
             </div>
 

@@ -6,9 +6,17 @@ import {
   sentenceAt,
   type WordPick,
 } from '~/utils/lookup';
+import {
+  TRANSLATION_MAX_CHARS,
+  TranslationError,
+  cachedTranslation,
+  requestTranslation,
+  translationErrorText,
+  truncateForTranslation,
+} from '~/utils/translation';
 
 /**
- * Текст главы: одна колонка с комфортной мерой + выбор слова.
+ * Текст главы: одна колонка с комфортной мерой, выбор слова и перевод абзаца.
  *
  * Почему не просто `v-html` на странице: у вставленного HTML нет классов, его
  * абзацы/цитаты/списки нужно оформить один раз и в одном месте (витрина `/design`
@@ -22,6 +30,23 @@ import {
  * только распознаёт **что** выбрал пользователь и **в каком предложении** это
  * стоит, и отдаёт событием `pick`. Дальше решение за страницей: искать в словаре,
  * открыть поповер, сохранить в словарь. Так текст остаётся чисто презентационным.
+ *
+ * Перевод абзаца — здесь же, потому что только этот компонент знает абзацы как
+ * единицы текста. Текст абзаца берётся из DOM (`p.textContent`), а не из
+ * отдельного поля API: бэкенд отдаёт санитайзенный HTML главы, абзацев в нём
+ * столько, сколько в книге, и второй источник («абзацы текстом») неизбежно
+ * разошёлся бы с первым.
+ *
+ * Как это устроено (важно для SSR):
+ *  1. сервер и первая отрисовка клиента показывают **тот же** `v-html` — гидрация
+ *     не расходится;
+ *  2. после `onMounted` глава раскладывается на блоки (`DOMParser`, только в
+ *     браузере) и рендерится списком: у каждого абзаца появляется кнопка
+ *     «Перевести абзац» и место под перевод. Это прогрессивное улучшение:
+ *     без JS текст читается, кнопок просто нет;
+ *  3. перевод запрашивается действием пользователя (не автоматически), живёт в
+ *     клиентском кэше (`utils/translation.ts`) и не блокирует чтение: пока идёт
+ *     запрос, текст и остальные абзацы доступны.
  */
 const props = defineProps<{
   /** Санитизированный HTML главы (бэкенд отдаёт только разрешённые теги). */
@@ -102,6 +127,9 @@ function lastTextNode(node: Node): Text | null {
  *
  * Выделение может начинаться «на элементе» (выделили весь абзац целиком) —
  * тогда спускаемся к его первому/последнему текстовому узлу.
+ *
+ * Ребёнок без текста (кнопка перевода в конце абзаца — `<svg>` внутри неё)
+ * пропускается: тройной клик по абзацу должен давать фразу, а не «ничего».
  */
 function textPoint(
   node: Node,
@@ -110,13 +138,21 @@ function textPoint(
 ): { textNode: Text; offset: number } | null {
   if (node.nodeType === 3) return { textNode: node as Text, offset };
 
-  const child = node.childNodes[Math.min(offset, node.childNodes.length - 1)];
-  if (!child) return null;
+  const children = [...node.childNodes];
+  if (children.length === 0) return null;
 
-  const textNode = preferEnd ? lastTextNode(child) : firstTextNode(child);
-  if (!textNode) return null;
+  const start = Math.min(offset, children.length - 1);
+  const order = preferEnd
+    ? children.slice(0, start + 1).reverse()
+    : children.slice(start);
 
-  return { textNode, offset: preferEnd ? (textNode.nodeValue || '').length : 0 };
+  for (const child of order) {
+    const textNode = preferEnd ? lastTextNode(child) : firstTextNode(child);
+    if (!textNode) continue;
+    return { textNode, offset: preferEnd ? (textNode.nodeValue || '').length : 0 };
+  }
+
+  return null;
 }
 
 /** Блок (абзац/заголовок/цитата), в котором стоит текстовая точка. */
@@ -210,8 +246,17 @@ function pickSelection(range: Range): WordPick | null {
  * Скролл пальцем тоже заканчивается `pointerup`, поэтому одиночное слово берём
  * только с короткого тапа без смещения (выделение мышью/долгим тапом идёт
  * отдельной веткой и движением не отсекается).
+ *
+ * Кнопки интерфейса внутри текста (перевод абзаца, «Повторить») — не слова:
+ * жест по ним не должен открывать поповер, поэтому такие цели отбрасываем сразу.
  */
 let pointerStart: { x: number; y: number; at: number } | null = null;
+
+/** Цель жеста — интерактивный элемент читалки, а не текст книги. */
+function isReaderUi(target: EventTarget | null): boolean {
+  const element = target instanceof Element ? target : null;
+  return Boolean(element?.closest('button, a, [data-reader-ui]'));
+}
 
 function onPointerDown(event: PointerEvent): void {
   pointerStart = { x: event.clientX, y: event.clientY, at: Date.now() };
@@ -219,8 +264,11 @@ function onPointerDown(event: PointerEvent): void {
 
 function onPointerUp(event: PointerEvent): void {
   const { clientX, clientY } = event;
+  const target = event.target;
   const start = pointerStart;
   pointerStart = null;
+
+  if (isReaderUi(target)) return;
 
   const moved = start ? Math.abs(clientX - start.x) > 12 || Math.abs(clientY - start.y) > 12 : false;
   const held = start ? Date.now() - start.at : 0;
@@ -249,6 +297,155 @@ function onPointerUp(event: PointerEvent): void {
     if (picked) emit('pick', picked);
   }, 0);
 }
+
+/* ─────────────────────── перевод абзаца ─────────────────────── */
+
+/** Один блок главы после разбора: тег, HTML и (для абзацев) текст для перевода. */
+interface ArticleBlock {
+  /** Тег исходного элемента: `p`, `h2`, `blockquote`, `ul`, ... */
+  tag: string;
+  /** HTML блока как есть — он уже санитизирован на бэкенде. */
+  html: string;
+  /** Содержимое абзаца без самого `<p>`: его рендерим сами (нужна кнопка внутри). */
+  inner: string;
+  /** Текст абзаца (пусто у остальных блоков) — то, что уходит в перевод. */
+  text: string;
+  /** Абзац длиннее предела: переводим начало до границы предложения. */
+  truncated: boolean;
+}
+
+/**
+ * Разложить HTML главы на блоки верхнего уровня (только в браузере).
+ *
+ * Абзацы переводим по одному, значит нужны границы блоков. `DOMParser` даёт их
+ * бесплатно и без своего HTML-парсера в проекте; на сервере его нет, поэтому до
+ * `onMounted` показывается обычный `v-html` (см. шапку компонента).
+ *
+ * `null` — раскладывать нельзя: сервер, либо в разметке есть текст вне тегов
+ * (после санитайзера такого быть не должно — тогда безопаснее остаться на
+ * `v-html` без кнопок, чем потерять кусок главы).
+ */
+function splitBlocks(html: string): ArticleBlock[] | null {
+  if (!import.meta.client) return null;
+
+  const parsed = new DOMParser().parseFromString(
+    `<div id="reader-split">${html}</div>`,
+    'text/html',
+  );
+  const holder = parsed.getElementById('reader-split');
+  if (!holder) return null;
+
+  const strayText = [...holder.childNodes].some(
+    (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '',
+  );
+  if (strayText) return null;
+
+  return [...holder.children].map((element) => {
+    const tag = element.tagName.toLowerCase();
+    const raw = tag === 'p' ? (element.textContent ?? '') : '';
+    const { text, truncated } = truncateForTranslation(raw);
+
+    return {
+      tag,
+      html: element.outerHTML,
+      inner: tag === 'p' ? element.innerHTML : '',
+      text,
+      truncated,
+    };
+  });
+}
+
+/** Блоки главы; `null` — показываем главу одним `v-html` (SSR и до монтирования). */
+const blocks = ref<ArticleBlock[] | null>(null);
+
+onMounted(() => {
+  blocks.value = splitBlocks(props.html);
+});
+
+watch(
+  () => props.html,
+  (html) => {
+    blocks.value = splitBlocks(html);
+  },
+);
+
+/** Состояние перевода конкретного абзаца. */
+interface ParagraphTranslation {
+  status: 'loading' | 'ready' | 'error';
+  translation: string;
+  error: string;
+  /** Перевод виден под абзацем (кнопка-переключатель). */
+  visible: boolean;
+}
+
+/**
+ * Переводы по тексту абзаца (`Map`, а не массив: одинаковый текст — один
+ * перевод). Состояние живёт в компоненте, а полученный перевод ещё и в
+ * клиентском кэше (`utils/translation.ts`), поэтому смена главы перевод не
+ * теряет.
+ */
+const translations = reactive(new Map<string, ParagraphTranslation>());
+
+/** Состояние перевода блока (у не-абзацев и пустых абзацев — `null`). */
+function stateOf(block: ArticleBlock): ParagraphTranslation | null {
+  return block.text ? (translations.get(block.text) ?? null) : null;
+}
+
+/** Запросить перевод абзаца (кэш → сервер), обновив состояние под абзацем. */
+async function translateParagraph(block: ArticleBlock): Promise<void> {
+  const text = block.text;
+  if (!text) return;
+
+  // Уже переводили в этой сессии — показываем сразу, без запроса и без мигания.
+  const remembered = cachedTranslation('paragraph', text);
+  if (remembered) {
+    translations.set(text, { status: 'ready', translation: remembered, error: '', visible: true });
+    return;
+  }
+
+  translations.set(text, { status: 'loading', translation: '', error: '', visible: true });
+
+  try {
+    const result = await requestTranslation('paragraph', text);
+    translations.set(text, {
+      status: 'ready',
+      translation: result.translation,
+      error: '',
+      visible: true,
+    });
+  } catch (error) {
+    const code = error instanceof TranslationError ? error.code : null;
+    const fallback = error instanceof TranslationError ? error.message : null;
+    translations.set(text, {
+      status: 'error',
+      translation: '',
+      error: translationErrorText(code, fallback),
+      visible: true,
+    });
+  }
+}
+
+/**
+ * Кнопка-переключатель абзаца: показать → скрыть → показать.
+ *
+ * Перевод не сбрасывается при скрытии: повторное нажатие показывает уже
+ * полученный текст, не тратя ни запрос, ни токены. Пока идёт запрос, кнопка в
+ * состоянии `loading` и второй запрос не стартует.
+ */
+function toggleParagraph(block: ArticleBlock): void {
+  const text = block.text;
+  if (!text) return;
+
+  const current = translations.get(text);
+  if (current?.status === 'loading') return;
+
+  if (current) {
+    translations.set(text, { ...current, visible: !current.visible });
+    return;
+  }
+
+  void translateParagraph(block);
+}
 </script>
 
 <template>
@@ -261,8 +458,100 @@ function onPointerUp(event: PointerEvent): void {
       {{ title }}
     </h1>
 
-    <!-- HTML уже санитизирован на бэкенде: только p/h1–h4/em/strong/blockquote/br/hr/ul/ol/li -->
-    <div ref="root" @pointerdown="onPointerDown" @pointerup="onPointerUp" v-html="html" />
+    <!--
+      HTML уже санитизирован на бэкенде: только p/h1–h4/em/strong/blockquote/br/hr/ul/ol/li.
+
+      `blocks` появляется после монтирования: серверный HTML и первый клиентский
+      рендер совпадают (гидрация), а кнопки перевода абзацев добавляются следом.
+    -->
+    <div ref="root" @pointerdown="onPointerDown" @pointerup="onPointerUp">
+      <template v-if="blocks">
+        <template v-for="(block, index) in blocks" :key="`${index}-${block.tag}`">
+          <!--
+            Абзац рендерим сами, а его содержимое — в `span` через `v-html`:
+            только так кнопка перевода оказывается **в конце текста абзаца**, не
+            добавляя пустой строки между абзацами и не перекрывая слова. Текст
+            абзаца при этом не меняется: кнопка не содержит текстовых узлов.
+          -->
+          <p v-if="block.tag === 'p'" class="reader-paragraph">
+            <span v-html="block.inner" />
+            <UButton
+              v-if="block.text"
+              :icon="stateOf(block)?.visible ? 'i-lucide-eye-off' : 'i-lucide-languages'"
+              color="neutral"
+              variant="ghost"
+              size="lg"
+              class="reader-paragraph-button"
+              :loading="stateOf(block)?.status === 'loading'"
+              :aria-pressed="Boolean(stateOf(block)?.visible)"
+              :aria-label="stateOf(block)?.visible ? 'Скрыть перевод абзаца' : 'Перевести абзац'"
+              :title="
+                stateOf(block)?.visible
+                  ? 'Скрыть перевод'
+                  : 'Перевести абзац (фрагмент уходит модели)'
+              "
+              @click="toggleParagraph(block)"
+            />
+          </p>
+
+          <!-- Остальные блоки (заголовки, цитаты, списки) — как есть, без действий. -->
+          <div v-else v-html="block.html" />
+
+          <!-- Перевод под абзацем: скелетон той же формы, что и текст перевода. -->
+          <div
+            v-if="block.text && stateOf(block)?.visible && stateOf(block)?.status === 'loading'"
+            class="reader-translation surface-row space-y-2 p-3"
+            data-reader-ui
+            aria-live="polite"
+          >
+            <p class="text-xs uppercase tracking-wider text-muted">Перевод</p>
+            <USkeleton class="h-4 w-full" />
+            <USkeleton class="h-4 w-3/4" />
+          </div>
+
+          <!-- Готовый перевод или ошибка с «Повторить» — тоже под абзацем. -->
+          <div
+            v-else-if="block.text && stateOf(block)?.visible"
+            class="reader-translation space-y-2"
+            data-reader-ui
+            aria-live="polite"
+          >
+            <UAlert
+              v-if="stateOf(block)?.status === 'error'"
+              color="error"
+              variant="soft"
+              icon="i-lucide-circle-alert"
+              :title="stateOf(block)?.error"
+            >
+              <template #actions>
+                <!-- Нейтральная кнопка: `error`-тон на мягком фоне не добирает AA -->
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="lg"
+                  icon="i-lucide-refresh-cw"
+                  @click="translateParagraph(block)"
+                >
+                  Повторить
+                </UButton>
+              </template>
+            </UAlert>
+
+            <div v-else class="surface-row space-y-2 p-3">
+              <p class="text-xs uppercase tracking-wider text-muted">Перевод</p>
+              <p class="text-sm text-default">{{ stateOf(block)?.translation }}</p>
+              <p v-if="block.truncated" class="text-xs text-muted">
+                Абзац длиннее {{ TRANSLATION_MAX_CHARS }} символов — перевёл начало до границы
+                предложения.
+              </p>
+            </div>
+          </div>
+        </template>
+      </template>
+
+      <!-- SSR и первый клиентский рендер: глава одним куском, без кнопок абзацев. -->
+      <div v-else v-html="html" />
+    </div>
   </article>
 </template>
 
@@ -271,10 +560,6 @@ function onPointerUp(event: PointerEvent): void {
    файла без классов, поэтому оформляем теги внутри контейнера. */
 .reader-body :deep(p) {
   margin: 0 0 0.85em;
-}
-
-.reader-body :deep(p:last-child) {
-  margin-bottom: 0;
 }
 
 .reader-body :deep(h1),
@@ -347,5 +632,46 @@ function onPointerUp(event: PointerEvent): void {
 .reader-body :deep(strong),
 .reader-body :deep(b) {
   font-weight: 600;
+}
+
+/* ─────────────────────── перевод абзаца ─────────────────────── */
+
+/* Кнопка стоит в конце последней строки абзаца: так она всегда доступна (в том
+   числе на телефоне и с клавиатуры), но не занимает отдельную строку между
+   абзацами и не перекрывает слова — тап по тексту по-прежнему попадает в слово.
+   Зона нажатия ≥ 36×36 (`DESIGN.md` §5) — её даёт `size="lg"` у `UButton`. */
+.reader-body :deep(.reader-paragraph) {
+  position: relative;
+}
+
+.reader-paragraph-button {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 0.25em;
+}
+
+/* Ненавязчивость на десктопе: кнопка проявляется при наведении на абзац или
+   когда фокус внутри него (клавиатура). Условие — «широкий экран И есть hover»:
+   на телефоне (и в проверках на ширине 390) кнопка видна всегда, иначе перевести
+   абзац было бы нечем. С клавиатуры она доступна в любом случае. */
+@media (hover: hover) and (min-width: 768px) {
+  .reader-paragraph-button {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .reader-body :deep(.reader-paragraph:hover) .reader-paragraph-button,
+  .reader-body :deep(.reader-paragraph:focus-within) .reader-paragraph-button,
+  .reader-paragraph-button:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Перевод — отдельный блок под абзацем, в интерфейсной гарнитуре: это не текст
+   книги, и он не должен «притворяться» её продолжением (особенно в режиме
+   засечек). */
+.reader-translation {
+  margin-bottom: 0.85em;
+  font-family: var(--font-sans);
 }
 </style>

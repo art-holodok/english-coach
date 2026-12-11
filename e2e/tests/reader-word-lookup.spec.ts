@@ -525,10 +525,17 @@ uiDescribe('Слово в контексте: поповер перевода и
         timeout: 60_000,
       });
 
-      // Перевод абзаца отложен до LLM: кнопка есть, но неактивна и без вызова.
-      const paragraphButton = page.getByRole('button', { name: 'Перевести абзац' });
-      await expect(paragraphButton).toBeDisabled();
-      await expect(paragraphButton).toHaveAttribute('aria-disabled', 'true');
+      // Кнопка перевода абзаца есть и работает (задача
+      // `reader_sentence_paragraph_translation`): сам перевод проверяет
+      // `reader-translation.spec.ts`, а здесь важно, что она не мешает переводу
+      // слова и не запрашивает модель без действия пользователя.
+      const paragraphButton = page.getByRole('button', { name: 'Перевести абзац' }).first();
+      await expect(paragraphButton).toBeVisible();
+      await expect(paragraphButton).toBeEnabled();
+      expect(
+        lookupRequests.some((url) => url.includes('/api/translate')),
+        { message: 'перевод абзаца не запрашивается сам — только по нажатию' },
+      ).toBe(false);
 
       // Словарь читается из своей статики, а не через внешний API.
       expect(

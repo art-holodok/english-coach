@@ -13,9 +13,16 @@ import type { WordLookupState } from '~/utils/lookup';
  * Что важно по `DESIGN.md`:
  *   - статья словаря вставляется через `v-html` только после санитайза
  *     (белый список `div, span, b, i, em, strong, br`) — данные внешние;
- *   - «Перевести абзац» — неактивная кнопка с `aria-disabled` и пояснением:
- *     перевода абзаца нет до появления репетитора (LLM), сетевых вызовов за ней нет;
  *   - источник словаря подписан всегда (лицензия CC BY-SA 4.0 требует атрибуции).
+ *
+ * Два перевода, два источника (задача `reader_sentence_paragraph_translation`):
+ *   - **слово** переводит локальный словарь StarDict — офлайн, мгновенно, без сети;
+ *   - **предложение** переводит модель через сервер (`POST /api/translate`) — только
+ *     по действию владельца, с кнопкой «Скрыть» и понятной ошибкой с «Повторить».
+ *     Ниже слова видно оригинал и перевод под ним: без оригинала непонятно, что
+ *     именно ушло на перевод (абзац переводится своей кнопкой в тексте).
+ *     Сам компонент ничего не запрашивает: состояние перевода приходит пропсами,
+ *     действие уходит эмитом `translate` — так его же использует витрина `/design`.
  *
  * Слово уже в словаре — свой перевод идёт первым, а полная статья словаря не
  * дублирует его: она свёрнута под кнопкой «Показать статью». Иначе поповер
@@ -44,6 +51,16 @@ const props = withDefaults(
     adding?: boolean;
     /** Фраза, а не одно слово (меняет подписи). */
     phrase?: boolean;
+    /** Предложение вокруг выделения — оригинал для перевода (может не быть). */
+    sentence?: string;
+    /** Перевод предложения (готовый текст) — показывается под оригиналом. */
+    translation?: string | null;
+    /** Идёт перевод предложения (скелетон вместо перевода). */
+    translationLoading?: boolean;
+    /** Ошибка перевода по-русски (готовая, с «Повторить»). */
+    translationError?: string | null;
+    /** Перевод показан (кнопка-переключатель «Перевести предложение» / «Скрыть»). */
+    translationVisible?: boolean;
   }>(),
   {
     headword: '',
@@ -52,6 +69,11 @@ const props = withDefaults(
     saved: null,
     adding: false,
     phrase: false,
+    sentence: '',
+    translation: null,
+    translationLoading: false,
+    translationError: null,
+    translationVisible: false,
   },
 );
 
@@ -60,6 +82,10 @@ const emit = defineEmits<{
   add: [];
   /** Повторить загрузку словаря после ошибки. */
   retry: [];
+  /** Перевести предложение / скрыть уже показанный перевод. */
+  translate: [];
+  /** Повторить перевод предложения после ошибки шлюза. */
+  retryTranslation: [];
 }>();
 
 /** HTML статьи после санитайза: только разрешённые теги, без атрибутов. */
@@ -150,6 +176,21 @@ const skeletonVisible = computed(() => loading.value && !hasSavedTranslation.val
 /** «Слова нет» и «словарь недоступен» — только если это мешает получить перевод. */
 const dictMessagesVisible = computed(() => !hasSavedTranslation.value);
 
+/** Кнопка перевода предложения вообще нужна: предложение известно и перевод не в ошибке. */
+const canTranslateSentence = computed(() => Boolean(props.sentence.trim()));
+
+/** Оригинал под переводом: показываем только вместе с действием/результатом. */
+const sentenceBlockVisible = computed(
+  () =>
+    canTranslateSentence.value &&
+    (props.translationLoading || props.translationVisible || Boolean(props.translationError)),
+);
+
+/** Кнопка в подвале: «Скрыть» только когда перевод реально показан. */
+const translationShown = computed(
+  () => props.translationVisible && !props.translationLoading && !props.translationError,
+);
+
 /** Другое слово — статья и сохранённый перевод снова свёрнуты: это состояние конкретного слова. */
 watch(
   () => props.word,
@@ -203,6 +244,49 @@ onMounted(() => void measureSaved());
       role="region"
       aria-label="Перевод и статья словаря"
     >
+      <!--
+        Перевод предложения: под оригиналом, в той же прокручиваемой области.
+        Оригинал — то предложение книги, из которого открыли поповер: без него
+        непонятно, что именно ушло модели.
+      -->
+      <div v-if="sentenceBlockVisible" class="surface-row space-y-2 p-3">
+        <p class="text-xs uppercase tracking-wider text-muted">Предложение</p>
+        <p class="text-sm text-muted">{{ sentence }}</p>
+
+        <template v-if="translationLoading">
+          <div class="space-y-2" aria-live="polite">
+            <USkeleton class="h-4 w-full" />
+            <USkeleton class="h-4 w-2/3" />
+            <p class="text-xs text-muted">Перевожу…</p>
+          </div>
+        </template>
+
+        <UAlert
+          v-else-if="translationError"
+          color="error"
+          variant="soft"
+          icon="i-lucide-circle-alert"
+          :title="translationError"
+        >
+          <template #actions>
+            <!-- Нейтральная кнопка: `error`-тон на мягком `error`-фоне не добирает AA -->
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="lg"
+              icon="i-lucide-refresh-cw"
+              @click="emit('retryTranslation')"
+            >
+              Повторить
+            </UButton>
+          </template>
+        </UAlert>
+
+        <p v-else-if="translationVisible && translation" class="text-sm text-default" aria-live="polite">
+          {{ translation }}
+        </p>
+      </div>
+
       <!-- Уже сохранённое слово: свой перевод и статус идут первыми -->
       <div
         v-if="isSaved"
@@ -317,22 +401,27 @@ onMounted(() => void measureSaved());
           В словарь
         </UButton>
 
-        <!-- Перевод абзаца появится вместе с репетитором (LLM): кнопка есть, вызова нет -->
+        <!--
+          Перевод предложения. Абзац переводится своей кнопкой у абзаца в тексте:
+          в поповере живёт слово, а не абзац.
+        -->
         <UButton
+          v-if="canTranslateSentence"
           color="neutral"
           variant="outline"
           size="lg"
-          icon="i-lucide-align-left"
-          :aria-disabled="true"
-          :disabled="true"
-          title="Перевод абзаца появится вместе с репетитором (LLM)"
+          :icon="translationShown ? 'i-lucide-eye-off' : 'i-lucide-languages'"
+          :loading="translationLoading"
+          :aria-pressed="translationShown"
+          @click="emit('translate')"
         >
-          Перевести абзац
+          {{ translationShown ? 'Скрыть' : 'Перевести предложение' }}
         </UButton>
       </div>
 
       <p v-if="!skeletonVisible" class="text-xs text-muted">
-        Перевод абзаца появится вместе с репетитором (LLM) — сейчас переводим только слова.
+        Слово переводит словарь на устройстве — он работает без сети. Предложение переводит
+        репетитор: фрагмент уходит на сервер, книга целиком — никогда.
       </p>
 
       <!-- Атрибуция: внешние данные, лицензия CC BY-SA 4.0 требует видимой подписи -->

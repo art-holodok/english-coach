@@ -18,6 +18,7 @@ import { ProgressSnapshotEntity } from '../errors/entities/progress-snapshot.ent
 import { DistillJobEntity } from '../errors/entities/distill-job.entity';
 import { DrillAttemptEntity } from '../errors/entities/drill-attempt.entity';
 import { ThemeProfileEntity } from '../theme-profiles/entities/theme-profile.entity';
+import { TranslationEntity } from '../translation/entities/translation.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -49,4 +50,6 @@ export const ENTITIES = [
   DrillAttemptEntity,
   // Профили вида (кастомизация темы, D30): до 3 на пользователя.
   ThemeProfileEntity,
+  // Кэш переводов читалки (предложение/абзац): один текст — одна строка.
+  TranslationEntity,
 ];

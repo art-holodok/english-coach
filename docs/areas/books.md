@@ -3,9 +3,14 @@
 ## Описание
 
 Раздел «Чтение»: загрузка книги (EPUB или FB2), разбор её на главы на сервере,
-чтение по одной главе и синхрон прогресса между устройствами. Обе части сделаны:
-чтение и **«слово в контексте»** (тап по слову → перевод из локального
-офлайн-словаря → «В словарь»). Закладок, полок и аудио нет.
+чтение по одной главе и синхрон прогресса между устройствами. Сделано всё: чтение,
+**«слово в контексте»** (тап по слову → перевод из локального офлайн-словаря →
+«В словарь») и **перевод предложения/абзаца** по действию владельца через LLM-шлюз
+(D31, кэш `translations`). Закладок, полок и аудио нет.
+
+Приватность: слово переводится офлайн и никуда не уходит; для предложения и
+абзаца уходит **только выбранный фрагмент** (≤ 4000 символов), глава целиком —
+никогда. Устройство перевода — `docs/areas/llm.md`, UI — `docs/areas/lexemes.md`.
 
 - Бэкенд — модули `apps/backend/src/books/` (`BooksModule`) и
   `apps/backend/src/lexemes/` (`LexemesModule`), все ручки под JWT.
@@ -29,7 +34,9 @@
 | `apps/backend/src/books/entities/` | `book.entity.ts`, `book-chapter.entity.ts`, `reading-progress.entity.ts` |
 | `apps/frontend/app/pages/reading/index.vue` | Библиотека: карточки, загрузка (кнопка + drag&drop на `lg+`), удаление |
 | `apps/frontend/app/pages/reading/[id].vue` | Читалка: колонка ≤68ch, навигация по главам, оглавление, настройки, автосохранение позиции |
-| `apps/frontend/app/components/reading/` | `BookCard.vue`, `UploadZone.vue`, `ChapterList.vue`, `SettingsPanel.vue`, `TextBody.vue` (эмитит `pick`), `WordPopover.vue` (перевод слова — см. `docs/areas/lexemes.md`) |
+| `apps/frontend/app/components/reading/` | `BookCard.vue`, `UploadZone.vue`, `ChapterList.vue`, `SettingsPanel.vue`, `TextBody.vue` (эмитит `pick`, кнопка «Перевести абзац» и слот перевода), `WordPopover.vue` (перевод слова — `docs/areas/lexemes.md`, действие «Перевести предложение») |
+| `apps/frontend/app/utils/translation.ts` | Вызов `POST /api/translate` и клиентский кэш переводов на сессию |
+| `apps/backend/src/translation/` | Перевод фрагмента через шлюз: `POST /api/translate`, кэш `translations` (D31) |
 | `apps/frontend/app/composables/useReaderPrefs.ts` | Настройки типографики в cookie `reading-prefs` (SSR без мигания) |
 | `apps/frontend/app/utils/reading.ts` | Типы ответов API + `chapterLabel()` |
 | `e2e/tests/reading-library.spec.ts` | 6 API-кейсов + 2 браузерных |
@@ -145,6 +152,7 @@
 | Читалка `/reading/:id` | `app/pages/reading/[id].vue` (те же middleware) |
 | Витрина: пункт рейла, карточка книги, настройки, оглавление, текст главы | `app/pages/design.vue`, блок «Чтение» |
 | Слово в контексте: поповер перевода, «В словарь», атрибуция словаря | там же, блок «Слово в контексте»; устройство — `docs/areas/lexemes.md` |
+| Перевод абзаца/предложения (кнопка у абзаца, действие в поповере, слот перевода) | там же, блок «Чтение»; устройство — `docs/areas/llm.md` §«Перевод фрагмента» |
 
 - Данные — `useAsyncData` с ключами `reading-library`, `reading-book-<id>`,
   `reading-chapter-<id>` (дефолтный кеш Nuxt: гидрация из payload, клиентский заход —
