@@ -46,7 +46,7 @@ function submit(): void {
 </script>
 
 <template>
-  <div class="rounded-xl border border-default bg-default p-2 shadow-sm">
+  <div class="surface-fill rounded-xl border border-default p-2 shadow-sm">
     <label for="chat-composer" class="sr-only">Сообщение репетитору</label>
 
     <UTextarea

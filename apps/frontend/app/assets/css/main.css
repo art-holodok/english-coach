@@ -81,6 +81,11 @@
   /* Заливка поверхностей читается из --surface-fill (наборы fill-*, блок
      «Наборы вида» ниже): по умолчанию это фон холста, то есть вид не меняется. */
   --surface-panel-bg: var(--surface-fill);
+  /* Та же заливка с учётом плотности — для поверхностей без готового класса
+     (`.surface-fill`: рейл админки, лента/композер занятия). Панель, строка и
+     карточка считают `color-mix` в своих правилах, чтобы локальные переопределения
+     `--surface-fill`/`--surface-fill-alpha` (витрина `/design`) работали. */
+  --surface-fill-a: color-mix(in oklab, var(--surface-fill) var(--surface-fill-alpha), transparent);
   --surface-panel-border: color-mix(in oklab, var(--ui-border) 70%, transparent);
   --surface-panel-ring: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
   /* Токен строки: то же значение, которое считает сам `.surface-row`. */
@@ -132,25 +137,29 @@
     );
   }
 
+  /* Поверхность без своей геометрии: красится заливкой с плотностью, но
+     радиус/границы оставляет те, что заданы утилитами на элементе (рейл
+     админки, контейнеры без токена панели). Своего фона у элемента быть не
+     должно — утилита `bg-*` в слое utilities перебьёт это правило. */
+  .surface-fill {
+    background-color: var(--surface-fill-a);
+  }
+
   /* «Стекло»: плотность заливки ниже 100% (как в макете). CSS не умеет
      сравнивать проценты, поэтому включение — отдельный класс на корне
      (его ставит тот, кто управляет плотностью: панель/профиль темы, задача 03).
      Размытие — из макета: панель 24px, строка 12px. */
-  .surface-glass .surface-panel,
-  .surface-panel.surface-glass {
-    background-color: color-mix(
-      in oklab,
-      var(--surface-fill) var(--surface-fill-alpha),
-      transparent
-    );
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-  }
-
   .surface-glass .surface-row,
   .surface-row.surface-glass {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+  }
+
+  /* Поверхности без геометрии — тот же слой, что панель. */
+  .surface-glass .surface-fill,
+  .surface-fill.surface-glass {
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
   }
 
   /* Ховер строки и ссылки в списке. Класс, а не `hover:bg-elevated/60`: одна
@@ -197,6 +206,24 @@
   }
 }
 
+/* Панель при плотности ниже 100% — полупрозрачная с размытием (макет).
+   Правило вне слоя намеренно: у карточки (`UCard`) в базовых классах Nuxt UI
+   есть утилита `bg-default`, а карточка — та же `.surface-panel`; из слоя
+   components утилита в слое utilities её бы перебила, и карточка осталась бы
+   единственной сплошной поверхностью на стеклянном экране. Своих `bg-*`
+   у панелей нет, так что перебивать нечего. Ниже `@supports not` всё равно
+   возвращает сплошную заливку там, где нет `backdrop-filter`. */
+.surface-glass .surface-panel,
+.surface-panel.surface-glass {
+  background-color: color-mix(
+    in oklab,
+    var(--surface-fill) var(--surface-fill-alpha),
+    transparent
+  );
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
 /* Браузер без `backdrop-filter` (старые Safari/Firefox): полупрозрачная
    заливка без размытия читается как «мутная» — там остаётся сплошная.
    Правило вне слоя намеренно: иначе оно проиграло бы правилам выше. */
@@ -204,11 +231,31 @@
   .surface-glass .surface-panel,
   .surface-panel.surface-glass,
   .surface-glass .surface-row,
-  .surface-row.surface-glass {
+  .surface-row.surface-glass,
+  .surface-glass .surface-fill,
+  .surface-fill.surface-glass,
+  .surface-glass :is(input, textarea, button[role='combobox'])[data-slot='base'] {
     background-color: var(--surface-fill);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+/* Поля ввода и триггеры выбора (`USelect`/`USelectMenu` — это `<button
+   role="combobox">`) — та же плотность, что у строки (12px blur): в макете
+   поле поиска и пример фразы — `glass-row`. Правило вне слоя намеренно:
+   заливку поля задаёт вариант `outline` темы Nuxt UI утилитой `bg-default`
+   (слой utilities), и правило из `@layer components` её бы не перебило.
+   Применяется только при плотности ниже 100% (`.surface-glass` на корне
+   ставит профиль вида). */
+.surface-glass :is(input, textarea, button[role='combobox'])[data-slot='base'] {
+  background-color: color-mix(
+    in oklab,
+    var(--surface-fill) var(--surface-row-alpha),
+    transparent
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 /* Роли светлой темы. Нулевая специфичность (:where) — намеренно: тогда палитру

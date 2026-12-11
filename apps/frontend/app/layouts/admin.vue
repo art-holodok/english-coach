@@ -70,8 +70,13 @@ onUnmounted(() => {
       @click="sidebarOpen = false"
     />
 
+    <!--
+      Рейл админки — тоже поверхность: заливка с плотностью из профиля вида
+      (`surface-fill`), но без радиуса панели — рейл прижат к краю окна.
+      Его геометрию (ширину и границу справа) диктует сам рейл.
+    -->
     <aside
-      class="fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-default bg-default transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0"
+      class="surface-fill fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-default transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0"
       :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
     >
       <div class="flex items-center gap-2.5 px-4 py-4">

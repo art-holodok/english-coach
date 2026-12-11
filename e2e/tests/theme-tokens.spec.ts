@@ -17,7 +17,9 @@ import type { Page } from '@playwright/test';
 //      без `backdrop-filter`;
 //   2. плотность заливки: 100% — сплошная панель без размытия; 72% и 18% —
 //      полупрозрачный фон и `blur(24px)` у панели, `blur(12px)` у строки
-//      (класс `.surface-glass`, как его ставит витрина);
+//      (класс `.surface-glass`, как его ставит витрина); отдельный кейс —
+//      плотность доходит и до карточки (`UCard` = панель), поля ввода и селекта
+//      (роль строки) на реальных экранах, а не только до классов витрины;
 //   3. пять акцентов: класс `accent-<id>` на `<html>` задаёт `--accent-ink`,
 //      `--accent-solid` и `--ui-primary`, и все три переключаются вместе с
 //      акцентом (значения пяти акцентов различаются между собой); значения —
@@ -368,6 +370,65 @@ uiDescribe('Токены вида: плотность заливки 100 / 72 / 
       page.locator('[data-fill-density="18"] .surface-panel').first(),
     );
     expect(glassBackground, 'заливка 18% отличается от сплошной').not.toBe(solidBackground);
+  });
+
+  test('плотность доходит до карточки, поля ввода и селекта на реальных экранах, а не только до surface-panel/row', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+    const page = connectedPage;
+    await loginInBrowser(page);
+
+    /**
+     * Включить стекло так, как это делает профиль вида (класс + переменная
+     * на `<html>`), и дождаться конца `transition-colors`: у полей и кнопок
+     * Nuxt UI фон меняется за 150мс, и мгновенный `getComputedStyle` отдал бы
+     * ещё старый (сплошной) цвет.
+     */
+    const applyGlass = async () => {
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.classList.add('surface-glass');
+        root.style.setProperty('--surface-fill-alpha', '18%');
+      });
+      await page.waitForTimeout(400);
+    };
+
+    // ── Карточка: тот же слой, что панель (24px, альфа плотности) ──
+    await page.goto(`${BASE_URL}/reading`);
+    await waitForHydration(page);
+    const card = page.locator('[data-slot="root"]:has(> [data-slot="body"])').first();
+    await expect(card, 'карточка книги или пустой библиотеки').toBeVisible({ timeout: 20_000 });
+    await applyGlass();
+    expect(
+      alphaOf(await backgroundOf(card)),
+      'фон карточки — плотность заливки (UCard = панель)',
+    ).toBeCloseTo(0.18, 2);
+    await expect(card, 'карточка при плотности <100% — стекло blur(24px)').toHaveCSS(
+      'backdrop-filter',
+      'blur(24px)',
+    );
+
+    // ── Поле и селект: роль строки (0.72 от плотности, 12px) ──
+    await page.goto(`${BASE_URL}/dictionary`);
+    await waitForHydration(page);
+    await applyGlass();
+
+    const expectedAlpha = 0.18 * ROW_ALPHA_RATIO;
+    for (const [label, locator] of [
+      ['поле поиска', page.locator('input[data-slot="base"]').first()],
+      ['селект фильтра', page.locator('button[role="combobox"][data-slot="base"]').first()],
+    ] as const) {
+      await expect(locator, `${label} на /dictionary`).toBeVisible();
+      expect(alphaOf(await backgroundOf(locator)), `${label}: альфа строки`).toBeCloseTo(
+        expectedAlpha,
+        2,
+      );
+      await expect(locator, `${label}: стекло blur(12px)`).toHaveCSS(
+        'backdrop-filter',
+        'blur(12px)',
+      );
+    }
   });
 });
 

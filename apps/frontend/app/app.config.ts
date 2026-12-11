@@ -41,11 +41,17 @@ export default defineAppConfig({
       // много, и ни одна не должна решать контраст сама.
       compoundVariants: [{ color: 'primary', variant: 'solid', class: 'accent-solid' }],
     },
-    // Карточка — та же поверхность, что панель экрана (`DESIGN.md` §1): фон
-    // `--surface-panel-bg`, граница 1px `--surface-panel-border`, радиус 28px
-    // (`--radius-panel`), вместо внешнего ring/shadow-sm — внутренняя световая
-    // грань `--surface-panel-ring`. Задаётся здесь, а не на 23 экранах: иначе
-    // каждая карточка снова станет «серым островом» с радиусом 16px.
+    // Карточка — та же поверхность, что панель экрана (`DESIGN.md` §1): класс
+    // `surface-panel` даёт границу 1px `--surface-panel-border`, радиус 28px
+    // (`--radius-panel`) и внутреннюю световую грань `--surface-panel-ring`
+    // вместо внешнего ring/shadow-sm.
+    // Фон — `bg-[var(--surface-fill)]` вместо темы Nuxt UI: это заливка из
+    // набора `fill-*` (тот же цвет, что у панели), а не всегда белый
+    // `bg-default`. Плотность (< 100%) карточка получает от того же правила
+    // `.surface-glass .surface-panel`, что и панель, — поэтому карточка и
+    // панель ведут себя одинаково на всех значениях ползунка.
+    // Задаётся здесь, а не на 23 экранах: иначе каждая карточка снова станет
+    // «серым островом» с радиусом 16px.
     // `ring-0` обязателен: Nuxt UI рисует границу через ring в варианте
     // `outline`, и без него внешнее кольцо остаётся поверх нашей границы.
     // `rounded-[var(--radius-panel)]` перекрывает базовый `rounded-lg` слота
@@ -57,7 +63,7 @@ export default defineAppConfig({
       variants: {
         variant: {
           outline: {
-            root: 'bg-[var(--surface-panel-bg)] border border-[color:var(--surface-panel-border)] shadow-[var(--surface-panel-ring)] ring-0',
+            root: 'surface-panel bg-[var(--surface-fill)] border border-[color:var(--surface-panel-border)] shadow-[var(--surface-panel-ring)] ring-0',
           },
           // Мягкая подложка сохраняется — меняется только рамка: та же граница и
           // грань, что у панели, вместо внешнего кольца. Заливка — плотный тон

@@ -265,7 +265,7 @@ onUnmounted(() => stop());
     <!-- Лента сообщений -->
     <div
       ref="feed"
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-default bg-default p-3 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset sm:p-4"
+      class="surface-fill min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-default p-3 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset sm:p-4"
       role="log"
       tabindex="0"
       aria-label="Переписка с репетитором"

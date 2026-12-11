@@ -52,6 +52,15 @@ export default defineNuxtConfig({
   // источника, тема — через токены (app/assets/css/main.css) и app.config.ts.
   modules: ['@nuxt/ui'],
 
+  // Nuxt DevTools в dev отключён намеренно. Модуль не установлен, а его плашка-
+  // онбординг (`<devframes-onboard>`) держит в `<body>` абсолютную «подсветку»
+  // высотой 160px, которая вылезает за низ окна и накидывает +24px к
+  // `documentElement.scrollHeight`. Из-за этого страница, которая ровно
+  // помещается в экран (оболочка — `h-[100svh] overflow-hidden`), получала
+  // полосу прокрутки документа. В проде DevTools нет, поэтому dev-стенд
+  // приводим к тому же виду.
+  devtools: { enabled: false },
+
   ssr: true,
 
   // Тёмная/светлая тема — штатный механизм Nuxt UI (cookie + класс dark на <html>,
