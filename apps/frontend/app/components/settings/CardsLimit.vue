@@ -93,7 +93,7 @@ async function save(): Promise<void> {
         :disabled="!changed"
         @click="save"
       />
-      <span class="text-xs text-muted">
+      <span class="text-sm text-muted">
         От {{ MIN }} до {{ MAX }}. Уже повторённые карточки сюда не входят — они приходят по
         своему расписанию.
       </span>

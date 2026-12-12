@@ -104,7 +104,7 @@ async function submit(): Promise<void> {
         :loading="saving"
         :disabled="!canSubmit"
       />
-      <span class="text-xs text-muted">Минимум {{ MIN_LENGTH }} символа.</span>
+      <span class="text-sm text-muted">Минимум {{ MIN_LENGTH }} символа.</span>
     </div>
 
     <UAlert

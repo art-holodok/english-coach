@@ -34,6 +34,13 @@ import { fileURLToPath } from 'url';
 //      (`llm.chat` / `llm.brain`), поэтому вторая модель и режим занятий не
 //      сбрасываются; обе настройки и лимит карточек видны после перезагрузки, а
 //      лимит совпадает с тем, что показывает `/cards` (одна запись в БД).
+//   6. Типографика экрана (`tasks/todo/settings_typography_readability.md`):
+//      заголовки блоков — не мельче 16px, описания под ними — не мельче 14px;
+//      пояснения внутри компонентов («От 1 до 200…», «Все модели в списке
+//      бесплатные…», описание режима занятий, «Минимум 4 символа») и описания
+//      полей — не мельче 14px; строки аккаунта («Логин»/«Роль») — 16px; и
+//      нижняя граница по всему контенту экрана: текста мельче 14px там нет. Всё
+//      по вычисленному `font-size`, а не по классам: читаемость — это px.
 //
 // ПОЧЕМУ так:
 //   * живой LLM-провайдер не нужен ни одному кейсу: проверяются настройки и их
@@ -895,5 +902,228 @@ uiDescribe('Настройки: сохранение моделей и лими�
         cards: { newPerDay: original.cards.newPerDay },
       });
     }
+  });
+});
+
+/* ══════════════════ UI: типографика экрана настроек ══════════════════ */
+
+// Задача `settings_typography_readability.md`: экран читался как «мелкий
+// служебный текст». Проверяем не классы, а вычисленный `font-size` — классы
+// дизайн-слой и живут в шаблонах, а читаемость измеряется в пикселях.
+uiDescribe('Настройки: типографика (UI)', () => {
+  test('заголовки блоков не мельче 16px, описания под ними — не мельче 14px', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+    await page.goto(`${BASE_URL}/settings`);
+    await waitForHydration(page);
+
+    /** Вычисленный `font-size` элемента в px — то, что реально видит человек. */
+    const fontSizeOf = (element: Locator) =>
+      element.evaluate((el) => Number.parseFloat(window.getComputedStyle(el).fontSize));
+
+    /** Пять блоков: `id` заголовка (он же `aria-labelledby` секции) и его подпись. */
+    const blocks = [
+      ['settings-cards-title', 'Повторение'],
+      ['settings-chat-title', 'Занятия'],
+      ['settings-llm-title', 'Модели'],
+      ['settings-account-title', 'Аккаунт'],
+      ['settings-appearance-title', 'Внешний вид'],
+    ] as const;
+
+    for (const [id, title] of blocks) {
+      const heading = page.locator(`#${id}`);
+      await expect(heading, `заголовок блока «${title}»`).toHaveText(title.trim(), {
+        timeout: 20_000,
+      });
+
+      const headingSize = await fontSizeOf(heading);
+      expect(
+        headingSize,
+        `заголовок блока «${title}» — не мельче 16px (сейчас ${headingSize}px)`,
+      ).toBeGreaterThanOrEqual(16);
+
+      // Описание — соседний `p` сразу после `h2`: он есть у всех пяти блоков
+      // (component-тексты ниже живут внутри своих компонентов и не в счёт).
+      const description = page.locator(`#${id} + p`);
+      await expect(description, `описание под заголовком «${title}»`).toBeVisible();
+
+      const descriptionSize = await fontSizeOf(description);
+      expect(
+        descriptionSize,
+        `описание блока «${title}» — не мельче 14px (сейчас ${descriptionSize}px)`,
+      ).toBeGreaterThanOrEqual(14);
+    }
+  });
+
+  // Вторая половина критериев той же задачи: «мелкий служебный текст» жил не
+  // только под `h2`, но и внутри компонентов блоков (`text-xs` → `text-sm`), а
+  // строки аккаунта должны были стать основным текстом (`text-base`). Отдельный
+  // кейс — чтобы падение сразу говорило, что именно «поехало»: заголовки или
+  // пояснения.
+  test('пояснения в компонентах не мельче 14px, строки аккаунта — 16px, мельче 14px на экране нет', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+    await page.goto(`${BASE_URL}/settings`);
+    await waitForHydration(page);
+
+    /** Вычисленный `font-size` элемента в px — то, что реально видит человек. */
+    const fontSizeOf = (element: Locator) =>
+      element.evaluate((el) => Number.parseFloat(window.getComputedStyle(el).fontSize));
+
+    /** `text-sm` = 14px — минимальный размер пояснения (`DESIGN.md` §3). */
+    const MIN_EXPLANATION_SIZE = 14;
+    /** `text-base` = 16px — основной текст экрана (`DESIGN.md` §3). */
+    const MIN_BODY_SIZE = 16;
+
+    // ── 1. Пояснения внутри компонентов блоков ──
+    //
+    // Это не описания под `h2` (они проверены выше), а «предложения для
+    // владельца» внутри `CardsLimit`/`ChatMode`/`LlmModels`/`PasswordForm`:
+    // именно они были `text-xs` и читались как служебная сноска.
+    //
+    // Ищем по тексту, а не по классу: класс — дизайн-слой, текст — то, что
+    // читает человек. Регулярка (а не строка) важна: `getByText` с регулярным
+    // выражением возвращает самый глубокий подходящий элемент, то есть ровно тот
+    // `span`/`p`, который несёт размер, а не родителя блока.
+    const explanations: Array<[section: string, what: string, text: RegExp]> = [
+      ['settings-cards-title', '«От 1 до 200…» в блоке «Повторение»', /От \d+ до \d+\. Уже повторённые/],
+      [
+        'settings-chat-title',
+        'описание режима занятий в блоке «Занятия»',
+        /Репетитор мягко поправляет по темам|Без замечаний: только разговор/,
+      ],
+      [
+        'settings-chat-title',
+        'пояснение к сохранению модели общения',
+        /Режим занятий от этого не меняется/,
+      ],
+      [
+        'settings-chat-title',
+        'описание поля модели общения',
+        /Отвечает в занятии и заданиях/,
+      ],
+      [
+        'settings-llm-title',
+        '«Все модели в списке бесплатные…» в блоке «Модели»',
+        /Все модели в списке бесплатные/,
+      ],
+      [
+        'settings-llm-title',
+        'описание поля основной модели',
+        /Разбор ошибок и извлечение лексики/,
+      ],
+      ['settings-account-title', '«Минимум 4 символа» в блоке «Аккаунт»', /Минимум \d+ символа?/],
+    ];
+
+    for (const [section, what, text] of explanations) {
+      const explanation = settingsSection(page, section).getByText(text).first();
+      await expect(explanation, `пояснение: ${what}`).toBeVisible({ timeout: 20_000 });
+
+      const size = await fontSizeOf(explanation);
+      expect(
+        size,
+        `пояснение «${what}» — не мельче ${MIN_EXPLANATION_SIZE}px (сейчас ${size}px)`,
+      ).toBeGreaterThanOrEqual(MIN_EXPLANATION_SIZE);
+    }
+
+    // ── 2. Строки аккаунта: «основной текст», а не подпись ──
+    //
+    // Критерий задачи: «Логин» и «Роль» — `text-base`, значения — `font-medium`.
+    // Размер проверяем и у подписи, и у значения: если подпись вернут в `text-xs`,
+    // строка формально останется 16px — поэтому смотрим каждый `span`.
+    const account = settingsSection(page, 'settings-account-title');
+    const accountRows: Array<[label: string, text: RegExp]> = [
+      ['Логин', /^Логин$/],
+      ['Роль', /^Роль$/],
+    ];
+
+    for (const [label, text] of accountRows) {
+      // Регулярка с якорями — чтобы не поймать описание блока («…логин меняется
+      // в админке…»): у него другой, более длинный текст.
+      const labelSpan = account.getByText(text).first();
+      await expect(labelSpan, `строка «${label}» в блоке «Аккаунт»`).toBeVisible({
+        timeout: 20_000,
+      });
+
+      const labelSize = await fontSizeOf(labelSpan);
+      expect(
+        labelSize,
+        `подпись «${label}» — основной текст, не мельче ${MIN_BODY_SIZE}px (сейчас ${labelSize}px)`,
+      ).toBeGreaterThanOrEqual(MIN_BODY_SIZE);
+
+      const valueSpan = labelSpan.locator('xpath=following-sibling::span[1]');
+      await expect(valueSpan, `значение строки «${label}»`).toBeVisible();
+
+      const valueSize = await fontSizeOf(valueSpan);
+      expect(
+        valueSize,
+        `значение строки «${label}» — не мельче ${MIN_BODY_SIZE}px (сейчас ${valueSize}px)`,
+      ).toBeGreaterThanOrEqual(MIN_BODY_SIZE);
+    }
+
+    // ── 3. Нижняя граница по всему контенту экрана ──
+    //
+    // «Никаких произвольных размеров»: в `main` на `/settings` не остаётся ни
+    // одного видимого текста мельче 14px. Обходим только элементы со своим
+    // текстовым узлом (иначе родитель «отвечал» бы за весь блок) и пропускаем
+    // то, что человек не читает: нативные `<select>/<option>` (текст живёт в
+    // списке, а не на экране), `aria-hidden`/`hidden` ветки и `sr-only`-подписи
+    // (бокс 1×1).
+    const tooSmall = await page.locator('main').evaluate((main, minSize) => {
+      const SKIP_TAGS = new Set([
+        'SCRIPT',
+        'STYLE',
+        'NOSCRIPT',
+        'SELECT',
+        'OPTION',
+        'OPTGROUP',
+        'INPUT',
+        'TEXTAREA',
+        'BR',
+      ]);
+      const offenders: Array<{ where: string; size: number; text: string }> = [];
+
+      for (const element of Array.from(main.querySelectorAll<HTMLElement>('*'))) {
+        if (SKIP_TAGS.has(element.tagName)) continue;
+        if (element.closest('[aria-hidden="true"], [hidden]')) continue;
+
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 1 || rect.height <= 1) continue;
+
+        const ownText = Array.from(element.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!ownText) continue;
+
+        const size = Number.parseFloat(window.getComputedStyle(element).fontSize);
+        if (Number.isFinite(size) && size < minSize) {
+          offenders.push({
+            where: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}`,
+            size,
+            text: ownText.slice(0, 40),
+          });
+        }
+      }
+
+      return offenders;
+    }, MIN_EXPLANATION_SIZE);
+
+    expect(
+      tooSmall,
+      'в контенте /settings нет текста мельче 14px — нижняя граница шкалы `DESIGN.md` §3',
+    ).toEqual([]);
   });
 });

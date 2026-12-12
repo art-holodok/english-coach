@@ -149,7 +149,7 @@ async function saveModel(): Promise<void> {
       </UButton>
     </div>
 
-    <p class="text-xs text-muted">
+    <p class="text-sm text-muted">
       <template v-if="mode">
         Репетитор мягко поправляет по темам из вашей статистики — не больше одного замечания за
         занятие.
@@ -173,7 +173,7 @@ async function saveModel(): Promise<void> {
         aria-label="Модель для общения и заданий"
       />
     </UFormField>
-    <p v-else class="text-xs text-muted">
+    <p v-else class="text-sm text-muted">
       Список моделей не пришёл с сервера — модель общения можно сменить, когда список появится.
     </p>
 
@@ -188,7 +188,7 @@ async function saveModel(): Promise<void> {
         :disabled="!chatChanged"
         @click="saveModel"
       />
-      <span class="text-xs text-muted">Режим занятий от этого не меняется.</span>
+      <span class="text-sm text-muted">Режим занятий от этого не меняется.</span>
     </div>
 
     <UAlert

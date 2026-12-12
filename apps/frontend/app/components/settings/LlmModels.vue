@@ -116,7 +116,7 @@ async function save(): Promise<void> {
         :disabled="!changed"
         @click="save"
       />
-      <span class="text-xs text-muted">
+      <span class="text-sm text-muted">
         Все модели в списке бесплатные — платить ни за что не нужно.
       </span>
     </div>

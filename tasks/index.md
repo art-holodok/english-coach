@@ -6,10 +6,9 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Порядок 2026-12-11 (замечания владельца): сначала чиним llm_unavailable в занятиях, затем настройки (модель общения → типографика → сводка вида), заголовок шапки и форма частых ошибок. Задачи 2–4 трогают `settings.vue` — выполнять строго по порядку, чтобы не конфликтовать. -->
 
-1. [settings_typography_readability.md](todo/settings_typography_readability.md) — крупнее текст и заголовки на `/settings`: `h2` 16px, пояснения 14px, строки аккаунта 16px
-2. [settings_appearance_summary.md](todo/settings_appearance_summary.md) — блок «Внешний вид» на `/settings`: компактная сводка активного профиля/темы/акцента/заливки/фона/шрифта вместо пустой карточки с одной кнопкой
-3. [header_section_title_size.md](todo/header_section_title_size.md) — крупнее название раздела в шапке оболочки (`text-base`), высота шапки остаётся 54px
-4. [profile_error_examples_optional.md](todo/profile_error_examples_optional.md) — в частых ошибках профиля пример необязателен; в поле «Тема» — подсказки тем из журнала репетитора (`GET /api/progress`)
+1. [settings_appearance_summary.md](todo/settings_appearance_summary.md) — блок «Внешний вид» на `/settings`: компактная сводка активного профиля/темы/акцента/заливки/фона/шрифта вместо пустой карточки с одной кнопкой
+2. [header_section_title_size.md](todo/header_section_title_size.md) — крупнее название раздела в шапке оболочки (`text-base`), высота шапки остаётся 54px
+3. [profile_error_examples_optional.md](todo/profile_error_examples_optional.md) — в частых ошибках профиля пример необязателен; в поле «Тема» — подсказки тем из журнала репетитора (`GET /api/progress`)
 
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
@@ -29,6 +28,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [settings_typography_readability.md](done/settings_typography_readability.md) — на `/settings` заголовки блоков 16px, описания и пояснения 14px, строки аккаунта 16px; правило зафиксировано в `DESIGN.md` §3 (2026-12-12)
 - [settings_chat_model_in_lessons.md](done/settings_chat_model_in_lessons.md) — выбор «Модели для общения» перенесён в блок «Занятия», в «Моделях» осталась только основная модель, контрол один (2026-12-12)
 - [llm_chat_model_resilience.md](done/llm_chat_model_resilience.md) — убран `llm_unavailable` и 5–6-секундные ретраи: дефолт `nemotron-3.5-super-vl:free`, один короткий повтор при 429 и сразу резерв, кулдаун 60 с, каталог без несовместимых с `reasoning:false`, секция `catalog` в health (2026-12-12)
 - [deploy_stage2_acceptance.md](done/deploy_stage2_acceptance.md) — выкладка этапа 2 на LXC, `LLM_MODELS`/`LLM_DAILY_TOKEN_LIMIT`, живая приёмка на провайдере (перевод, чат, лексика, ошибки, отработки), фикс «думающих» моделей и 429 (2026-12-11)

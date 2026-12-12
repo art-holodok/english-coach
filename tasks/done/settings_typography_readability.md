@@ -58,3 +58,15 @@
 - Визуально на 1440 и 390: заголовки и пояснения читаются, нет обрезаний и горизонтального скролла.
 - `npx playwright test e2e/tests/settings.spec.ts e2e/tests/design-surfaces.spec.ts --workers=1`
   (если стенд поднят).
+
+---
+
+## Реализация (batch, 2026-12-12)
+
+- **Что сделано**: `h2` пяти блоков `/settings` — `text-base` (16px, `font-medium`); описания под заголовками и пояснения в `CardsLimit`/`LlmModels`/`ChatMode`/`PasswordForm` — `text-sm` (14px); строки аккаунта «Логин»/«Роль» — `text-base`, значения `font-medium`. `UAlert` не тронут, произвольных размеров (`text-[13px]` и т.п.) нет. В `DESIGN.md` §3 зафиксирована граница: заголовок блока — `text-base`, вторичный текст — не мельче `text-sm`.
+- **Файлы**: `apps/frontend/app/pages/settings.vue`, `apps/frontend/app/components/settings/{CardsLimit,ChatMode,LlmModels,PasswordForm}.vue`, `e2e/tests/settings.spec.ts`, `DESIGN.md`, `docs/testing.md`, `docs/areas/frontend-structure.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/settings.spec.ts` (6 кейсов, 2 новых — computed font-size, «ничего мельче 14px в main») + `design-surfaces` — 11 тестов зелёно.
+- **Вид**: PASS (средний уровень, 390/768/1440 × light + dark; h2 16px/500, описания 14px, текста <14px — 0, скролла нет, axe 0 critical/serious).
+- **Docs**: обновлены (см. выше).
+- **Коммит**: см. `git log -- tasks/done/settings_typography_readability.md`.
+- **Проверка**: `vue-tsc --noEmit` OK, e2e зелёно.

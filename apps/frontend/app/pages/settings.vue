@@ -141,8 +141,8 @@ function onSaved(next: AppSettings): void {
       <!-- ─── Повторение ─── -->
       <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="settings-cards-title">
         <div>
-          <h2 id="settings-cards-title" class="text-sm font-medium text-highlighted">Повторение</h2>
-          <p class="mt-1 text-xs text-muted">
+          <h2 id="settings-cards-title" class="text-base font-medium text-highlighted">Повторение</h2>
+          <p class="mt-1 text-sm text-muted">
             Сколько новых слов брать за день. Расписание повторений считает алгоритм — оно одно и
             на телефоне, и на ноутбуке.
           </p>
@@ -153,8 +153,8 @@ function onSaved(next: AppSettings): void {
       <!-- ─── Занятия ─── -->
       <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="settings-chat-title">
         <div>
-          <h2 id="settings-chat-title" class="text-sm font-medium text-highlighted">Занятия</h2>
-          <p class="mt-1 text-xs text-muted">
+          <h2 id="settings-chat-title" class="text-base font-medium text-highlighted">Занятия</h2>
+          <p class="mt-1 text-sm text-muted">
             Как ведёт себя репетитор и какая модель отвечает в занятии: мягко поправляет или просто
             разговаривает. Режим переключается и в самом занятии.
           </p>
@@ -173,8 +173,8 @@ function onSaved(next: AppSettings): void {
         aria-labelledby="settings-llm-title"
       >
         <div>
-          <h2 id="settings-llm-title" class="text-sm font-medium text-highlighted">Модели</h2>
-          <p class="mt-1 text-xs text-muted">
+          <h2 id="settings-llm-title" class="text-base font-medium text-highlighted">Модели</h2>
+          <p class="mt-1 text-sm text-muted">
             «Мозг программы» разбирает ошибки и собирает лексику. Модель для общения выбирается
             выше, в блоке «Занятия». Выбранное сохраняется на сервере — на всех устройствах
             одинаково.
@@ -202,18 +202,18 @@ function onSaved(next: AppSettings): void {
       <!-- ─── Аккаунт ─── -->
       <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="settings-account-title">
         <div>
-          <h2 id="settings-account-title" class="text-sm font-medium text-highlighted">Аккаунт</h2>
-          <p class="mt-1 text-xs text-muted">
+          <h2 id="settings-account-title" class="text-base font-medium text-highlighted">Аккаунт</h2>
+          <p class="mt-1 text-sm text-muted">
             Ваша учётная запись: логин меняется в админке, пароль — здесь.
           </p>
         </div>
 
         <div class="space-y-2">
-          <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
+          <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-base">
             <span class="text-muted">Логин</span>
             <span class="font-medium text-highlighted">{{ user?.login || '—' }}</span>
           </div>
-          <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
+          <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-base">
             <span class="text-muted">Роль</span>
             <span class="font-medium text-highlighted">{{ roleLabel }}</span>
           </div>
@@ -225,10 +225,10 @@ function onSaved(next: AppSettings): void {
       <!-- ─── Внешний вид ─── -->
       <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="settings-appearance-title">
         <div>
-          <h2 id="settings-appearance-title" class="text-sm font-medium text-highlighted">
+          <h2 id="settings-appearance-title" class="text-base font-medium text-highlighted">
             Внешний вид
           </h2>
-          <p class="mt-1 text-xs text-muted">
+          <p class="mt-1 text-sm text-muted">
             Акцент, заливка, фон, шрифт и профили вида. Панель та же, что кнопка в шапке —
             настройка одна на всё приложение.
           </p>
