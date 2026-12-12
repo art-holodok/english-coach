@@ -16,7 +16,7 @@ import {
 export interface ProfileError {
   /** Короткая тема: «артикли», «Present Perfect». */
   kind: string;
-  /** Пример фразы с ошибкой. */
+  /** Пример фразы с ошибкой; пустая строка — примера нет (тема всё равно хранится). */
   example: string;
   /** Когда заметили в последний раз (ISO, UTC). */
   lastSeen: string;
@@ -116,7 +116,9 @@ export class ProfileService {
           // Новую запись помечаем сегодняшним днём: «когда заметили» — не пустое.
           lastSeen: String(error.lastSeen ?? '').trim() || now,
         }))
-        .filter((error) => error.kind.length > 0 && error.example.length > 0);
+        // Обязательна только тема: запись без примера сохраняется (пример —
+        // «если вспомнил фразу», а не условие хранения).
+        .filter((error) => error.kind.length > 0);
       patch.errorsJson = JSON.stringify(errors);
     }
 
@@ -252,7 +254,8 @@ export class ProfileService {
     for (const item of parsed.slice(0, PROFILE_ERRORS_MAX)) {
       const kind = String((item as any)?.kind ?? '').trim();
       const example = String((item as any)?.example ?? '').trim();
-      if (!kind || !example) continue;
+      // Без темы запись бессмысленна; без примера — нормальный случай.
+      if (!kind) continue;
       errors.push({
         kind: kind.slice(0, PROFILE_ERROR_KIND_MAX),
         example: example.slice(0, PROFILE_ERROR_EXAMPLE_MAX),

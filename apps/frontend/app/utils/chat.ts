@@ -6,6 +6,8 @@
  * свои (иначе клиент и сервер расходятся молча).
  */
 
+import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
+
 /* ───────────────────────── профиль ученика ───────────────────────── */
 
 /** Уровни CEFR — та же лестница, что на сервере (`CEFR_LADDER` в `errors/level.service.ts`). */
@@ -49,6 +51,12 @@ export interface LevelHistoryEntry {
 /** Частая ошибка ученика. */
 export interface ProfileError {
   kind: string;
+  /**
+   * Пример фразы; пустая строка — «фразу не вспомнил».
+   *
+   * Пример **необязателен** (и в форме, и в DTO): строка ошибки хранится,
+   * если заполнена тема `kind`.
+   */
   example: string;
   lastSeen: string;
 }
@@ -73,6 +81,65 @@ export interface ProfilePatch {
   goals?: string[];
   errors?: ProfileError[];
   method?: { notes?: string };
+}
+
+/**
+ * Сколько тем предлагать в поле «Тема».
+ *
+ * Панель профиля на телефоне — узкая колонка: 12 пунктов ещё читаются списком
+ * (около двух экранов меню), больше — превращается в справочник.
+ */
+export const PROFILE_TOPIC_SUGGESTIONS_MAX = 12;
+
+/** Ключ сравнения тем: подписи сравниваем без регистра и пробелов по краям. */
+export function profileTopicKey(label: string): string {
+  return label.trim().toLowerCase();
+}
+
+/**
+ * Подсказки для поля «Тема» в форме профиля: темы, которые репетитор уже
+ * зафиксировал в журнале (`GET /api/progress`).
+ *
+ * Порядок — по полезности владельцу: сначала темы в фокусе (в том же порядке,
+ * что `progress.focus`), затем проблемные, затем «улучшается». Закрытые и ни
+ * разу не встречавшиеся темы не предлагаем: подсказка должна опираться на факт
+ * «это уже было в занятиях». В список идут **русские подписи** `labelRu`: тему
+ * владелец пишет по-русски, код (`articles`) ему ничего не говорит.
+ *
+ * Функция терпит пустой/битый ответ (`null`) — это просто пустой список, форма
+ * продолжает работать как ручной ввод.
+ */
+export function profileTopicSuggestions(
+  overview: Pick<ProgressOverview, 'topics' | 'focus'> | null | undefined,
+): string[] {
+  const focusOrder = new Map(
+    (overview?.focus ?? []).map((topic, index) => [topic.code, index] as const),
+  );
+
+  // Меньше — выше: темы в фокусе идут в своём порядке (0, 1), дальше проблемные
+  // (100), затем «улучшается» (101). Внутри группы порядок оставляем серверный:
+  // он уже отсортирован по частоте ошибок.
+  const rank = (topic: ProgressTopic): number => {
+    const focused = focusOrder.get(topic.code);
+    if (focused !== undefined) return focused;
+    return topic.status === 'problem' ? 100 : 101;
+  };
+
+  const labels: string[] = [];
+  const seen = new Set<string>();
+
+  for (const topic of [...(overview?.topics ?? [])].sort((a, b) => rank(a) - rank(b))) {
+    if (!(topic.events > 0) || topic.status === 'closed') continue;
+    const label = String(topic.labelRu ?? '').trim();
+    if (!label) continue;
+    const key = profileTopicKey(label);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    labels.push(label);
+    if (labels.length >= PROFILE_TOPIC_SUGGESTIONS_MAX) break;
+  }
+
+  return labels;
 }
 
 /* ───────────────────────── занятия и сообщения ───────────────────────── */

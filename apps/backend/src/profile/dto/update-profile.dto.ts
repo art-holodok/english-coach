@@ -34,6 +34,10 @@ export const PROFILE_METHOD_MAX = 2000;
  * `kind` — короткая тема («артикли», «Present Perfect»), `example` — фраза,
  * в которой ошибка проявилась. `lastSeen` — ISO-дата: когда заметили в
  * последний раз; в v1 её ставит клиент/владелец, в D29 — журнал `error_events`.
+ *
+ * Обязательна **только тема**: пример необязателен (владелец часто помнит тему,
+ * но не фразу) — пустая строка допустима и сохраняется как есть. Пустая тема
+ * по-прежнему 400: без неё запись бессмысленна.
  */
 export class ProfileErrorDto {
   @Transform(trim)
@@ -44,13 +48,13 @@ export class ProfileErrorDto {
   })
   kind: string;
 
+  @IsOptional()
   @Transform(trim)
   @IsString({ message: 'example должен быть строкой' })
-  @MinLength(1, { message: 'example не может быть пустым' })
   @MaxLength(PROFILE_ERROR_EXAMPLE_MAX, {
     message: `example длиннее ${PROFILE_ERROR_EXAMPLE_MAX} символов`,
   })
-  example: string;
+  example?: string;
 
   @IsOptional()
   @Transform(trim)

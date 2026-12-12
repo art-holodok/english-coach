@@ -12,7 +12,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 `docs/areas/cards.md`; раздел «Словарь»: `/dictionary` (список слов, ручное
 добавление, правка, удаление) — `docs/areas/lexemes.md`; раздел «Занятия»:
 `/chat` (список занятий) и `/chat/:id` (чат с репетитором, стриминг ответа,
-панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика) — `docs/areas/chat.md`.
+панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика;
+в частых ошибках достаточно темы, а поле «Тема» — autocomplete с подсказками из журнала) — `docs/areas/chat.md`.
 Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, сводка вида
 + вход в панель вида) —
 без отдельного doc-файла: данные и API — `docs/areas/cards.md`/`chat.md`/`llm.md`, на этой
@@ -93,7 +94,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── translation.ts      # POST /api/translate: типы, ключ и клиентский кэш переводов сессии (предложение/абзац)
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
-│   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, накопитель SSE
+│   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*`, подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`

@@ -4,11 +4,12 @@ import axios from 'axios';
 
 // Чат с репетитором: профиль ученика и занятия (`tasks/todo/chat_sessions_profile.md`).
 //
-// Стиль — преимущественно API (axios + fetch), браузер нужен только двум UI-тестам:
+// Стиль — преимущественно API (axios + fetch), браузер нужен только трём UI-тестам:
 //   * API (axios) — `profile`: идемпотентный `GET`, частичный `PATCH` целей,
-//     ошибок и методики, границы валидации (400), read-only `level` (D29:
-//     уровень считает сервер, история — только на чтение через `/api/progress`)
-//     и закрытость без JWT;
+//     ошибок и методики (пример фразы **необязателен**: тема без примера
+//     сохраняется, пустая тема — 400), границы валидации (400), read-only
+//     `level` (D29: уровень считает сервер, история — только на чтение через
+//     `/api/progress`) и закрытость без JWT;
 //   * API (axios) — `sessions`: создание с заголовком и без («Занятие <дата>»),
 //     список с `limit`/`offset` и числом реплик, `PATCH title`, `GET :id` с
 //     сообщениями по порядку, мягкое удаление (404 после);
@@ -18,7 +19,12 @@ import axios from 'axios';
 //     пустой реплики ассистента, границы `content`, 404 на чужое/удалённое
 //     занятие и `retry: true` без задвоения вопроса;
 //   * UI (браузер) — рейл «Занятия» ведёт в `/chat`, список показывает занятие,
-//     экран `/chat/:id` рисует реплики и поле ввода.
+//     экран `/chat/:id` рисует реплики и поле ввода; поле «Тема» в панели
+//     «Настройки профиля» подсказывает темы журнала (`GET /api/progress`), а
+//     «Пример» подписано необязательным. Ответы `/api/profile` и `/api/progress`
+//     для этой проверки подменены через `page.route`: подсказки зависят от
+//     содержимого журнала, а стенд может быть пустым — тест не должен
+//     скипаться от данных конкретной машины.
 //
 // ПОЧЕМУ НЕ ждём живого ответа модели: на локальном стенде `OPENROUTER_API_KEY`
 // и `LLM_PROXY_URL` пусты, поэтому поток штатно заканчивается событием
@@ -216,6 +222,16 @@ async function restoreProfile(token: string, original: LearnerProfile): Promise<
 
 /* ── прогресс (уровень и ошибки считает сервер, D29) ── */
 
+/** Строка `topics[]` из `GET /api/progress` — источник подсказок тем в профиле. */
+interface ProgressTopicRow {
+  code: string;
+  labelRu: string;
+  events: number;
+  status: 'problem' | 'improving' | 'closed';
+  lastSeen: string | null;
+  closedAt?: string | null;
+}
+
 /** Ответ `GET /api/progress` в объёме, который нужен тесту. */
 interface ProgressOverview {
   level: {
@@ -225,9 +241,19 @@ interface ProgressOverview {
     writing: number;
     history: LevelHistoryEntry[];
   };
-  focus: Array<{ code: string; labelRu: string; per100Words: number; events: number; trend: string }>;
+  focus: Array<{
+    code: string;
+    labelRu: string;
+    per100Words: number;
+    events: number;
+    trend: string;
+    lastSeen?: string | null;
+  }>;
   weekly: Array<{ periodStart: string; per100Words: number; delta: number }>;
   totals: { events: number; sessions: number; words: number };
+  /** Все темы окна: из них форма профиля берёт подсказки для поля «Тема». */
+  topics: ProgressTopicRow[];
+  windowDays?: number;
 }
 
 async function getProgress(token: string): Promise<ProgressOverview> {
@@ -434,9 +460,28 @@ function expectHistoryMatchesStream(
 
 /* ───────────────────────── UI-помощники ───────────────────────── */
 
-/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
+/**
+ * Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный).
+ *
+ * Мало дождаться `#__nuxt.__vue_app__`: приложение создаётся ДО того, как
+ * гидрация доедет до компонентов страницы. Серверная разметка уже видна, кнопка
+ * «Настройки профиля» уже кликабельна по меркам Playwright, но обработчика у неё
+ * ещё нет — клик проглатывается молча, и панель не открывается никогда (ждать
+ * её бесполезно: повторного клика не будет). Поэтому ждём, пока Nuxt сбросит
+ * `isHydrating` — после этого обработчики на месте. Флаг есть только в dev-сборке:
+ * в проде откатываемся к старой проверке `__vue_app__`.
+ */
 async function waitForHydration(page: Page) {
-  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+  await page.waitForFunction(
+    () => {
+      const app = (document.querySelector('#__nuxt') as any)?.__vue_app__;
+      if (!app) return false;
+      const nuxtApp = (window as any).useNuxtApp?.();
+      return typeof nuxtApp?.isHydrating === 'boolean' ? nuxtApp.isHydrating === false : true;
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
 }
 
 /** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
@@ -450,6 +495,92 @@ async function loginInBrowser(page: Page) {
   await page.getByRole('button', { name: 'Войти' }).click();
 
   await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+}
+
+/* ── детерминированные данные для UI-проверки подсказок тем ── */
+
+/**
+ * Ожидаемые подписи-подсказки — в том порядке, в каком их увидит владелец.
+ *
+ * Порядок = полезность: тема в фокусе («Времена глагола») → проблемная
+ * («Артикли») → «улучшается» («Предлоги»). Закрытая («Лексика») и ни разу не
+ * встречавшаяся («Пунктуация») темы в список не попадают.
+ */
+const HINT_LABELS = ['Времена глагола', 'Артикли', 'Предлоги'] as const;
+
+/**
+ * Детерминированный ответ `GET /api/progress` для подсказок тем.
+ *
+ * Подсказки берутся из журнала ошибок, а журнал на стенде может быть пуст или
+ * целиком закрыт — тогда UI-проверка была бы недетерминированной (в лучшем
+ * случае скип). Поэтому ответ подменяется: тест проверяет контракт подсказок
+ * (фильтр, порядок, русские подписи), а не содержимое конкретной БД.
+ * Порядок `topics[]` намеренно НЕ совпадает с ожидаемым порядком списка, иначе
+ * тест не отличил бы сортировку от «как отдал сервер».
+ */
+function topicHintsProgressStub(): ProgressOverview {
+  const seen = '2026-01-05T10:00:00.000Z';
+
+  return {
+    level: { overall: 'B1', grammar: 60, vocabulary: 55, writing: 50, history: [] },
+    focus: [
+      { code: 'tenses', labelRu: 'Времена глагола', per100Words: 2.4, events: 7, trend: 'up', lastSeen: seen },
+    ],
+    weekly: [],
+    totals: { events: 7, sessions: 3, words: 900 },
+    windowDays: 30,
+    topics: [
+      // Проблемная, но не в фокусе — идёт после фокусной, хотя в массиве первая.
+      { code: 'articles', labelRu: 'Артикли', events: 4, status: 'problem', lastSeen: seen },
+      { code: 'tenses', labelRu: 'Времена глагола', events: 7, status: 'problem', lastSeen: seen },
+      // «Улучшается» — после проблемных.
+      { code: 'prepositions', labelRu: 'Предлоги', events: 2, status: 'improving', lastSeen: seen },
+      // Закрытую тему не предлагаем, даже если события были.
+      { code: 'lexis', labelRu: 'Лексика', events: 5, status: 'closed', lastSeen: seen, closedAt: seen },
+      // Ни разу не встречавшуюся — тоже (подсказка — про факт «это было»).
+      { code: 'punctuation', labelRu: 'Пунктуация', events: 0, status: 'problem', lastSeen: null },
+    ],
+  };
+}
+
+/**
+ * Детерминированный `GET /api/profile`: без целей и строк ошибок.
+ *
+ * Строки ошибок пусты намеренно: реальные темы владельца могли бы совпасть с
+ * подписями-подсказками и сломать проверку «занятая тема не предлагается».
+ */
+function emptyProfileStub(): LearnerProfile {
+  return {
+    id: 1,
+    level: 'B1',
+    levelHistory: [],
+    goals: [],
+    errors: [],
+    method: { notes: '' },
+    updatedAt: '2026-01-05T10:00:00.000Z',
+  };
+}
+
+/**
+ * Подменить в браузере профиль и прогресс для проверки панели профиля.
+ *
+ * `page.route` перехватывает только клиентские запросы страницы (SSR идёт с
+ * сервера Nuxt и остаётся настоящим) — панель профиля читает и профиль, и темы
+ * журнала как раз из браузера. `PATCH` намеренно обрывается: если тест случайно
+ * дойдёт до сохранения, он упадёт громко, а профиль владельца не изменится.
+ */
+async function stubProfilePanelData(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.pathname === '/api/profile',
+    (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 200, json: emptyProfileStub() })
+        : route.abort(),
+  );
+  await page.route(
+    (url) => url.pathname === '/api/progress',
+    (route) => route.fulfill({ status: 200, json: topicHintsProgressStub() }),
+  );
 }
 
 /* ═══════════════════════ закрытость (без JWT) ═══════════════════════ */
@@ -525,9 +656,97 @@ test.describe('Профиль ученика (API)', () => {
     }
     for (const error of first.errors) {
       expect(error.kind.length).toBeGreaterThan(0);
-      expect(error.example.length).toBeGreaterThan(0);
+      // Пример необязателен: строка хранится и с пустым `example`.
+      expect(typeof error.example).toBe('string');
       expect(Number.isNaN(Date.parse(error.lastSeen)), 'lastSeen — ISO-дата').toBe(false);
     }
+  });
+
+  test('тема без примера сохраняется: example необязателен, длиннее предела — 400, без темы — 400', async () => {
+    const token = await getAdminToken();
+    const original = await getProfile(token);
+    // `kind` в DTO ограничен 40 символами (`@MaxLength`), а `MARK` длиннее:
+    // берём короткий уникальный хвост прогона, иначе запрос невалиден по длине
+    // темы, а не по примеру — и тест падал бы на своём же маркере.
+    const kind = `артикли без примера ${RUN_ID.slice(0, 8)}`;
+
+    try {
+      // ── `example` не прислан вовсе: тема важнее примера ──
+      const withoutExample = await patchProfile(token, { errors: [{ kind }] });
+      expect(withoutExample.status, 'PATCH без example — валидный запрос').toBe(200);
+      expect(withoutExample.data.errors).toHaveLength(1);
+      expect(withoutExample.data.errors[0]).toMatchObject({ kind, example: '' });
+      expect(
+        Number.isNaN(Date.parse(withoutExample.data.errors[0].lastSeen)),
+        'lastSeen без явного значения ставит сервер',
+      ).toBe(false);
+
+      // ── Пустая строка — то же самое, что отсутствие примера ──
+      const emptyExample = await patchProfile(token, { errors: [{ kind, example: '' }] });
+      expect(emptyExample.status, 'PATCH с example: "" — валидный запрос').toBe(200);
+      expect(emptyExample.data.errors[0]).toMatchObject({ kind, example: '' });
+
+      // ── Trim работает как раньше: тема обрезается, пример из пробелов — пустой ──
+      const trimmed = await patchProfile(token, {
+        errors: [{ kind: `  ${kind}  `, example: '   ' }],
+      });
+      expect(trimmed.status).toBe(200);
+      expect(trimmed.data.errors[0]).toMatchObject({ kind, example: '' });
+
+      // `GET` отдаёт ту же запись: экран настроек и промпт видят тему без примера.
+      const afterPatch = await getProfile(token);
+      expect(afterPatch.errors).toHaveLength(1);
+      expect(afterPatch.errors[0]).toMatchObject({ kind, example: '' });
+
+      // ── Граница примера: необязательность не отменяет предел 200 символов ──
+      const maxExample = 'e'.repeat(ERROR_EXAMPLE_MAX);
+      const atLimit = await patchProfile(token, { errors: [{ kind, example: maxExample }] });
+      expect(atLimit.status, `пример ровно ${ERROR_EXAMPLE_MAX} символов — валиден`).toBe(200);
+      expect(atLimit.data.errors[0], 'пример сохраняется как есть').toMatchObject({
+        kind,
+        example: maxExample,
+      });
+
+      const overLimit = await patchProfile(token, {
+        errors: [{ kind, example: 'e'.repeat(ERROR_EXAMPLE_MAX + 1) }],
+      });
+      expect(
+        overLimit.status,
+        `пример длиннее ${ERROR_EXAMPLE_MAX} символов — 400, а не молчаливая обрезка`,
+      ).toBe(400);
+      // Отказ ничего не испортил: в профиле остался последний валидный пример.
+      expect((await getProfile(token)).errors[0]).toMatchObject({ kind, example: maxExample });
+
+      // ── Пример с темой: пробелы по краям обрезаются, оба поля на месте ──
+      const withExample = await patchProfile(token, {
+        errors: [{ kind, example: `  I go to the school. ${MARK}  ` }],
+      });
+      expect(withExample.status, 'тема с примером — как раньше').toBe(200);
+      expect(withExample.data.errors[0]).toMatchObject({
+        kind,
+        example: `I go to the school. ${MARK}`,
+      });
+      expect((await getProfile(token)).errors[0]).toMatchObject({
+        kind,
+        example: `I go to the school. ${MARK}`,
+      });
+
+      // ── Без темы запись по-прежнему невалидна: и с примером, и без ──
+      const noKindWithExample = await patchProfile(token, {
+        errors: [{ kind: '', example: 'I go to the school.' }],
+      });
+      expect(noKindWithExample.status, 'пустая тема — 400').toBe(400);
+
+      const onlyExample = await patchProfile(token, {
+        errors: [{ example: 'I go to the school.' }],
+      });
+      expect(onlyExample.status, 'запись без kind — 400, а не «молча проглотили»').toBe(400);
+    } finally {
+      await restoreProfile(token, original);
+    }
+
+    const restored = await getProfile(token);
+    expect(restored.errors).toEqual(original.errors);
   });
 
   test('PATCH сохраняет goals/errors/method, level — только для чтения, невалидные значения — 400', async () => {
@@ -1058,5 +1277,176 @@ uiDescribe('Раздел «Занятия» /chat (UI)', () => {
     } finally {
       await cleanupSessions(token, created);
     }
+  });
+});
+
+uiDescribe('Настройки профиля: подсказки тем (UI)', () => {
+  test('клик в поле «Тема» открывает темы журнала по-русски, выбор заполняет поле, своя тема вводится', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    // Профиль и журнал ошибок подменяем: подсказки не должны зависеть от того,
+    // что успел накопить стенд (см. `stubProfilePanelData`).
+    await stubProfilePanelData(page);
+
+    await loginInBrowser(page);
+    await page.goto(`${BASE_URL}/chat`);
+    await waitForHydration(page);
+
+    // Панель профиля поверх занятия — та же, что на `/chat/:id`.
+    await page.getByRole('button', { name: 'Настройки профиля' }).click();
+    const panel = page.getByRole('dialog');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    // Форма создаётся после `GET /api/profile` — ждём, пока догрузится.
+    // `exact`: «Частые ошибки» встречается ещё и в описании панели.
+    await expect(panel.getByText('Частые ошибки', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // ── Пример подписан как необязательный: подсказка в самом поле ──
+    await panel.getByRole('button', { name: 'Добавить' }).click();
+    await expect(
+      panel.getByPlaceholder(/Пример \(необязательно\)/),
+      'поле «Пример» подписано как необязательное',
+    ).toBeVisible({ timeout: 15_000 });
+
+    const topicFields = panel.getByLabel(/^Тема ошибки/);
+    const firstTopic = topicFields.first();
+    await expect(firstTopic, 'новая строка ошибки: поле «Тема» на месте').toBeVisible({
+      timeout: 15_000,
+    });
+
+    // ── Клик в поле «Тема» открывает темы журнала ──
+    await firstTopic.click();
+    const listbox = page.getByRole('listbox');
+    await expect(listbox, 'по клику в поле «Тема» открывается список тем').toBeVisible({
+      timeout: 15_000,
+    });
+    // Русские подписи `labelRu`, порядок «фокус → проблема → улучшается»,
+    // без закрытых и ни разу не встречавшихся тем (см. стаб).
+    await expect(
+      listbox.getByRole('option'),
+      'подписи — русские labelRu, порядок «фокус → проблема → улучшается»',
+    ).toHaveText([...HINT_LABELS]);
+
+    // ── Выбор пункта заполняет поле (и список закрывается) ──
+    await listbox.getByRole('option', { name: 'Артикли', exact: true }).click();
+    await expect(firstTopic, 'выбранная тема попадает в поле').toHaveValue('Артикли');
+    await expect(listbox, 'после выбора список закрывается').toBeHidden({ timeout: 10_000 });
+
+    // ── Вторая строка: уже выбранную тему повторно не предлагаем ──
+    await panel.getByRole('button', { name: 'Добавить' }).click();
+    const secondTopic = topicFields.nth(1);
+    await expect(secondTopic, 'вторая строка: поле пустое').toHaveValue('');
+    await secondTopic.click();
+    await expect(listbox, 'вторая строка тоже открывает список').toBeVisible({ timeout: 15_000 });
+    await expect(
+      listbox.getByRole('option'),
+      'тема из первой строки не предлагается повторно',
+    ).toHaveText(['Времена глагола', 'Предлоги']);
+
+    // ── Своя тема вводится руками: список — подсказка, а не замена ввода ──
+    await secondTopic.fill('своя тема без журнала');
+    await expect(secondTopic, 'поле остаётся обычным вводом').toHaveValue(
+      'своя тема без журнала',
+    );
+    // Escape закрывает список (клавиатура работает: не нужно тащить мышь).
+    await page.keyboard.press('Escape');
+    await expect(listbox, 'Escape закрывает список тем').toBeHidden({ timeout: 10_000 });
+
+    // ── Валидация: без темы — предупреждение, старой ошибки про пример нет ──
+    // Третья строка пустая: заполняем только пример, тему не трогаем.
+    await panel.getByRole('button', { name: 'Добавить' }).click();
+    const exampleField = panel.getByLabel(/^Пример ошибки/).nth(2);
+    await exampleField.fill('I go to the school');
+    await expect(
+      panel.getByText('впишите тему'),
+      'пример без темы — подсказка «впишите тему», а не блокирующая ошибка',
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(
+      panel.getByText('У каждой ошибки нужны и тема, и пример'),
+      'требования «нужны и тема, и пример» больше нет',
+    ).toHaveCount(0);
+    await expect(
+      panel.getByRole('button', { name: 'Сохранить' }),
+      'пока у строки есть пример без темы, сохранять нельзя',
+    ).toBeDisabled();
+    // Ответа «пример не нужен» от сервера нет: поле просто перестало быть
+    // обязательным. Единственная причина отказа — пустая тема.
+
+    // ── Тема без примера — валидная форма: пример необязателен ──
+    await exampleField.fill('');
+    await expect(panel.getByText('впишите тему')).toHaveCount(0);
+    await expect(
+      panel.getByRole('button', { name: 'Сохранить' }),
+      'две темы без примеров — форма готова к сохранению',
+    ).toBeEnabled({ timeout: 10_000 });
+
+    // Сохранение не нажимаем: профиль владельца тест не трогает (а `PATCH`
+    // в стабе и вовсе оборван). Закрываем панель отменой.
+    await panel.getByRole('button', { name: 'Отмена' }).click();
+    await expect(panel).toBeHidden({ timeout: 10_000 });
+  });
+
+  test('на 390 список подсказок не вылезает за экран и не перекрывает ввод', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await stubProfilePanelData(page);
+
+    await loginInBrowser(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE_URL}/chat`);
+    await waitForHydration(page);
+
+    await page.getByRole('button', { name: 'Настройки профиля' }).click();
+    const panel = page.getByRole('dialog');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByText('Частые ошибки', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await panel.getByRole('button', { name: 'Добавить' }).click();
+    const topicField = panel.getByLabel(/^Тема ошибки/).first();
+    await expect(topicField).toBeVisible({ timeout: 15_000 });
+
+    // Поле ввода темы целиком в пределах экрана: на телефоне строка ошибки
+    // (тема + корзина + пример) не должна распирать панель.
+    const topicBox = await topicField.boundingBox();
+    expect(topicBox, 'поле «Тема» отрисовано').not.toBeNull();
+    expect(topicBox!.width, 'поле «Тема» не схлопнулось').toBeGreaterThan(80);
+    expect(topicBox!.x, 'поле «Тема» начинается в пределах экрана').toBeGreaterThanOrEqual(0);
+    expect(
+      topicBox!.x + topicBox!.width,
+      'поле «Тема» не вылезает за правый край',
+    ).toBeLessThanOrEqual(390 + 1);
+
+    await topicField.click();
+    const listbox = page.getByRole('listbox');
+    await expect(listbox, 'на 390 список тем тоже открывается').toBeVisible({ timeout: 15_000 });
+    await expect(listbox.getByRole('option')).toHaveText([...HINT_LABELS]);
+
+    // Список не вылезает за экран: popper сдвигается/переворачивается, а не
+    // уезжает вправо за край (там его нечем прокрутить).
+    const listBox = await listbox.boundingBox();
+    expect(listBox, 'список тем отрисован').not.toBeNull();
+    expect(listBox!.width, 'список тем не схлопнулся').toBeGreaterThan(120);
+    expect(listBox!.x, 'левая граница списка в пределах экрана').toBeGreaterThanOrEqual(0);
+    expect(
+      listBox!.x + listBox!.width,
+      `правый край списка (${Math.round(listBox!.x + listBox!.width)}px) не за экраном`,
+    ).toBeLessThanOrEqual(390 + 1);
+
+    // Выбор работает и на телефоне: тема попадает в поле.
+    await listbox.getByRole('option', { name: 'Предлоги', exact: true }).click();
+    await expect(topicField).toHaveValue('Предлоги');
+    await expect(listbox).toBeHidden({ timeout: 10_000 });
+
+    await panel.getByRole('button', { name: 'Отмена' }).click();
+    await expect(panel).toBeHidden({ timeout: 10_000 });
   });
 });

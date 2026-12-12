@@ -1,6 +1,30 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-12** — **название раздела в шапке крупнее**
+> Обновлён: **2026-12-12** — **пример частой ошибки стал необязательным, тема
+> подсказывается из журнала** (`profile_error_examples_optional`): в форме профиля строка
+> «Частые ошибки» больше не требует и тему, и пример — достаточно темы (`example` пустой).
+> Бэкенд: `ProfileErrorDto.example` — `@IsOptional` + `@MaxLength(200)` без `@MinLength`
+> (`kind` по-прежнему 1..40 и обязателен), `ProfileService.update()` фильтрует строки только
+> по `kind`, `readErrors()` хранит запись с пустым примером; `PromptService` пишет тему без
+> примера строкой `• артикли (замечено 02.01.2026)` — без пустых кавычек. Фронт
+> (`components/chat/ProfileForm.vue`): поле «Тема» — `UInputMenu mode="autocomplete"` с
+> подсказками из `GET /api/progress` (один запрос на открытие формы: темы с `events > 0`
+> и не `closed`, порядок фокус → `problem` → `improving`, русские `labelRu`, до 12 пунктов,
+> занятые в других строках исключены; сбой или пустой журнал — пустой список, форма
+> работает как ручной ввод), поле «Пример (необязательно)», вместо «нужны и тема, и
+> пример» — «есть пример без темы — впишите тему» (отбор — `utils/chat.ts`,
+> `profileTopicSuggestions`).
+> e2e `chat-sessions-profile.spec.ts` — 12 кейсов (9 API + 3 UI): API-кейс темы без примера
+> (`example` нет/пустой/trim, границы 200/201, `400` без темы) и два детерминированных
+> UI-кейса подсказок через `page.route`-стабы `/api/profile`/`/api/progress` (подсказки,
+> выбор, своя тема и 390); попутно починен хелпер `waitForHydration` — он ждал
+> `#__vue_app__` до гидрации, и первый клик молча проглатывался (теперь ждёт
+> `isHydrating === false`). Прогоны: 12/12, repeat-each=2 — 24/24, `progress-drills` +
+> `error-tracking` — 13/13. Доки: `areas/{chat,errors,frontend-structure}.md`, `testing.md`. Код: `apps/backend/src/profile/{dto/update-profile.dto.ts,profile.service.ts}`,
+> `apps/backend/src/chat/prompt.service.ts`, `apps/frontend/app/components/chat/ProfileForm.vue`,
+> `apps/frontend/app/utils/chat.ts`, `e2e/tests/chat-sessions-profile.spec.ts`.
+>
+> До этого, 2026-12-12 — **название раздела в шапке крупнее**
 > (`header_section_title_size`, только фронтенд): название текущего раздела в шапке-панели
 > было `text-sm` (14px), и шапка читалась как служебная строка, а не как заголовок экрана.
 > Теперь `text-base font-medium leading-5` (16px при строке 20px) в обеих ветках рендера
@@ -85,32 +109,9 @@
 > `testing.md`. Код — фронтенд: `pages/settings.vue`, `components/settings/ChatMode.vue`,
 > `components/settings/LlmModels.vue`, `layouts/app.vue`.
 >
-> До этого, 2026-12-11 — **устойчивость моделей LLM** (`llm_chat_model_resilience`):
-> жалоба «приходит `llm_unavailable`, ответ после долгой паузы» разобрана. `DEFAULT_CHAT_MODEL`
-> (и `settings.llm.chat` по дефолту) — `nvidia/nemotron-3.5-super-vl:free` вместо
-> `google/gemma-4-31b-it:free` (та отвечала `429 temporarily rate-limited upstream`
-> на каждом повторе: каждое сообщение начиналось с 5–6 с ожидания). В каталоге
-> `meta/muse-ember-1.1:free` заменён на `nvidia/nemotron-3.5-lightning:free` (с
-> `reasoning: { enabled: false }` первый отдавал `400 Reasoning is mandatory`); правило
-> каталога — «только совместимые с отключёнными рассуждениями», пять моделей.
-> `llm.client.ts`: `429` у первой (явной) модели — максимум один короткий повтор
-> (пауза ≤ 0.5 с, `Retry-After` обрезается до 500 мс), затем сразу следующая модель;
-> `5xx`/сеть — прежние 3 ретрая. Кулдаун модели после `429` на 60 с (`Map<model, untilMs>`
-> в `LlmClient`), фильтруется в `resolveModels()`; если остыли все — перебор по полному
-> списку, `llm_unavailable` — только после перебора. `GET /api/llm/health` — прежняя форма
-> плюс необязательная `catalog: [{ id, ok, ms, error?, inModels, cooling }]`, пинг точный
-> (`exactModel`), кэш 60 с; `npm run llm:ping` печатает строку про модели в кулдауне.
-> `docker/env.tutor.example` и `docs/areas/env-vars.md` сверены с рабочими free-моделями.
-> e2e — новая `llm-catalog-resilience` (2 API-кейса: снятой модели нет в каталоге и её
-> нельзя вернуть через `PATCH /settings`, секция `catalog` health = каталог `/api/settings`);
-> прогон 20 зелёных (`llm-catalog-resilience` 2, `llm-health` 5, `settings` 4,
-> `chat-sessions-profile` 9). Кулдаун и «один повтор при 429» — ручная живая приёмка.
-> Доки: `areas/llm.md`, `areas/env-vars.md`, `areas/backend-api-structure.md`,
-> `tutor/70-runbook.md` §8, `tutor/50-risks-and-questions.md` (R20), `testing.md`.
->
 > Старые записи «До этого» (2026-12-03…2026-12-11: приёмка этапа 2, перевод
-> фрагмента, лексика из занятия, раздел «Настройки», оболочка и заголовки) вынесены
-> в `91-history.md` — чтобы этот файл оставался коротким.
+> фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
+> оболочка и заголовки) вынесены в `91-history.md` — чтобы этот файл оставался коротким.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
 > Факты стенда, процедуры и траблшутинг — `70-runbook.md`. История сессий — журнал в `50-risks-and-questions.md`.

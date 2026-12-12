@@ -3,17 +3,20 @@ import {
   LEVEL_ITEMS,
   LEVEL_PLACEHOLDER,
   PROFILE_LIMITS,
+  profileTopicKey,
+  profileTopicSuggestions,
   type LearnerProfile,
   type ProfileError,
   type ProfilePatch,
 } from '~/utils/chat';
+import type { ProgressOverview } from '~/utils/progress';
 
 /**
  * Форма профиля ученика — то, из чего собирается подсказка репетитору.
  *
  * Разметка полей повторяет то, что реально уходит в системный промпт: уровень,
- * цели, частые ошибки с примерами и методика. Ничего «для красоты» здесь нет —
- * если поле не влияет на ответ модели, его тут не должно быть.
+ * цели, частые ошибки (тема и, если есть, пример) и методика. Ничего «для красоты»
+ * здесь нет — если поле не влияет на ответ модели, его тут не должно быть.
  *
  * **Уровень только для чтения** (D29): его вычисляет сервер по свидетельствам
  * (сигналы дистилляции + плотность ошибок, с гистерезисом), владелец его не
@@ -26,6 +29,13 @@ import {
  *
  * Пределы (`PROFILE_LIMITS`) — зеркало серверного DTO: форма не даёт отправить
  * заведомо неверное, сервер всё равно перепроверит.
+ *
+ * В частых ошибках обязательна **только тема**: пример фразы — по желанию
+ * (владелец часто помнит тему, но не фразу). Поле «Тема» — `UInputMenu` в
+ * режиме autocomplete: по фокусу/клику оно показывает темы, которые репетитор
+ * уже зафиксировал в журнале (`GET /api/progress`, темы с `events > 0` и не
+ * закрытые). Список — подсказка, а не выбор: вписать свою тему можно всегда, и
+ * если журнал не ответил, форма работает как обычный ручной ввод.
  */
 const props = withDefaults(
   defineProps<{
@@ -41,6 +51,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{ save: [patch: ProfilePatch]; cancel: [] }>();
 
+const api = useApi();
+
 /** Строка ошибки в форме: `key` — только для `v-for`, в API он не уходит. */
 interface ErrorRow extends ProfileError {
   key: number;
@@ -48,6 +60,26 @@ interface ErrorRow extends ProfileError {
 
 let rowCounter = 0;
 const nextKey = () => (rowCounter += 1);
+
+/**
+ * Темы-подсказки из журнала — один запрос на открытие формы.
+ *
+ * Панель создаёт форму после загрузки профиля, поэтому запрос уходит на setup.
+ * Любой сбой (сеть, пустой журнал) гасится в пустой список: подсказки —
+ * необязательная роскошь, форма не должна зависеть от прогресса.
+ */
+const suggestedTopics = ref<string[]>([]);
+
+async function loadSuggestedTopics(): Promise<void> {
+  try {
+    const overview = await api.request<ProgressOverview | null>('/progress');
+    suggestedTopics.value = profileTopicSuggestions(overview);
+  } catch {
+    suggestedTopics.value = [];
+  }
+}
+
+void loadSuggestedTopics();
 
 const level = ref<string | undefined>(props.profile.level ?? undefined);
 const goalsText = ref(props.profile.goals.join('\n'));
@@ -97,8 +129,9 @@ const validationError = computed<string | null>(() => {
   if (filledErrors.value.length > PROFILE_LIMITS.errors) {
     return `Ошибок не может быть больше ${PROFILE_LIMITS.errors}`;
   }
-  if (filledErrors.value.some((row) => !row.kind || !row.example)) {
-    return 'У каждой ошибки нужны и тема, и пример';
+  // Пример необязателен, тема — обязательна: без неё строку нечего хранить.
+  if (filledErrors.value.some((row) => !row.kind)) {
+    return 'У ошибки заполнен пример, но не тема — впишите тему';
   }
   if (methodNotes.value.length > PROFILE_LIMITS.method) {
     return `Методика длиннее ${PROFILE_LIMITS.method} символов — сократите`;
@@ -139,6 +172,54 @@ function addError(): void {
 
 function removeError(key: number): void {
   errorRows.value = errorRows.value.filter((row) => row.key !== key);
+}
+
+/** Ключ открытого списка подсказок: свой у каждой строки, `null` — все закрыты. */
+const openRowKey = ref<number | null>(null);
+
+/**
+ * Подсказки для конкретной строки: темы из журнала без тех, что уже выбраны в
+ * других строках (повторять одну и ту же тему в двух ошибках незачем), плюс
+ * текущая тема строки — иначе выбранная подпись исчезла бы из списка.
+ */
+function topicItemsFor(row: ErrorRow): string[] {
+  const own = profileTopicKey(row.kind);
+  const used = new Set(
+    errorRows.value
+      .filter((other) => other.key !== row.key)
+      .map((other) => profileTopicKey(other.kind))
+      .filter((key) => key.length > 0),
+  );
+  return suggestedTopics.value.filter((label) => {
+    const key = profileTopicKey(label);
+    return key === own || !used.has(key);
+  });
+}
+
+/**
+ * Открытие списка — под нашим контролем: когда подсказывать нечего (журнал
+ * пуст или `/progress` не ответил), список не открывается вовсе — ни по фокусу,
+ * ни при наборе. Форма при этом работает как обычное поле ввода.
+ */
+function onRowOpenChange(row: ErrorRow, open: boolean): void {
+  if (open && topicItemsFor(row).length === 0) return;
+  openRowKey.value = open ? row.key : null;
+}
+
+/**
+ * Ввод темы: значение из autocomplete-поля (или выбор пункта) пишется в строку.
+ *
+ * Обрезаем по пределу сразу: `maxlength` у `UInputMenu` нет (это не нативный
+ * инпут в типах компонента), а сервер всё равно ответит на длинную тему 400.
+ */
+function setRowKind(row: ErrorRow, value: unknown): void {
+  row.kind = String(value ?? '').slice(0, PROFILE_LIMITS.kind);
+}
+
+/** Подпись поля темы для скринридера: тема в подписи, чтобы строки различались. */
+function kindAriaLabel(row: ErrorRow): string {
+  const kind = row.kind.trim();
+  return kind ? `Тема ошибки: ${kind}` : 'Тема ошибки';
 }
 
 function submit(): void {
@@ -187,7 +268,7 @@ function submit(): void {
         <div>
           <p class="text-sm font-medium text-highlighted">Частые ошибки</p>
           <p class="text-xs text-muted">
-            Тема и пример фразы — репетитор будет обращать на них внимание
+            Тема — из журнала занятий или своя; пример фразы можно не писать
           </p>
         </div>
         <UButton
@@ -203,7 +284,8 @@ function submit(): void {
       </div>
 
       <p v-if="errorRows.length === 0" class="rounded-lg border border-dashed border-default p-3 text-xs text-muted">
-        Пока ни одной: добавьте первую — например, «артикли» и «I go to the school».
+        Пока ни одной: добавьте первую — например, «артикли». Пример фразы можно не
+        писать.
       </p>
 
       <div
@@ -212,13 +294,27 @@ function submit(): void {
         class="space-y-2 rounded-lg border border-default p-3"
       >
         <div class="flex flex-wrap items-start gap-2">
-          <UInput
-            v-model="row.kind"
-            :maxlength="PROFILE_LIMITS.kind"
+          <!--
+            Тема — autocomplete: по фокусу/клику показываем темы из журнала
+            (те, что репетитор уже заметил), но вписать свою можно всегда.
+            `open` держим сами (`onRowOpenChange`): без подсказок список не
+            открывается совсем. Стрелки/Enter/Escape обрабатывает reka-ui.
+          -->
+          <UInputMenu
+            :model-value="row.kind"
+            mode="autocomplete"
+            :items="topicItemsFor(row)"
+            :ui="{ item: 'min-h-9', trailing: 'w-9 justify-center pe-0' }"
+            :open="openRowKey === row.key"
+            open-on-focus
+            open-on-click
+            :reset-search-term-on-blur="false"
             placeholder="Тема: артикли"
             size="lg"
             class="min-w-0 flex-1"
-            :aria-label="`Тема ошибки ${row.kind || ''}`"
+            :aria-label="kindAriaLabel(row)"
+            @update:model-value="(value: unknown) => setRowKind(row, value)"
+            @update:open="(value: boolean) => onRowOpenChange(row, value)"
           />
           <UButton
             color="neutral"
@@ -232,7 +328,7 @@ function submit(): void {
         <UInput
           v-model="row.example"
           :maxlength="PROFILE_LIMITS.example"
-          placeholder="Пример: I go to the school"
+          placeholder="Пример (необязательно): I go to the school"
           size="lg"
           class="w-full"
           :aria-label="`Пример ошибки ${row.kind || ''}`"

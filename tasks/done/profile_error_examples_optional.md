@@ -105,3 +105,14 @@
 - Ручной сценарий: открыть занятие → «Настройки профиля» → «Добавить» ошибку → ввести только
   тему → сохранить → перезагрузить: тема на месте, пример пустой; клик в поле темы показывает
   темы из журнала (если они есть), выбор заполняет поле.
+
+---
+
+## Реализация (batch, 2026-12-12)
+
+- **Что сделано**: пример в частых ошибках профиля стал необязательным — `ProfileErrorDto.example` теперь `@IsOptional()` + `@MaxLength(200)` (без `@MinLength`), `ProfileService.update()` фильтрует записи только по `kind`, `readErrors()` сохраняет запись с пустым примером; `PromptService` пишет тему без примера как `• артикли (замечено 02.01.2026)` без пустых кавычек. В `ProfileForm.vue` поле «Тема» заменено на `UInputMenu mode="autocomplete"` с подсказками из `GET /api/progress` (темы `events > 0` и не `closed`, порядок фокус → problem → improving, до 12 пунктов, русские `labelRu`, занятые в других строках исключаются; сбой запроса гасится — форма работает как ручной ввод). Подпись «Пример (необязательно)», ошибка «нужны и тема, и пример» удалена, осталась «есть пример без темы».
+- **Файлы**: `apps/backend/src/profile/dto/update-profile.dto.ts`, `apps/backend/src/profile/profile.service.ts`, `apps/backend/src/chat/prompt.service.ts`, `apps/frontend/app/components/chat/ProfileForm.vue`, `apps/frontend/app/utils/chat.ts`, `e2e/tests/chat-sessions-profile.spec.ts`, `docs/areas/{chat,errors,frontend-structure}.md`, `docs/testing.md`, `docs/tutor/{90-state,91-history}.md`, `docs/context-index.md`.
+- **E2E**: `e2e/tests/chat-sessions-profile.spec.ts` — 12 кейсов зелёно (API: тема без примера, `example: ''`, trim, границы 200/201, 400 без темы; UI: подсказки через `page.route`-стабы, выбор, своя тема, 390); `--repeat-each=2` — 24/24 (флака нет); `progress-drills` + `error-tracking` — 13/13.
+- **Вид**: PASS (средний уровень; 1 итерация починки — шеврон `UInputMenu` был 32×36, расширен до 36×36). 390/768/1440 × light/dark, axe 0 critical/serious, сценарий «только тема → сохранить → перезагрузить» подтверждён.
+- **Побочно**: починен `waitForHydration` в e2e (ждал `__vue_app__` до гидрации — первый клик проглатывался) и strict-mode локаторы панели.
+- **Проверка**: `tsc --noEmit` (backend), `vue-tsc --noEmit` (frontend), сборки — OK; e2e зелёно.

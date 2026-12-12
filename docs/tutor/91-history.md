@@ -8,6 +8,30 @@
 
 ---
 
+> До этого, 2026-12-11 — **устойчивость моделей LLM** (`llm_chat_model_resilience`):
+> жалоба «приходит `llm_unavailable`, ответ после долгой паузы» разобрана. `DEFAULT_CHAT_MODEL`
+> (и `settings.llm.chat` по дефолту) — `nvidia/nemotron-3.5-super-vl:free` вместо
+> `google/gemma-4-31b-it:free` (та отвечала `429 temporarily rate-limited upstream`
+> на каждом повторе: каждое сообщение начиналось с 5–6 с ожидания). В каталоге
+> `meta/muse-ember-1.1:free` заменён на `nvidia/nemotron-3.5-lightning:free` (с
+> `reasoning: { enabled: false }` первый отдавал `400 Reasoning is mandatory`); правило
+> каталога — «только совместимые с отключёнными рассуждениями», пять моделей.
+> `llm.client.ts`: `429` у первой (явной) модели — максимум один короткий повтор
+> (пауза ≤ 0.5 с, `Retry-After` обрезается до 500 мс), затем сразу следующая модель;
+> `5xx`/сеть — прежние 3 ретрая. Кулдаун модели после `429` на 60 с (`Map<model, untilMs>`
+> в `LlmClient`), фильтруется в `resolveModels()`; если остыли все — перебор по полному
+> списку, `llm_unavailable` — только после перебора. `GET /api/llm/health` — прежняя форма
+> плюс необязательная `catalog: [{ id, ok, ms, error?, inModels, cooling }]`, пинг точный
+> (`exactModel`), кэш 60 с; `npm run llm:ping` печатает строку про модели в кулдауне.
+> `docker/env.tutor.example` и `docs/areas/env-vars.md` сверены с рабочими free-моделями.
+> e2e — новая `llm-catalog-resilience` (2 API-кейса: снятой модели нет в каталоге и её
+> нельзя вернуть через `PATCH /settings`, секция `catalog` health = каталог `/api/settings`);
+> прогон 20 зелёных (`llm-catalog-resilience` 2, `llm-health` 5, `settings` 4,
+> `chat-sessions-profile` 9). Кулдаун и «один повтор при 429» — ручная живая приёмка.
+> Доки: `areas/llm.md`, `areas/env-vars.md`, `areas/backend-api-structure.md`,
+> `tutor/70-runbook.md` §8, `tutor/50-risks-and-questions.md` (R20), `testing.md`.
+>
+
 > До этого, 2026-12-11 — **этап 2 выложен на прод и принят живьём**
 > (`deploy_stage2_acceptance`): rsync + `compose up -d --build`, все три контейнера
 > `healthy`, накатились все миграции (13 записей в `migrations`), в `docker/env`

@@ -141,7 +141,12 @@ export class PromptService {
       const errors = profile.errors
         .map((error) => {
           const when = formatPromptDate(error.lastSeen);
-          return `  • ${error.kind} — пример: «${error.example}»${when ? ` (замечено ${when})` : ''}`;
+          // Тема без примера — нормальный случай: без «пример: «»», иначе модель
+          // получает подсказку о пустой фразе. С примером — как раньше.
+          const note = when ? ` (замечено ${when})` : '';
+          return error.example
+            ? `  • ${error.kind} — пример: «${error.example}»${note}`
+            : `  • ${error.kind}${note}`;
         })
         .join('\n');
       lines.push('- Частые ошибки (обращай на них внимание, но не перечисляй все сразу):');
