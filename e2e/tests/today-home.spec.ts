@@ -681,7 +681,7 @@ const HOME_SESSION_ROWS = 5;
 const PANEL_REGION_LABEL = 'Слово дня, что подтянуть и активность за неделю';
 
 /**
- * Убрать из раскладки dev-оверлей Nuxt DevTools.
+ * Убрать из раскладки dev-оверлеи стенда: Nuxt DevTools и бейдж ошибок `my-bad`.
  *
  * В dev-стенде Nuxt DevTools раньше всегда держал в `<body>` кастом-элемент
  * `<devframes-onboard>`, содержимое shadow-root которого вылезало за нижнюю
@@ -690,12 +690,21 @@ const PANEL_REGION_LABEL = 'Слово дня, что подтянуть и ак
  * `nuxt.config.ts` (`devtools.enabled: false`), поэтому оверлея нет и проверки
  * ниже строгие. Хелпер оставлен на случай, если DevTools включат снова (тогда
  * сначала придётся снять оверлей, а не ослаблять проверку допуском в 24px).
+ *
+ * Второй артефакт — бейдж ошибок `my-bad` (`<nuxt-error-overlay-badge>` с
+ * shadow-root): в нём есть `div.mb-sr-only` (`position: absolute`, 1×1), который
+ * садится ровно на нижнюю границу окна и даёт +1px к `documentElement.scrollHeight`
+ * на любой странице (на 1440: 901 при `innerHeight = 900`; на 390: 845 при 844).
+ * Хост — `display: contents`, так что документное `display: none !important` его
+ * перекрывает. Подробнее — `docs/testing.md` §«Грабли окружения».
+ *
  * Правило-стиль накрывает и уже вставленный узел, и последующие.
  */
 async function hideDevOverlay(page: Page) {
   await page.addStyleTag({
     content:
-      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel { display: none !important; }',
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel, ' +
+      'nuxt-error-overlay-badge, [data-my-bad] { display: none !important; }',
   });
 }
 
@@ -756,11 +765,14 @@ async function scrollState(page: Page) {
  * Допуск 1px на вертикаль — округление `svh`/дробных высот (настоящее
  * переполнение на этих высотах даёт десятки пикселей, см. 1024×768: 82px
  * внутренней прокрутки). Строгое `===` оставлено для `docScrollHeight`:
- * страница обязана быть ровно по окну (`h-[100svh] overflow-hidden`). Оверлей
- * Nuxt DevTools не прячем: он отключён в `nuxt.config.ts`, а если вернётся —
- * именно это строгое сравнение его и поймает (он добавляет +24px к документу).
+ * страница обязана быть ровно по окну (`h-[100svh] overflow-hidden`). Dev-оверлеи
+ * стенда (DevTools, бейдж ошибок `my-bad` с его `mb-sr-only` 1×1 на нижней
+ * границе окна — он даёт +1px) снимаем `hideDevOverlay`: это артефакты стенда,
+ * а не оболочки, и без них проверка остаётся строгой и ловит реальное
+ * переполнение документа (DevTools накидывал +24px).
  */
 async function expectPageFitsViewport(page: Page, label: string) {
+  await hideDevOverlay(page);
   const state = await scrollState(page);
 
   expect(

@@ -6,8 +6,7 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Порядок 2026-12-11 (замечания владельца): сначала чиним llm_unavailable в занятиях, затем настройки (модель общения → типографика → сводка вида), заголовок шапки и форма частых ошибок. Задачи 2–4 трогают `settings.vue` — выполнять строго по порядку, чтобы не конфликтовать. -->
 
-1. [header_section_title_size.md](todo/header_section_title_size.md) — крупнее название раздела в шапке оболочки (`text-base`), высота шапки остаётся 54px
-2. [profile_error_examples_optional.md](todo/profile_error_examples_optional.md) — в частых ошибках профиля пример необязателен; в поле «Тема» — подсказки тем из журнала репетитора (`GET /api/progress`)
+1. [profile_error_examples_optional.md](todo/profile_error_examples_optional.md) — в частых ошибках профиля пример необязателен; в поле «Тема» — подсказки тем из журнала репетитора (`GET /api/progress`)
 
 
 <!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
@@ -27,6 +26,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [header_section_title_size.md](done/header_section_title_size.md) — название раздела в шапке 16px/20px вместо 14px, высота шапки остаётся 54px, инвариант проверяется e2e (2026-12-12)
 - [settings_appearance_summary.md](done/settings_appearance_summary.md) — блок «Внешний вид» на `/settings`: живая сводка профиля/темы/акцента/заливки/фона/шрифта чипами + бейдж «черновик» вместо пустой карточки (2026-12-12)
 - [settings_typography_readability.md](done/settings_typography_readability.md) — на `/settings` заголовки блоков 16px, описания и пояснения 14px, строки аккаунта 16px; правило зафиксировано в `DESIGN.md` §3 (2026-12-12)
 - [settings_chat_model_in_lessons.md](done/settings_chat_model_in_lessons.md) — выбор «Модели для общения» перенесён в блок «Занятия», в «Моделях» осталась только основная модель, контрол один (2026-12-12)

@@ -52,3 +52,14 @@
 - `npx playwright test e2e/tests/shell-rail.spec.ts e2e/tests/page-titles.spec.ts --workers=1`
   (если стенд поднят).
 - Визуально на 1440/768/390: название крупнее, шапка не выросла, дата на месте.
+
+---
+
+## Реализация (batch, 2026-12-12)
+
+- **Что сделано**: название раздела в шапке-панели (`layouts/app.vue`) — `text-base font-medium leading-5` (16px при строке 20px) в обеих ветках рендера; высота шапки осталась **54px** (20px строка названия + 16px дата + `py-2`), дата `text-xs` и скрыта на `<sm`, `truncate`, `UTooltip` и `tabindex="0"` не тронуты. `DESIGN.md` §«Оболочка» фиксирует `text-base`/`leading-5` и инвариант 54px.
+- **Файлы**: `apps/frontend/app/layouts/app.vue`, `e2e/tests/shell-rail.spec.ts`, `e2e/tests/today-home.spec.ts`, `DESIGN.md`, `docs/testing.md`, `docs/areas/frontend-structure.md`, `docs/tutor/90-state.md`.
+- **E2E**: `shell-rail` (13) + `page-titles` (3) + `today-home` (9) — **25 тестов зелёно**. Добавлены ассерты computed-стиля названия (16/20/≤600) и «одна строка, не вылезает за шапку» на 1440 и 390.
+- **Побочная находка**: dev-бейдж `nuxt-error-overlay-badge` (плагин `my-bad`) добавлял +1px к `documentElement.scrollHeight` и ронял предсуществующие кейсы `shell-rail`/`today-home`, не связанные с задачей; `hideDevOverlay` теперь прячет и его, инварианты остались строгими (`===`).
+- **Вид**: PASS (средний уровень, 4 раздела × 390/768/1440 × light/dark = 24 конфигурации: шапка 54.00px везде, название 16/20/500, дата 12px, скролла нет, axe 0 critical/serious).
+- **Проверка**: `vue-tsc --noEmit` OK, e2e зелёно.

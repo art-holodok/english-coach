@@ -13,14 +13,17 @@ import axios from 'axios';
 //
 // Что покрыто:
 //   1. `lg+` (1440): рейл по умолчанию 240px на всю высоту контейнера, документ не
-//      прокручивается (`scrollHeight === innerHeight`), прокручивается только `main`;
+//      прокручивается (`scrollHeight === innerHeight` после снятия dev-оверлеев
+//      стенда хелпером `hideDevOverlay`), прокручивается только `main`;
 //      состояний два (`expanded` / `icons`), третьего «спрятать» нет;
 //   2. свёрнутый рейл: шеврон и `Ctrl+B` переключают 240 ↔ 64, подписи уходят в
 //      `sr-only` и приходят в тултипе, состояние живёт в cookie `shell_rail` и
 //      рендерится на сервере (в SSR-разметке уже `lg:w-16`), контент добирает ширину;
-//   4. шапка — панель (`surface-panel`): название раздела из маршрута («Дашборд») и
-//      дата дня по-русски (та же строка в SSR-разметке), `h1` в шапке нет,
-//      `ThemeToggle` остаётся 36×36, высота шапки одна на всех разделах;
+//   4. шапка — панель (`surface-panel`): название раздела из маршрута («Дашборд»)
+//      размером 16px/20px (`text-base`/`leading-5`) в одну строку без обрезки —
+//      на 1440 и на 390, и дата дня по-русски (12px, на `<sm` скрыта; та же
+//      строка в SSR-разметке), `h1` в шапке нет, `ThemeToggle` остаётся 36×36,
+//      высота шапки одна на всех разделах;
 //   3. поле поиска в шапке (208×32, `aria-keyshortcuts="Meta+K"`) открывает
 //      палитру команд, `Escape` и Ctrl+K её закрывают, Ctrl+K открывает снова;
 //   5. профиль внизу рейла: меню «Меню профиля: …» с пунктами «Прогресс» и «Выйти»;
@@ -65,8 +68,11 @@ import axios from 'axios';
 //   * DevTools в `nuxt.config.ts` отключён (`devtools.enabled: false`): раньше его
 //     `<devframes-onboard>` накидывал ровно +24px к `documentElement.scrollHeight`
 //     даже на нетронутых `/` и `/login`, и страница, ровно вписанная в экран,
-//     получала полосу прокрутки. Снятие оверлея через `hideDevOverlay` оставлено
-//     на случай возврата DevTools; без него сравнение строгое (`===`, без допуска);
+//     получала полосу прокрутки. Второй такой артефакт — бейдж ошибок `my-bad`
+//     (`<nuxt-error-overlay-badge>` с `div.mb-sr-only` 1×1 на нижней границе окна):
+//     он даёт ровно +1px. Оба снимаются хелпером `hideDevOverlay`; без них сравнение
+//     строгое (`===`, без допуска в 1px/24px), и реальное переполнение документа
+//     по-прежнему ловится;
 //   * axios идёт с `proxy: false`: в шелле агента заданы http(s)_proxy, и запрос
 //     к localhost через них получает 503 от гейтвея; cookie контекста (включая
 //     httpOnly `auth_token`) передаём заголовком;
@@ -91,6 +97,16 @@ const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'f
 /** Десктоп (lg+ активен) и телефон из критериев (390). */
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
+
+/**
+ * Разделы оболочки с названием в шапке — по одному на каждую подпись
+ * `APP_SECTIONS`/личных ссылок: «Дашборд», «Чтение», «Занятия», «Карточки»,
+ * «Словарь», «Прогресс» (последний — из меню профиля, D29).
+ *
+ * Название в шапке — самое длинное из подписей (`truncate` в `min-w-0`-колонке),
+ * поэтому проверки «одна строка и не обрезано» гоняем по всем шести.
+ */
+const SHELL_PATHS = ['/', '/reading', '/chat', '/cards', '/dictionary', '/progress'] as const;
 
 /** Ширина рейла по макету: `w-60` = 240px, на `lg+` постоянная. */
 const RAIL_WIDTH = 240;
@@ -209,9 +225,9 @@ function expectedTodayLabel(): string {
 }
 
 /**
- * Убрать из раскладки dev-оверлей Nuxt DevTools.
+ * Убрать из раскладки dev-оверлеи стенда: Nuxt DevTools и бейдж ошибок `my-bad`.
  *
- * Раньше Nuxt DevTools в dev всегда вставлял в `<body>` хост-кастом-элемент
+ * 1. Nuxt DevTools. Раньше он в dev всегда вставлял в `<body>` хост-кастом-элемент
  * `<devframes-onboard>` (онбординг панели, разметка лежит в его shadow-root).
  * В потоке он нулевой (`display: inline`, высота 0), но содержимое shadow-root
  * вылезало за нижнюю границу окна и добавляло к `documentElement.scrollHeight`
@@ -220,19 +236,36 @@ function expectedTodayLabel(): string {
  * (`devtools.enabled: false`), поэтому узла нет и проверки строгие; хелпер
  * оставлен на случай возврата DevTools.
  *
- * Поэтому перед замером «документ не прокручивается» убираем оверлей из
- * раскладки (`display: none`), а не ослабляем проверку допуском в 24px:
- * после этого сравниваем строго `scrollHeight === innerHeight`, и настоящий
- * скролл документа проверка по-прежнему ловит (любой лишний блок в `<body>`
- * сразу поднимает `scrollHeight`).
+ * 2. Бейдж ошибок `my-bad` (dev-Vite-плагин Nuxt монтирует его в `<body>` как
+ * `<nuxt-error-overlay-badge>` с shadow-root). Внутри лежит `div.mb-sr-only` —
+ * «визуально скрытая» подпись бренда (`position: absolute; width/height: 1px`).
+ * Абсолютный бокс садится ровно на нижнюю границу окна (`y = innerHeight`,
+ * `bottom = innerHeight + 1`), и `documentElement.scrollHeight` становится
+ * `innerHeight + 1` — проверка «документ ровно по окну» падает на пустом месте,
+ * хотя в `<body>` ничего не переполнено. Артефакт стенда, а не оболочки:
+ * на 1440 он давал 901 при `innerHeight = 900`, на 390 — 845 при 844 (проверено
+ * 2026-12-12 и с прежним `text-sm` в названии шапки, и с `text-base leading-5`:
+ * результат один и тот же, высота шапки в обоих случаях 54px). Хост —
+ * `display: contents`, поэтому документное `display: none !important` его
+ * перекрывает (`:host` в shadow-root — обычная декларация, `!important` сильнее).
+ * Прячем именно хост: внутренности shadow-root документным CSS недоступны, но и
+ * не нужны — выключенный хост забирает из раскладки всю плашку.
  *
- * Правило добавляем стилем, а не удалением узла: devtools дописывает его
- * повторно, а CSS-правило накрывает и уже вставленный узел, и последующие.
+ * Поэтому перед замером «документ не прокручивается» убираем оверлеи из
+ * раскладки (`display: none`), а не ослабляем проверку допуском в 1/24px:
+ * после этого сравниваем строго `scrollHeight === innerHeight`, и настоящий
+ * скролл документа проверка по-прежнему ловит (любой лишний блок в `<body>`,
+ * в том числе реальные «лишние» 1px оболочки, сразу поднимает `scrollHeight`).
+ *
+ * Правило добавляем стилем, а не удалением узла: и DevTools, и бейдж дописывают
+ * свои узлы повторно (бейдж — на каждой навигации), а CSS-правило накрывает и
+ * уже вставленный узел, и последующие.
  */
 async function hideDevOverlay(page: Page) {
   await page.addStyleTag({
     content:
-      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel { display: none !important; }',
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel, ' +
+      'nuxt-error-overlay-badge, [data-my-bad] { display: none !important; }',
   });
 }
 
@@ -251,6 +284,87 @@ async function scrollMetrics(page: Page) {
       mainClientHeight: main?.clientHeight ?? 0,
     };
   });
+}
+
+/**
+ * Замер названия раздела в шапке: размеры шрифта, обрезка и число строк текста.
+ *
+ * Почему так, а не «по классам»:
+ *   * `truncate` — это `overflow: hidden` + `white-space: nowrap` + многоточие.
+ *     Обрезанный текст остаётся в разметке, поэтому «поместилось» проверяем
+ *     сравнением `scrollWidth`/`clientWidth`: у влезшего текста они равны,
+ *     у обрезанного `scrollWidth` больше (браузер лишь рисует «…»);
+ *   * число строк берём боксами текста (`Range.getClientRects()`), а не боксом
+ *     элемента: у блочного `<p>` `getClientRects()` всегда вернёт один бокс,
+ *     сколько бы строк внутри ни было. Боксы одной строки (текст и пробелы —
+ *     разные узлы) склеиваем по округлённому `top`, поэтому `lines` — это
+ *     именно число визуальных строк;
+ *   * `getComputedStyle` — потому что интересует вычисленный пиксель, а не имя
+ *     класса: `text-base` обязан дать ровно 16px, а `leading-5` — 20px
+ *     (иначе `text-base` по умолчанию дал бы строку 24px и шапку 58px).
+ */
+async function sectionTitleMetrics(page: Page) {
+  return shellHeader(page)
+    .locator('p')
+    .first()
+    .evaluate((el) => {
+      const computed = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const lineRects = Array.from(range.getClientRects()).filter(
+        (line) => line.width > 0 && line.height > 0,
+      );
+
+      return {
+        text: (el.textContent ?? '').trim(),
+        fontSize: Number.parseFloat(computed.fontSize),
+        lineHeight: Number.parseFloat(computed.lineHeight),
+        fontWeight: Number.parseInt(computed.fontWeight, 10),
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        lines: new Set(lineRects.map((line) => Math.round(line.top))).size,
+        rect: {
+          x: rect.x,
+          y: rect.y,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        },
+      };
+    });
+}
+
+/**
+ * Общие инварианты названия раздела в шапке (на любой ширине).
+ *
+ * Крупнее — не значит «обрублено»: 16px обязаны уместиться в одну строку без
+ * многоточия и не вылезти за шапку. Проверяется геометрией, а не классом
+ * `truncate`, потому что `truncate` как раз и прячет переполнение.
+ */
+function expectTitleFitsHeader(
+  title: Awaited<ReturnType<typeof sectionTitleMetrics>>,
+  headerBox: { x: number; y: number; width: number; height: number },
+  label: string,
+) {
+  expect(title.lines, `${label}: название раздела — одна строка`).toBe(1);
+  expect(
+    title.scrollWidth,
+    `${label}: название не обрезано многоточием (${title.scrollWidth}/${title.clientWidth}px)`,
+  ).toBeLessThanOrEqual(title.clientWidth + 1);
+  expect(
+    title.rect.right,
+    `${label}: название не выходит за правый край шапки`,
+  ).toBeLessThanOrEqual(headerBox.x + headerBox.width + 1);
+  expect(
+    title.rect.bottom,
+    `${label}: название не выходит за низ шапки`,
+  ).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+  expect(
+    title.rect.x,
+    `${label}: название начинается внутри шапки`,
+  ).toBeGreaterThanOrEqual(headerBox.x - 1);
 }
 
 /** Прямоугольник элемента в пикселях браузера (`getBoundingClientRect`). */
@@ -487,14 +601,38 @@ uiDescribe('Оболочка: рейл 240/64 и шапка-панель (UI, lg
     // Высота шапки не должна зависеть от раздела: раньше кнопка-«ⓘ» в разделах
     // с описанием делала строку выше и шапка «прыгала» между экранами.
     const heights: number[] = [];
-    for (const path of ['/', '/reading', '/chat', '/cards', '/dictionary', '/progress']) {
+    for (const path of SHELL_PATHS) {
       await page.goto(`${BASE_URL}${path}`);
       await page.getByRole('main').waitFor({ state: 'visible', timeout: 20_000 });
       await waitForHydration(page);
       const box = await shellHeader(page).boundingBox();
       expect(box, `шапка «${path}» видна`).not.toBeNull();
       heights.push(Math.round(box!.height));
+
+      // Название раздела — `text-base`/`leading-5`: 16px при строке 20px. Оба
+      // числа вместе: само по себе `text-base` дало бы строку 24px и шапку 58px.
+      const title = await sectionTitleMetrics(page);
+      expect(title.text, `название раздела «${path}» не пустое`).not.toBe('');
+      expect(
+        title.fontSize,
+        `название раздела «${path}» — 16px (\`text-base\`), а не 14px (\`text-sm\`)`,
+      ).toBeGreaterThanOrEqual(16);
+      expect(
+        title.lineHeight,
+        `строка названия «${path}» — 20px (\`leading-5\`), иначе шапка вырастет`,
+      ).toBe(20);
+      expect(
+        title.fontWeight,
+        `вес названия «${path}» — не жирнее \`font-semibold\` (600)`,
+      ).toBeLessThanOrEqual(600);
+
+      // Крупнее — но по-прежнему одна строка и без многоточия, и всё внутри
+      // шапки: 16px не должны «съесть» место у даты и поиска на 1440.
+      expectTitleFitsHeader(title, box!, `1440, «${path}»`);
     }
+
+    // Счётчик высот полон только когда пройдены все шесть разделов.
+    expect(heights.length, 'проверены все разделы оболочки').toBe(SHELL_PATHS.length);
     expect(new Set(heights).size, `высоты шапки по разделам: ${heights.join(', ')}`).toBe(1);
     expect(heights[0], 'шапка-панель: 36px строки + py-2 + границы').toBe(54);
   });
@@ -527,6 +665,14 @@ uiDescribe('Оболочка: рейл 240/64 и шапка-панель (UI, lg
     // Дата — «Суббота, 5 декабря»: та же строка, что строит лейаут.
     const todayLabel = expectedTodayLabel();
     await expect(paragraphs.nth(1), 'дата дня по-русски').toHaveText(todayLabel);
+
+    // Дата осталась `text-xs` (12px) и не выросла вместе с названием: только так
+    // строка названия (20px) + дата (16px) дают 36px контента и шапку 54px.
+    await expect(
+      paragraphs.nth(1),
+      'дата дня — 12px (`text-xs`), а не крупнее',
+    ).toHaveCSS('font-size', '12px');
+    await expect(paragraphs.nth(1), 'дата дня видна на десктопе (`sm:block`)').toBeVisible();
 
     // И она приезжает уже с сервера: иначе строка пересчитывалась бы в браузере
     // и при смене суток между рендерами дала бы hydration mismatch.
@@ -774,6 +920,56 @@ uiDescribe('Оболочка: мобильный drawer (UI, 390px)', () => {
     await page.mouse.click(350, 300);
     await expect(rail, 'клик по затемнению закрывает drawer').toBeHidden();
     await expect(burger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+/* ═══════════════ название раздела в шапке на телефоне ═══════════════ */
+
+uiDescribe('Оболочка: шапка на телефоне (UI, 390px)', () => {
+  test('название раздела — одна строка внутри шапки, дата скрыта (<sm) во всех разделах', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+    const page = connectedPage;
+    await openApp(page, MOBILE, '/');
+
+    // На 390 в шапке тесно: «бургер» 36px, поиск-иконка, вид, тема и аватар
+    // справа, между ними — всего ~140px на название. Увеличенное до 16px
+    // название не должно ни переноситься, ни обрезаться многоточием, ни
+    // вылезать за шапку (иначе шапка той же высоты 54px уже не удержится).
+    for (const path of SHELL_PATHS) {
+      await page.goto(`${BASE_URL}${path}`);
+      await page.getByRole('main').waitFor({ state: 'visible', timeout: 20_000 });
+      await waitForHydration(page);
+
+      const headerBox = await shellHeader(page).boundingBox();
+      expect(headerBox, `на 390 шапка «${path}» видна`).not.toBeNull();
+
+      const title = await sectionTitleMetrics(page);
+      expect(title.text, `на 390 название раздела «${path}» не пустое`).not.toBe('');
+      expect(
+        title.fontSize,
+        `на 390 название «${path}» тоже 16px (\`text-base\`) — размер не зависит от ширины`,
+      ).toBeGreaterThanOrEqual(16);
+      expectTitleFitsHeader(title, headerBox!, `390, «${path}»`);
+
+      // Дата — `hidden truncate text-xs sm:block`: на 390 (<640px) её нет ни в
+      // раскладке, ни в дереве доступности, поэтому она не может вытолкнуть шапку.
+      const date = shellHeader(page).locator('p').nth(1);
+      await expect(date, `на 390 дата дня «${path}» скрыта (<sm)`).toBeHidden();
+      expect(
+        await date.evaluate((el) => getComputedStyle(el).display),
+        'дата скрыта именно через `display: none` (`hidden` + `sm:block`), а не прозрачностью',
+      ).toBe('none');
+    }
+
+    // Название не раздуло страницу: горизонтального скролла на 390 нет.
+    await hideDevOverlay(page);
+    const metrics = await scrollMetrics(page);
+    expect(
+      metrics.docScrollWidth,
+      'на 390 шапка с названием не даёт горизонтального скролла',
+    ).toBeLessThanOrEqual(metrics.docClientWidth + 1);
   });
 });
 

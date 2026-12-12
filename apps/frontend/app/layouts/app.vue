@@ -528,6 +528,13 @@ onUnmounted(() => {
               `app-nav.ts`, тот же, что раньше был первым абзацем страницы.
               Отдельной кнопки-«ⓘ» нет: она делала строку на 16px выше и
               разъезжались высоты шапки между разделами.
+
+              Размер — `text-base`/`leading-5` (16px при строке 20px), а не
+              `text-sm` (14px): шапка читается как заголовок текущего экрана, а
+              не как служебная строка. Межстрочный интервал задан явно: у
+              `text-base` по умолчанию `leading-6` (24px), и высота шапки
+              выросла бы до 58px — инвариант 54px держится строкой 20px
+              (+ дата `text-xs` 16px = 36px контента, `e2e/tests/shell-rail.spec.ts`).
             -->
             <UTooltip
               v-if="sectionDescription"
@@ -538,12 +545,12 @@ onUnmounted(() => {
             >
               <p
                 tabindex="0"
-                class="truncate rounded text-sm font-medium text-highlighted focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                class="truncate rounded text-base font-medium leading-5 text-highlighted focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
               >
                 {{ sectionLabel }}
               </p>
             </UTooltip>
-            <p v-else class="truncate text-sm font-medium text-highlighted">{{ sectionLabel }}</p>
+            <p v-else class="truncate text-base font-medium leading-5 text-highlighted">{{ sectionLabel }}</p>
             <p class="hidden truncate text-xs text-muted sm:block">{{ todayLabel }}</p>
           </div>
 
