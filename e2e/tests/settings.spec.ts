@@ -69,7 +69,10 @@ const DESKTOP = { width: 1440, height: 900 };
 
 /** Дефолты каталога (`apps/backend/src/llm/llm-catalog.ts`) — их же ждём при санитизации. */
 const DEFAULT_BRAIN_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
-const DEFAULT_CHAT_MODEL = 'google/gemma-4-31b-it:free';
+// С 2026-12-11 обе роли по умолчанию — одна и та же проверенная модель: с
+// отключёнными рассуждениями она отвечает за ~1 с, тогда как прежний дефолт
+// общения (`google/gemma-4-31b-it:free`) отдавал 429 на каждом повторе.
+const DEFAULT_CHAT_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 
 /** В каталоге ровно пять бесплатных моделей (критерий задачи). */
 const CATALOG_SIZE = 5;

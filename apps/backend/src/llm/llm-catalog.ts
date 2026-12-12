@@ -11,6 +11,10 @@
  * Правила каталога:
  *   - только `:free`-модели (D27/`llm_gateway`: платные запрещены, шлюз всё равно
  *     откажет кодом `llm_paid_model_forbidden` — это второй рубеж);
+ *   - только модели, совместимые с `reasoning: { enabled: false }`: шлюз всегда
+ *     просит провайдера не генерировать рассуждения. Бывший `meta/muse-ember-1.1:free`
+ *     отвечал на такой запрос `400 Reasoning is mandatory for this endpoint` — то есть
+ *     в выборе владельца он был «мёртвым» и заменён на проверенный `nemotron-3.5-lightning`;
  *   - `supportsJson` — модель умеет `response_format: { type: 'json_object' }`.
  *     Дистилляция ошибок просит именно его, поэтому модель без JSON нельзя
  *     поставить «мозгом» (проверяет `SettingsService`);
@@ -42,27 +46,36 @@ export interface LlmCatalogModel {
  */
 export const DEFAULT_BRAIN_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 
-/** Модель для общения и заданий по умолчанию (занятия с репетитором). */
-export const DEFAULT_CHAT_MODEL = 'google/gemma-4-31b-it:free';
+/**
+ * Модель для общения и заданий по умолчанию (занятия с репетитором).
+ *
+ * Та же проверенная модель: с `reasoning: { enabled: false }` она отвечает
+ * за 0.5–1.3 с (живая проверка 2026-12-11 через прокси D27). Прежний дефолт
+ * (`google/gemma-4-31b-it:free`) отвечал `429 temporarily rate-limited upstream`
+ * на каждом повторе: занятие получало ответ после 5–6 с или не получало вовсе.
+ * Ответ даёт первая свободная модель списка, поэтому дефолт обязан быть живым,
+ * а не самым «умным» на бумаге.
+ */
+export const DEFAULT_CHAT_MODEL = DEFAULT_BRAIN_MODEL;
 
-/** Каталог: пять самых сильных бесплатных моделей провайдера. */
+/** Каталог: пять бесплатных моделей провайдера, проверенных с отключёнными рассуждениями. */
 export const LLM_CATALOG: LlmCatalogModel[] = [
   {
     id: DEFAULT_BRAIN_MODEL,
     label: 'Nemotron 3.5 Super — 120B MoE / 12B active, 1M',
-    note: 'Основная модель: разбор ошибок и извлечение лексики. Умеет строгий JSON.',
+    note: 'По умолчанию для обеих ролей: разбор ошибок, лексика и общение. Умеет строгий JSON, отвечает за ~1 с.',
     supportsJson: true,
   },
   {
-    id: DEFAULT_CHAT_MODEL,
+    id: 'nvidia/nemotron-3.5-lightning:free',
+    label: 'Nemotron 3.5 Lightning — быстрая, 1M',
+    note: 'Быстрая альтернатива для обеих ролей: короткий ответ приходит первым. Умеет строгий JSON.',
+    supportsJson: true,
+  },
+  {
+    id: 'google/gemma-4-31b-it:free',
     label: 'Gemma 4 31B — dense 30.7B, thinking',
-    note: 'Для общения и заданий: ровный разговорный английский. Умеет строгий JSON.',
-    supportsJson: true,
-  },
-  {
-    id: 'meta/muse-ember-1.1:free',
-    label: 'Muse Ember 1.1 — 1M контекст, агентика',
-    note: 'Альтернатива для обеих ролей: длинный контекст, уверенно держит инструкции.',
+    note: 'Для общения и заданий: ровный разговорный английский. Умеет строгий JSON, но бывает перегружена у провайдера (429).',
     supportsJson: true,
   },
   {
@@ -74,7 +87,7 @@ export const LLM_CATALOG: LlmCatalogModel[] = [
   {
     id: 'google/gemma-4-26b-a4b-it:free',
     label: 'Gemma 4 26B A4B — быстрый MoE',
-    note: 'Альтернатива для обеих ролей: отвечает заметно быстрее крупных моделей.',
+    note: 'Альтернатива для обеих ролей: отвечает заметно быстрее крупных моделей. Умеет строгий JSON.',
     supportsJson: true,
   },
 ];

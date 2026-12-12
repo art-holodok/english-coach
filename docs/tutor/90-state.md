@@ -1,6 +1,29 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-11** — **этап 2 выложен на прод и принят живьём**
+> Обновлён: **2026-12-11** — **устойчивость моделей LLM** (`llm_chat_model_resilience`):
+> жалоба «приходит `llm_unavailable`, ответ после долгой паузы» разобрана. `DEFAULT_CHAT_MODEL`
+> (и `settings.llm.chat` по дефолту) — `nvidia/nemotron-3.5-super-vl:free` вместо
+> `google/gemma-4-31b-it:free` (та отвечала `429 temporarily rate-limited upstream`
+> на каждом повторе: каждое сообщение начиналось с 5–6 с ожидания). В каталоге
+> `meta/muse-ember-1.1:free` заменён на `nvidia/nemotron-3.5-lightning:free` (с
+> `reasoning: { enabled: false }` первый отдавал `400 Reasoning is mandatory`); правило
+> каталога — «только совместимые с отключёнными рассуждениями», пять моделей.
+> `llm.client.ts`: `429` у первой (явной) модели — максимум один короткий повтор
+> (пауза ≤ 0.5 с, `Retry-After` обрезается до 500 мс), затем сразу следующая модель;
+> `5xx`/сеть — прежние 3 ретрая. Кулдаун модели после `429` на 60 с (`Map<model, untilMs>`
+> в `LlmClient`), фильтруется в `resolveModels()`; если остыли все — перебор по полному
+> списку, `llm_unavailable` — только после перебора. `GET /api/llm/health` — прежняя форма
+> плюс необязательная `catalog: [{ id, ok, ms, error?, inModels, cooling }]`, пинг точный
+> (`exactModel`), кэш 60 с; `npm run llm:ping` печатает строку про модели в кулдауне.
+> `docker/env.tutor.example` и `docs/areas/env-vars.md` сверены с рабочими free-моделями.
+> e2e — новая `llm-catalog-resilience` (2 API-кейса: снятой модели нет в каталоге и её
+> нельзя вернуть через `PATCH /settings`, секция `catalog` health = каталог `/api/settings`);
+> прогон 20 зелёных (`llm-catalog-resilience` 2, `llm-health` 5, `settings` 4,
+> `chat-sessions-profile` 9). Кулдаун и «один повтор при 429» — ручная живая приёмка.
+> Доки: `areas/llm.md`, `areas/env-vars.md`, `areas/backend-api-structure.md`,
+> `tutor/70-runbook.md` §8, `tutor/50-risks-and-questions.md` (R20), `testing.md`.
+>
+> До этого, 2026-12-11 — **этап 2 выложен на прод и принят живьём**
 > (`deploy_stage2_acceptance`): rsync + `compose up -d --build`, все три контейнера
 > `healthy`, накатились все миграции (13 записей в `migrations`), в `docker/env`
 > на сервере заданы `LLM_MODELS` (пять free-моделей каталога, порядок = приоритет)
@@ -119,6 +142,7 @@
 | Этап 2 «Чат с профилем» — экран «Настройки» и выбор моделей LLM | ✅ 2026-12-11 (`settings_page_llm_model`): каталог 5 бесплатных моделей в коде (`llm-catalog.ts`), секция `settings.llm { brain, chat }` с валидацией (403 `llm_paid_model_forbidden`, 400 `llm_model_unknown`/`llm_model_no_json`) и санитизацией при чтении, 404 провайдера → `llm_model_unavailable` + повтор на дефолтной модели в чате и дистилляции; страница `/settings` (повторение, занятия, модели, аккаунт, вход в панель вида), e2e `settings` (4 кейса). **Выложено и принято 2026-12-11** на реальном провайдере |
 | Этап 3 «Лексика → карточки» — лексика из занятия | ✅ 2026-12-11 (`chat_lexeme_extraction`): `POST /api/sessions/:id/lexeme-candidates` (JWT, 404/400, коды шлюза → 503/429/502, `emptyReason`), промпт `lexemes/extraction.prompt.ts` (слова и чанки 2–4 слова, ≤10, усечение входа 12 000 символов), пост-обработка (пределы, дедуп, контекст — только реальное предложение из диалога), `exists`/`deleted` по ручным словам через `withDeleted`; кнопка на `/chat/:id`, диалог предпросмотра с чекбоксами и правкой, сохранение по одному `POST /api/lexemes`, тост «Добавлено N, уже было M», витрина `/design`; e2e `chat-lexeme-extraction` (6 кейсов). **Принято живьём 2026-12-11:** 6 кандидатов с реальными предложениями из диалога |
 | Читалка, часть 3 — перевод предложения/абзаца (D31) | ✅ 2026-12-11 (`reader_sentence_paragraph_translation`): модуль `translation` + `POST /api/translate` (200, JWT), кэш `translations` (миграция `AddTranslations`, `sha256(kind + text + model)`, `cached: true` без токенов), модель `settings.llm.chat` с повтором на дефолтной при 404, промпт с защитой от инъекций; UI — «Перевести предложение» в поповере и «Перевести абзац» у абзаца + клиентский кэш сессии; e2e `reader-translation` (4 кейса), `reader-word-lookup` обновлена. **Принято живьём 2026-12-11:** 5,0 с свежий перевод, 77 мс `cached: true` на повторе |
+| Этап 3 «Лексика → карточки» — устойчивость моделей LLM | ✅ 2026-12-11 (`llm_chat_model_resilience`): дефолт общения = проверенный `nvidia/nemotron-3.5-super-vl:free`, из каталога убран `meta/muse-ember-1.1:free` (несовместим с `reasoning: false`) — вместо него `nvidia/nemotron-3.5-lightning:free`; в шлюзе `429` — один короткий повтор → следующая модель, кулдаун модели 60 с с перебором по полному списку при полном кулдауне; `GET /api/llm/health` — секция `catalog` (модели каталога, `inModels`/`cooling`) с точным пингом; e2e `llm-catalog-resilience` (2 кейса), пакет 20 тестов зелёный. Кулдаун проверяется живьём, не e2e |
 | Этапы 4–9 | ⬜ не начаты |
 
 Кроме оболочки есть четыре рабочих раздела продукта — **«Чтение»** (`/reading`),
@@ -169,12 +193,14 @@ a по действию — перевод предложения или абз�
    на реальном провайдере — см. шапку файла и журнал в `50-risks-and-questions.md`.
    Осталось: файл задачи `tasks/todo/deploy_stage2_acceptance.md` перенести в
    `tasks/done/` (и заодно `settings_page_llm_model`, `chat_lexeme_extraction`,
-   `reader_sentence_paragraph_translation` — код ✅ и приняты).
+   `reader_sentence_paragraph_translation`, `llm_chat_model_resilience` — код ✅ и приняты).
 2. **Этап 3+ по `40-scope.md`**: упражнения (лексический подход), сочинения,
    планировщик — блокер «приёмка этапа 2 на провайдере» снят. Новую задачу заводить
    по `tasks/rules.md` и `tasks/index.md`.
 3. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
-   переходит по списку, R20) и за `LLM_DAILY_TOKEN_LIMIT` в `/api/llm/health`;
+   делает один короткий повтор и уходит на следующую модель, а получившая `429`
+   остывает 60 с — R20; состояние моделей каталога видно в секции `catalog` у
+   `GET /api/llm/health`) и за `LLM_DAILY_TOKEN_LIMIT` там же;
    живая приёмка вида (свой профиль на телефоне и ноутбуке, фото фона, чистые темы)
    с устройства — по-прежнему не пройдена. `UPLOADS_DIR` на проде не задан: фото
    профилей и файлы админки лягут на `/data/uploads` (тот же том, что SQLite, — входит

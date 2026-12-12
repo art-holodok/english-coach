@@ -3,6 +3,16 @@ import { LlmClient } from '../llm/llm.client';
 import { describeLlmConfig, loadLlmConfigFromEnv } from '../llm/llm.config';
 
 /**
+ * Модели, которые на этом прогоне получили `429` и «остывают» минуту.
+ * Печатаем в конце, чтобы было видно, какая из моделей списка занята
+ * (иначе она просто молча пропускалась бы следующими вызовами).
+ */
+function reportCooling(client: LlmClient): void {
+  const cooling = client.coolingModels();
+  if (cooling.length > 0) console.error(`warn: в кулдауне после 429: ${cooling.join(', ')}`);
+}
+
+/**
  * Проверка связи с LLM с сервера (и из контейнера):
  *
  *   npm run llm:ping --workspace=apps/backend
@@ -37,6 +47,7 @@ async function main(): Promise<void> {
       console.log(
         `ok model=${result.model} ms=${result.ms} tokens=${result.usage.tokensIn}/${result.usage.tokensOut}`,
       );
+      reportCooling(client);
       process.exitCode = 0;
       return;
     }
@@ -45,6 +56,7 @@ async function main(): Promise<void> {
     console.error(
       `err code=${result.code} model=${result.model ?? '—'} ms=${ms} ${result.message}`,
     );
+    reportCooling(client);
     process.exitCode = 1;
   } finally {
     await client.close();

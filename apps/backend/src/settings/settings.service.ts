@@ -83,7 +83,8 @@ export const NEW_PER_DAY_MAX = 200;
 
 /**
  * Значения по умолчанию: 10 новых карточек в день, разбор в чате включён,
- * «мозг» — Nemotron 3.5 Super, общение — Gemma 4 31B (см. `llm-catalog.ts`).
+ * «мозг» и общение — Nemotron 3.5 Super: единственная модель, проверенная
+ * с отключёнными рассуждениями и быстрым ответом (см. `llm-catalog.ts`).
  */
 export const DEFAULT_SETTINGS: AppSettings = {
   cards: { newPerDay: 10 },

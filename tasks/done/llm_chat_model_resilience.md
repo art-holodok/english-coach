@@ -111,3 +111,15 @@ LLM chat: model=nvidia/nemotron-3.5-super-vl:free status=ok ... ms=5389
 - `npx playwright test e2e/tests/settings.spec.ts e2e/tests/llm-health.spec.ts
   e2e/tests/chat-sessions-profile.spec.ts --workers=1` (если стенд поднят; иначе — только
   typecheck и ручная проверка).
+
+---
+
+## Реализация (batch, 2026-12-12)
+
+- **Что сделано**: `DEFAULT_CHAT_MODEL`/`DEFAULT_SETTINGS.llm.chat` = `nvidia/nemotron-3.5-super-vl:free`; при 429 у явной модели один короткий повтор (пауза ≤0.5 с, `Retry-After` ≤500 мс) и сразу переход к следующей модели (5xx/сеть — прежние 3 ретрая); кулдаун модели после 429 на 60 с (`Map<model, untilMs>` в `LlmClient`, фильтр в `resolveModels()`, при полном кулдауне — полный список); `llm_unavailable` только после перебора, одна `warn`-строка на модель; каталог очищен от `meta/muse-ember-1.1:free` (замена `nvidia/nemotron-3.5-lightning:free`); `GET /api/llm/health` дополнен необязательной секцией `catalog[]` с точным пингом по модели; `docker/env.tutor.example` и `docs/areas/env-vars.md` синхронизированы. Замер: ответ через резервную модель за 515 мс вместо ~5–6 с.
+- **Файлы**: `apps/backend/src/llm/{llm.client,llm.types,llm-catalog,llm.service,llm.controller}.ts`, `apps/backend/src/llm/dto/llm-health.dto.ts`, `apps/backend/src/cli/llm-ping.ts`, `apps/backend/src/settings/settings.service.ts`, `docker/env.tutor.example`, `docs/areas/{llm,env-vars,backend-api-structure,database-entities-learning}.md`, `docs/testing.md`, `docs/context-index.md`, `docs/tutor/{50-risks-and-questions,70-runbook,90-state}.md`, `e2e/tests/{llm-catalog-resilience,llm-health,settings}.spec.ts`.
+- **E2E**: `e2e/tests/llm-catalog-resilience.spec.ts` (2) + `llm-health` (5) + `settings` (4) + `chat-sessions-profile` (9) — 20 тестов зелёно.
+- **Docs**: обновлены (см. выше).
+- **Коммит**: `f667c03`.
+- **Проверка**: `tsc --noEmit` (backend) OK; e2e зелёно; живой 429-сценарий воспроизведён на фейковом провайдере (2 запроса к мёртвой модели, ответ от резерва за 515 мс, повторный вызов модель пропускает).
+- **Остаточное**: на проде `LLM_MODELS` в `docker/env` (не в git) всё ещё содержит `muse-ember` — синхронизировать при выкладке; в БД прода `settings.llm.chat` = gemma — после смены дефолта остаётся валидным, для самого быстрого пути выбрать Nemotron 3.5 Super в `/settings`.

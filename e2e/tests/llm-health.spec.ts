@@ -35,11 +35,23 @@ interface LlmHealthModel {
   error?: string;
 }
 
+/** Модель каталога в ответе health: те же поля плюс признак «есть в LLM_MODELS» и кулдаун. */
+interface LlmHealthCatalogModel extends LlmHealthModel {
+  inModels: boolean;
+  cooling: boolean;
+}
+
 /** Тело `GET /api/llm/health`. */
 interface LlmHealth {
   ok: boolean;
   proxyConfigured: boolean;
   models: LlmHealthModel[];
+  /**
+   * Модели каталога `settings` — проверяются коротким пингом (3 с на модель).
+   * Необязательное поле: его нет, когда вызов вообще не состоялся (нет ключа,
+   * пуст `LLM_MODELS`, исчерпан лимит).
+   */
+  catalog?: LlmHealthCatalogModel[];
   budget: { used: number; limit: number };
   error?: string;
 }
@@ -204,6 +216,38 @@ test.describe('LLM gateway health (API)', () => {
 
     // `ok` — «хотя бы одна модель ответила» (истина ровно тогда же).
     expect(data.ok).toBe(data.models.some((model) => model.ok));
+
+    // Каталог `settings` (необязательное поле): те же инварианты плюс `inModels`
+    // и `cooling`. Нужен, чтобы «мёртвая» модель выбора на `/settings` была
+    // видна в health, а не только по жалобе «репетитор молчит».
+    if (data.catalog !== undefined) {
+      expect(Array.isArray(data.catalog)).toBe(true);
+      expect(data.catalog.length).toBeGreaterThan(0);
+
+      for (const model of data.catalog) {
+        expect(typeof model.id).toBe('string');
+        expect(model.id.endsWith(':free'), `каталог: ${model.id} должен быть бесплатным`).toBe(true);
+        expect(typeof model.ok).toBe('boolean');
+        expect(typeof model.ms).toBe('number');
+        expect(model.ms).toBeGreaterThanOrEqual(0);
+        expect(typeof model.inModels).toBe('boolean');
+        expect(typeof model.cooling).toBe('boolean');
+
+        if (model.ok === false) {
+          expect(typeof model.error).toBe('string');
+          expect(model.error?.length ?? 0).toBeGreaterThan(0);
+          expectNoSecretLeak(model.error ?? '', `error модели каталога ${model.id}`);
+        } else {
+          expect(model.error).toBeUndefined();
+        }
+
+        // Модель из `LLM_MODELS` одновременно видна в `models` — расхождений быть не должно.
+        if (model.inModels) {
+          const fromModels = data.models.find((entry) => entry.id === model.id);
+          if (fromModels) expect(model.ok).toBe(fromModels.ok);
+        }
+      }
+    }
 
     // Пустой список — только ветка «вызов не состоялся» (нет ключа / пуст
     // LLM_MODELS / исчерпан лимит): тогда обязательна человеческая причина.

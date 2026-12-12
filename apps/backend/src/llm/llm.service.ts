@@ -13,12 +13,20 @@ import type {
   LlmStreamEvent,
   LlmUsage,
 } from './llm.types';
-import type { LlmHealthModel, LlmHealthResponse } from './dto/llm-health.dto';
+import type { LlmHealthCatalogModel, LlmHealthModel, LlmHealthResponse } from './dto/llm-health.dto';
+import { LLM_CATALOG } from './llm-catalog';
 
 /** Сколько живёт кэш health-проверки: чаще раза в минуту провайдера не дёргаем. */
 const HEALTH_CACHE_MS = 60_000;
 /** Таймаут одного «ping» в health: проверка должна укладываться в несколько секунд. */
 const HEALTH_PING_TIMEOUT_MS = 10_000;
+/**
+ * Таймаут «ping» модели каталога — короче: это дополнительная проверка.
+ *
+ * Каталог — варианты выбора владельца, а не список работы прямо сейчас; если
+ * модель не ответила за 3 с, для здоровья достаточно «не ответила».
+ */
+const HEALTH_CATALOG_TIMEOUT_MS = 3_000;
 /** Токенов на «ping» — 1, температура 0: проверяем связь, а не качество ответа. */
 const HEALTH_PING_MAX_TOKENS = 1;
 
@@ -131,8 +139,13 @@ export class LlmService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Проверка связи: короткий «ping» (1 токен) по `LLM_MODELS` до первого успеха.
+   * Проверка связи: короткий «ping» (1 токен) по `LLM_MODELS` до первого успеха,
+   * плюс отдельно — модели каталога (`llm.catalog`), чтобы «мёртвый» вариант
+   * в `/settings` не оставался незамеченным.
+   *
    * Результат кэшируется на 60 с — healthcheck не должен жечь дневной лимит.
+   * Шлюзовой кулдаун при пинге игнорируется (`skipCooldown`): здесь нужно
+   * состояние конкретной модели, а не быстрый ответ.
    */
   async health(): Promise<LlmHealthResponse> {
     const now = Date.now();
@@ -316,6 +329,7 @@ export class LlmService implements OnModuleInit, OnModuleDestroy {
     const budget = { used, limit: this.config.dailyTokenLimit };
     const proxyConfigured = Boolean(this.config.proxyUrl);
     const models: LlmHealthModel[] = [];
+    const catalog: LlmHealthCatalogModel[] = [];
 
     const fail = (error: string): LlmHealthResponse => ({
       ok: false,
@@ -340,20 +354,15 @@ export class LlmService implements OnModuleInit, OnModuleDestroy {
         temperature: 0,
         maxTokens: HEALTH_PING_MAX_TOKENS,
         purpose: 'health',
+        // Проверяем именно эту модель: кулдаун и перебор резервных здесь помешали бы —
+        // отказ одной модели иначе маскируется ответом следующей.
+        skipCooldown: true,
+        exactModel: true,
         // Короткий таймаут: health не должен ждать 120 с.
         timeouts: { firstTokenMs: HEALTH_PING_TIMEOUT_MS, totalMs: HEALTH_PING_TIMEOUT_MS },
       });
 
-      await this.record({
-        model,
-        purpose: 'health',
-        tokensIn: result.ok === true ? result.usage.tokensIn : (result.usage?.tokensIn ?? 0),
-        tokensOut: result.ok === true ? result.usage.tokensOut : (result.usage?.tokensOut ?? 0),
-        durationMs: result.ok === true ? result.ms : (result.ms ?? 0),
-        status: result.ok === true ? 'ok' : 'error',
-        errorCode: result.ok === true ? null : result.code,
-      });
-
+      await this.recordPing(model, result);
       models.push({
         id: model,
         ok: result.ok,
@@ -364,6 +373,52 @@ export class LlmService implements OnModuleInit, OnModuleDestroy {
       if (result.ok === true) break;
     }
 
-    return { ok: models.some((model) => model.ok), proxyConfigured, models, budget };
+    // Модели каталога — то, из чего владелец выбирает на `/settings`. Без этой
+    // проверки «мёртвая» модель каталога видна только по жалобе «репетитор
+    // молчит». Модели, уже проверенные выше, повторно не пингуем.
+    const cooling = new Set(this.client.coolingModels());
+    for (const entry of LLM_CATALOG) {
+      const known = models.find((model) => model.id === entry.id);
+      if (known) {
+        catalog.push({ ...known, inModels: true, cooling: cooling.has(entry.id) });
+        continue;
+      }
+
+      const result = await this.client.complete({
+        messages: [{ role: 'user', content: 'ping' }],
+        model: entry.id,
+        temperature: 0,
+        maxTokens: HEALTH_PING_MAX_TOKENS,
+        purpose: 'health',
+        skipCooldown: true,
+        exactModel: true,
+        timeouts: { firstTokenMs: HEALTH_CATALOG_TIMEOUT_MS, totalMs: HEALTH_CATALOG_TIMEOUT_MS },
+      });
+
+      await this.recordPing(entry.id, result);
+      catalog.push({
+        id: entry.id,
+        inModels: this.config.models.includes(entry.id),
+        ok: result.ok,
+        ms: result.ok === true ? result.ms : (result.ms ?? 0),
+        error: result.ok === true ? undefined : result.message,
+        cooling: cooling.has(entry.id),
+      });
+    }
+
+    return { ok: models.some((model) => model.ok), proxyConfigured, models, catalog, budget };
+  }
+
+  /** Одна строка `llm_calls` за health-пинг (токены уже потрачены). */
+  private async recordPing(model: string, result: LlmChatResponse): Promise<void> {
+    await this.record({
+      model,
+      purpose: 'health',
+      tokensIn: result.ok === true ? result.usage.tokensIn : (result.usage?.tokensIn ?? 0),
+      tokensOut: result.ok === true ? result.usage.tokensOut : (result.usage?.tokensOut ?? 0),
+      durationMs: result.ok === true ? result.ms : (result.ms ?? 0),
+      status: result.ok === true ? 'ok' : 'error',
+      errorCode: result.ok === true ? null : result.code,
+    });
   }
 }

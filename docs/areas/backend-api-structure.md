@@ -97,7 +97,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/llm/health` | JWT | `{ ok, proxyConfigured, models: [{ id, ok, ms, error? }], budget: { used, limit } }` |
+| GET | `/api/llm/health` | JWT | `{ ok, proxyConfigured, models: [{ id, ok, ms, error? }], catalog?: [{ id, ok, ms, error?, inModels, cooling }], budget: { used, limit } }` — `catalog` пингует модели каталога `/settings`, чтобы «мёртвый» выбор владельца был виден в health |
 
 Клиент (ретраи, таймауты, стрим, Zod), журнал `llm_calls`, дневной лимит, коды
 ошибок (`llm_unavailable`, `llm_budget_exceeded`, ...) — **`docs/areas/llm.md`**.

@@ -29,8 +29,13 @@ import type {
  *     шлюз перебирает `LLM_MODELS` — 429/5xx/404 не оставляют без ответа;
  *   - `reasoning: { enabled: false }` в каждом запросе: «думающие» бесплатные
  *     модели иначе съедают `max_tokens` рассуждениями и отдают пустой `content`;
- *   - ретраи 429/5xx и сетевых ошибок: 3 повтора, пауза 0.5 → 1 → 2 с,
- *     `Retry-After` уважается (но не больше 30 с);
+ *   - ретраи: 5xx и сетевые ошибки — до 3 повторов (пауза 0.5 → 1 → 2 с,
+ *     `Retry-After` не больше 30 с); `429` — у первой модели **один** короткий
+ *     повтор (пауза ≤ 0.5 с), дальше сразу следующая модель списка: лимит висит на
+ *     upstream-провайдере free-модели, и три паузы только оттягивают ответ;
+ *   - модель, получившая `429`, «остывает» 60 с (`cooldowns`): следующие вызовы
+ *     её пропускают. Если остывают все — перебор идёт по полному списку, чтобы
+ *     кулдаун не оставил занятие без ответа;
  *   - таймауты: соединение 15 с, первый токен 30 с, ответ целиком 120 с;
  *   - ключ не попадает ни в логи, ни в сообщения ошибок (`maskSecret`).
  */
@@ -57,12 +62,32 @@ export const DEFAULT_LLM_TIMEOUTS: LlmTimeouts = {
   totalMs: 120_000,
 };
 
-/** Сколько раз повторяем запрос после первой неудачи. */
+/** Сколько раз повторяем запрос после первой неудачи (5xx, сеть). */
 const MAX_RETRIES = 3;
 /** Паузы между попытками: 0.5 с, 1 с, 2 с. */
 const RETRY_DELAYS_MS = [500, 1_000, 2_000];
+/**
+ * Сколько раз повторяем `429` у первой (явной) модели.
+ *
+ * Один короткий повтор — страховка от случайного лимита; дальше сразу следующая
+ * модель списка. Три повтора у «мёртвой» свободной модели — это 5–6 с до первого
+ * токена (живая приёмка 2026-12-11: gemma 429 на каждом повторе, ответ давал
+ * резервный nemotron).
+ */
+const PRIMARY_MAX_RETRIES_429 = 1;
+/** Потолок паузы перед повтором `429`: free-модель не стоит ждать дольше полусекунды. */
+const MAX_429_RETRY_DELAY_MS = 500;
 /** Потолок паузы из `Retry-After`: провайдер не должен вешать запрос на минуты. */
 const MAX_RETRY_AFTER_MS = 30_000;
+/**
+ * Окно «остывания» модели после `429`.
+ *
+ * Лимит у бесплатных моделей общий на upstream-провайдера и живёт минутами:
+ * без памяти о неудаче каждое следующее сообщение снова бьётся в ту же модель и
+ * теряет 1–2 с. Через минуту модель снова участвует в переборе — это не бан,
+ * а способ не тратить время на заведомо занятую очередь.
+ */
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
 /**
  * «Рассуждения» выключены для всех вызовов шлюза.
  *
@@ -267,15 +292,41 @@ interface CallOptions {
   timeouts: LlmTimeouts;
   /** Просить JSON-объект (`response_format`). */
   json?: boolean;
+  /**
+   * Сколько раз повторять `429` этой попытки: у первой модели —
+   * `PRIMARY_MAX_RETRIES_429`, у остальных — `MAX_RETRIES`.
+   */
+  maxRetries429: number;
+  /** Проверять модель даже в кулдауне после `429` (health-пинг, CLI). */
+  skipCooldown: boolean;
+  /** Не перебирать резервные модели: ответ должен быть именно от этой (health). */
+  exactModel: boolean;
 }
 
 export class LlmClient {
   private dispatcher: Dispatcher | null = null;
+  /** Модель → монотонное время (мс), до которого её пропускаем после `429`. */
+  private readonly cooldowns = new Map<string, number>();
 
   constructor(
     private readonly config: LlmConfig,
     private readonly logger: LlmLogger = consoleLogger,
   ) {}
+
+  /**
+   * Модели, которые прямо сейчас «остывают» после `429`.
+   *
+   * Нужно проверкам связи: `GET /api/llm/health` показывает `cooling` у каждой
+   * модели каталога, `npm run llm:ping` печатает список в конце.
+   */
+  coolingModels(now: number = Date.now()): string[] {
+    const cooling: string[] = [];
+    for (const [model, until] of this.cooldowns) {
+      if (until > now) cooling.push(model);
+      else this.cooldowns.delete(model);
+    }
+    return cooling;
+  }
 
   /** Одна попытка без стриминга. */
   async complete(opts: LlmChatOptions): Promise<LlmChatResponse> {
@@ -347,8 +398,20 @@ export class LlmClient {
    * (`settings.llm`), то есть передаётся почти всегда, а запрос без ключа всё
    * равно получит 401 — только после попытки соединения и ретраев. На стенде
    * без VPN это лишние секунды в каждом занятии и в дистилляции.
+   *
+   * Модели, получившие `429` меньше минуты назад, из списка выкидываются
+   * (кулдаун): повторная отправка не ждёт ту же перегруженную очередь. Если
+   * остывают все — возвращается полный список: кулдаун — это оптимизация, а не
+   * повод отдать `llm_unavailable`. `skipCooldown` (health, CLI) отключает
+   * фильтр: там нужно состояние конкретной модели, а не быстрый ответ;
+   * `exactModel` оставляет в списке только её — иначе отказ одной модели
+   * маскируется ответом следующей и health показывает «ok» у занятой.
    */
-  private resolveModels(requested?: string): string[] | LlmError {
+  private resolveModels(
+    requested?: string,
+    skipCooldown = false,
+    exactModel = false,
+  ): string[] | LlmError {
     if (!this.config.apiKey) {
       return {
         ok: false,
@@ -366,8 +429,9 @@ export class LlmClient {
           model: requested,
         };
       }
+      if (exactModel) return this.withoutCooling([requested], skipCooldown);
       const others = this.config.models.filter((model) => model !== requested);
-      return [requested, ...others];
+      return this.withoutCooling([requested, ...others], skipCooldown);
     }
 
     if (this.config.models.length === 0) {
@@ -378,7 +442,49 @@ export class LlmClient {
       };
     }
 
-    return this.config.models;
+    return this.withoutCooling(this.config.models, skipCooldown);
+  }
+
+  /**
+   * Убирает из списка модели в кулдауне (просроченные записи попутно чистит).
+   * Если после фильтра не осталось ничего — возвращает список как есть.
+   */
+  private withoutCooling(models: string[], skipCooldown: boolean): string[] {
+    const unique = models.filter((model, index) => models.indexOf(model) === index);
+    if (skipCooldown) return unique;
+
+    const now = Date.now();
+    const fresh = unique.filter((model) => !this.isCooling(model, now));
+    if (fresh.length === 0) {
+      if (unique.length > 0) {
+        this.logger.debug(
+          `LLM: все модели (${unique.length}) «остывают» после 429 — перебираем полный список`,
+        );
+      }
+      return unique;
+    }
+    if (fresh.length < unique.length) {
+      const skipped = unique.filter((model) => !fresh.includes(model));
+      this.logger.debug(`LLM: пропускаю остывающие модели: ${skipped.join(', ')}`);
+    }
+    return fresh;
+  }
+
+  /** Модель в кулдауне после 429? Просроченная запись удаляется. */
+  private isCooling(model: string, now: number): boolean {
+    const until = this.cooldowns.get(model);
+    if (until === undefined) return false;
+    if (until <= now) {
+      this.cooldowns.delete(model);
+      return false;
+    }
+    return true;
+  }
+
+  /** Запомнить, что модель упёрлась в `429`: следующие вызовы её пропустят. */
+  private markCooling(model: string): void {
+    this.cooldowns.set(model, Date.now() + RATE_LIMIT_COOLDOWN_MS);
+    this.logger.debug(`LLM: модель ${model} остывает ${RATE_LIMIT_COOLDOWN_MS / 1000} с после 429`);
   }
 
   private normalize(opts: LlmChatOptions & { json?: boolean }): CallOptions {
@@ -389,7 +495,18 @@ export class LlmClient {
       signal: opts.signal,
       timeouts: { ...DEFAULT_LLM_TIMEOUTS, ...(opts.timeouts ?? {}) },
       json: opts.json,
+      maxRetries429: MAX_RETRIES,
+      skipCooldown: opts.skipCooldown === true,
+      exactModel: opts.exactModel === true,
     };
+  }
+
+  /** Параметры попытки для модели из позиции `index` списка перебора. */
+  private optionsFor(options: CallOptions, index: number): CallOptions {
+    // Первая модель — та, что выбрал владелец (или верхняя в `LLM_MODELS`): после
+    // `429` жать её не надо, следующая в списке ответит быстрее.
+    if (index > 0) return options;
+    return { ...options, maxRetries429: PRIMARY_MAX_RETRIES_429 };
   }
 
   // ---------------------------------------------------------------------------
@@ -427,10 +544,20 @@ export class LlmClient {
   /**
    * POST /chat/completions с ретраями 429/5xx/сетевых ошибок.
    *
+   * `429` повторяется не больше `opts.maxRetries429` раз (у первой модели — один
+   * короткий повтор): лимит у free-модели висит на upstream-провайдере, и
+   * выждать его ретраями нельзя — быстрее отдать запрос следующей модели
+   * (`completeWithFallback`/`streamWithFallback`). `5xx` и сетевые ошибки
+   * по-прежнему до 3 повторов.
+   *
    * Таймеры: общий (120 с) живёт до конца чтения тела, `headersTimeout`
    * (30 с) — до первого токена, `connect.timeout` (15 с) — на соединение.
    */
-  private async send(payload: Record<string, unknown>, opts: CallOptions): Promise<SendResult> {
+  private async send(
+    model: string,
+    payload: Record<string, unknown>,
+    opts: CallOptions,
+  ): Promise<SendResult> {
     const url = `${this.config.baseUrl}/chat/completions`;
     const body = JSON.stringify(payload);
     if (this.config.debug) {
@@ -503,9 +630,18 @@ export class LlmClient {
         retryAfterMs = parseRetryAfterMs((response.headers as Record<string, string>)['retry-after']);
         stopTimers();
 
-        if (!mapped.retryable || attempt === MAX_RETRIES) return { ok: false, error: lastError };
+        const is429 = response.statusCode === 429;
+        if (is429) {
+          // Модель занята на стороне провайдера — следующие вызовы её пропустят.
+          this.markCooling(model);
+          // Free-модель не стоит ждать дольше секунды: ответ быстрее даст резерв.
+          if (retryAfterMs !== null) retryAfterMs = Math.min(retryAfterMs, MAX_429_RETRY_DELAY_MS);
+        }
+        const retryLimit = is429 ? opts.maxRetries429 : MAX_RETRIES;
+
+        if (!mapped.retryable || attempt >= retryLimit) return { ok: false, error: lastError };
         this.logger.warn(
-          `LLM: ${mapped.error.code} (HTTP ${response.statusCode}) — повтор ${attempt + 1}/${MAX_RETRIES}`,
+          `LLM: ${mapped.error.code} (HTTP ${response.statusCode}) — повтор ${attempt + 1}/${retryLimit}`,
         );
         continue;
       } catch (error: any) {
@@ -621,23 +757,20 @@ export class LlmClient {
     opts: CallOptions,
     requested?: string,
   ): Promise<LlmChatResponse> {
-    const models = this.resolveModels(requested);
+    const models = this.resolveModels(requested, opts.skipCooldown, opts.exactModel);
     if (!Array.isArray(models)) return models;
 
     let lastError: LlmError | null = null;
-    for (const model of models) {
-      const result = await this.completeModel(model, opts);
+    for (const [index, model] of models.entries()) {
+      const result = await this.completeModel(model, this.optionsFor(opts, index));
       if (result.ok === true) return result;
 
       lastError = result;
+      // Одна `warn`-строка на модель: ключа и тела промпта здесь нет.
       this.logger.warn(`LLM: модель ${model} не ответила (${result.code}): ${result.message}`);
-      if (model === requested && result.httpStatus === 429) {
-        this.logger.warn(
-          `LLM: явная модель ${model} упёрлась в rate limit (429) — пробуем следующие из LLM_MODELS`,
-        );
-      }
     }
 
+    // `llm_unavailable` — только после перебора всех вариантов списка.
     return lastError ?? {
       ok: false,
       code: 'llm_unavailable',
@@ -658,7 +791,7 @@ export class LlmClient {
     if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
     if (opts.json) payload.response_format = { type: 'json_object' };
 
-    const sent = await this.send(payload, opts);
+    const sent = await this.send(model, payload, opts);
     if (sent.ok === false) return { ...sent.error, model };
 
     try {
@@ -718,7 +851,7 @@ export class LlmClient {
     opts: CallOptions,
     requested?: string,
   ): AsyncGenerator<LlmStreamEvent> {
-    const models = this.resolveModels(requested);
+    const models = this.resolveModels(requested, opts.skipCooldown, opts.exactModel);
     if (!Array.isArray(models)) {
       yield { type: 'error', code: models.code, message: models.message, model: models.model };
       return;
@@ -727,7 +860,8 @@ export class LlmClient {
     const startedAt = Date.now();
     let lastError: LlmError | null = null;
 
-    for (const model of models) {
+    for (const [index, model] of models.entries()) {
+      const attemptOpts = this.optionsFor(opts, index);
       const payload: Record<string, unknown> = {
         model,
         messages: opts.messages,
@@ -739,15 +873,11 @@ export class LlmClient {
       };
       if (opts.maxTokens) payload.max_tokens = opts.maxTokens;
 
-      const sent = await this.send(payload, opts);
+      const sent = await this.send(model, payload, attemptOpts);
       if (sent.ok === false) {
         lastError = { ...sent.error, model };
+        // Одна `warn`-строка на модель: ключа и тела промпта здесь нет.
         this.logger.warn(`LLM: модель ${model} не открыла стрим (${lastError.code}): ${lastError.message}`);
-        if (model === requested && lastError.httpStatus === 429) {
-          this.logger.warn(
-            `LLM: явная модель ${model} упёрлась в rate limit (429) — пробуем следующие из LLM_MODELS`,
-          );
-        }
         continue;
       }
 
