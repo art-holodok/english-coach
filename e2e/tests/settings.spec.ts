@@ -28,9 +28,12 @@ import { fileURLToPath } from 'url';
 //      с иконкой `i-lucide-settings` живёт в меню профиля (и в палитре Cmd+K),
 //      а не в рейле; страница несёт `sr-only h1`, название раздела в шапке,
 //      title «Настройки · <бренд>», пять блоков и вход в штатную панель вида;
-//   5. UI-сохранение: две модели через селекты и лимит карточек через поле —
-//      значения уходят на сервер и видны после перезагрузки, а лимит совпадает
-//      с тем, что показывает `/cards` (одна запись в БД, без дублей).
+//   5. UI-сохранение: модель общения — в блоке «Занятия», основная модель — в
+//      «Моделях», каждая со своей кнопкой (имена различимы и однозначны, общей
+//      «Сохранить модели» больше нет); в теле PATCH уходит только своя настройка
+//      (`llm.chat` / `llm.brain`), поэтому вторая модель и режим занятий не
+//      сбрасываются; обе настройки и лимит карточек видны после перезагрузки, а
+//      лимит совпадает с тем, что показывает `/cards` (одна запись в БД).
 //
 // ПОЧЕМУ так:
 //   * живой LLM-провайдер не нужен ни одному кейсу: проверяются настройки и их
@@ -633,7 +636,7 @@ uiDescribe('Настройки: вход из меню профиля (UI)', () 
 /* ══════════════════ UI: сохранение моделей и лимита карточек ══════════════════ */
 
 uiDescribe('Настройки: сохранение моделей и лимита (UI)', () => {
-  test('две модели и лимит карточек сохраняются со страницы и видны после перезагрузки', async ({
+  test('модель общения и основная модель сохраняются каждая в своём блоке и видны после перезагрузки', async ({
     connectedPage,
   }) => {
     // Две загрузки страницы (SSR + перезагрузка) и переход на /cards — с запасом.
@@ -645,7 +648,7 @@ uiDescribe('Настройки: сохранение моделей и лими�
     const catalog = original.llm.catalog;
 
     // Цели выбираем из каталога с сервера и заведомо отличные от текущих:
-    // кнопка «Сохранить модели» активна только при изменении.
+    // кнопки сохранения активны только при изменении.
     const brainTarget = catalog.find(
       (model) => model.supportsJson && model.id !== original.llm.brain,
     );
@@ -664,20 +667,132 @@ uiDescribe('Настройки: сохранение моделей и лими�
       await page.goto(`${BASE_URL}/settings`);
       await waitForHydration(page);
 
-      const models = settingsSection(page, 'settings-llm-title');
-      await expect(models.getByRole('heading', { name: 'Модели' })).toBeVisible({
-        timeout: 20_000,
+      // Тела `PATCH /api/settings`, которые отправил браузер: так видно, что клиент
+      // шлёт частичное изменение (`llm.chat` или `llm.brain`), а не весь объект.
+      const sentPatches: Array<Record<string, any>> = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'PATCH' || !request.url().includes('/settings')) return;
+        try {
+          sentPatches.push(request.postDataJSON() as Record<string, any>);
+        } catch {
+          // Тело не JSON — эти кнопки всегда отправляют JSON, страховка на будущее.
+        }
       });
 
-      const brainSelect = page.getByRole('combobox', { name: 'Основная модель (мозг программы)' });
-      const chatSelect = page.getByRole('combobox', { name: 'Модель для общения и заданий' });
-      await expect(brainSelect, 'селект «мозга программы»').toBeVisible({ timeout: 20_000 });
-      await expect(chatSelect, 'селект модели для общения').toBeVisible();
+      /** Тело последнего PATCH, который менял `llm` (то, что реально ушло на сервер). */
+      const lastLlmPatch = () => sentPatches.filter((body) => body?.llm).pop();
+
+      // Модель общения — часть занятий (задача `settings_chat_model_in_lessons`),
+      // основная модель — в «Моделях». Контрол у каждой настройки ровно один.
+      const lessons = settingsSection(page, 'settings-chat-title');
+      const models = settingsSection(page, 'settings-llm-title');
+      await expect(lessons.getByRole('heading', { name: 'Занятия' })).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(models.getByRole('heading', { name: 'Модели' })).toBeVisible();
+
+      const brainSelect = models.getByRole('combobox', {
+        name: 'Основная модель (мозг программы)',
+      });
+      const chatSelect = lessons.getByRole('combobox', {
+        name: 'Модель для общения и заданий',
+      });
+      await expect(brainSelect, 'селект «мозга программы» — в блоке «Модели»').toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(chatSelect, 'селект модели общения — в блоке «Занятия»').toBeVisible();
+
+      // Дублей нет: на странице один селект модели общения и он в «Занятиях».
+      await expect(
+        page.getByRole('combobox', { name: 'Модель для общения и заданий' }),
+        'контрол модели общения существует ровно в одном месте',
+      ).toHaveCount(1);
+      await expect(
+        models.getByRole('combobox', { name: 'Модель для общения и заданий' }),
+        'в блоке «Модели» второго селекта модели общения нет',
+      ).toHaveCount(0);
+
+      // Кнопки сохранения различимы по доступному имени (скринридер не путает).
+      const saveChat = lessons.getByRole('button', { name: 'Сохранить модель общения' });
+      const saveBrain = models.getByRole('button', { name: 'Сохранить основную модель' });
+      await expect(saveChat, 'кнопка сохранения модели общения').toBeVisible();
+      await expect(saveBrain, 'кнопка сохранения основной модели').toBeVisible();
+
+      // Имена не только разные, но и однозначные: каждое принадлежит ровно одной
+      // кнопке страницы, а общей «Сохранить модели» (была до переноса) больше нет.
+      await expect(
+        page.getByRole('button', { name: 'Сохранить модель общения', exact: true }),
+        'имя «Сохранить модель общения» — ровно у одной кнопки страницы',
+      ).toHaveCount(1);
+      await expect(
+        page.getByRole('button', { name: 'Сохранить основную модель', exact: true }),
+        'имя «Сохранить основную модель» — ровно у одной кнопки страницы',
+      ).toHaveCount(1);
+      await expect(
+        page.getByRole('button', { name: 'Сохранить модели', exact: true }),
+        'общей кнопки «Сохранить модели» из старого блока «Модели» больше нет',
+      ).toHaveCount(0);
+
+      // Режим занятий на месте — рядом с моделью общения, оба контрола в одном блоке.
+      await expect(lessons.getByRole('button', { name: 'Разбор', exact: true })).toBeVisible();
+      await expect(
+        lessons.getByRole('button', { name: 'Свободный разговор', exact: true }),
+      ).toBeVisible();
+
+      // ── Список модели общения: те же пять моделей каталога ──
+      const listbox = page.getByRole('listbox');
+      await chatSelect.click();
+      await expect(listbox, 'селект модели общения открывает список').toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(
+        listbox.getByRole('option'),
+        'в списке для общения ровно пять моделей каталога (своей копии у фронта нет)',
+      ).toHaveCount(CATALOG_SIZE);
+
+      await listbox
+        .getByRole('option')
+        .filter({ hasText: chatTarget!.label })
+        .first()
+        .click();
+      await expect(chatSelect, 'выбранная модель общения видна в селекте').toContainText(
+        chatTarget!.label,
+      );
+      // Список закрылся: иначе следующий селект открывал бы второй listbox в DOM
+      // и локатор по роли стал бы неоднозначным.
+      await expect(listbox, 'после выбора список закрывается').toBeHidden({
+        timeout: 10_000,
+      });
+
+      // ── Сохранение модели общения: уходит только `llm.chat` ──
+      await saveChat.click();
+      await expect
+        .poll(async () => (await getSettings(token)).llm, {
+          timeout: 20_000,
+          message: 'кнопка в «Занятиях» сохраняет модель общения',
+        })
+        .toMatchObject({ brain: original.llm.brain, chat: chatTarget!.id });
+
+      // Клиент отправил только модель общения: режим и «мозг» в теле не уходят.
+      expect(
+        lastLlmPatch(),
+        'кнопка «Сохранить модель общения» отправляет на сервер только `llm.chat`',
+      ).toEqual({ llm: { chat: chatTarget!.id } });
+
+      // PATCH частичный: режим занятий и основная модель не сброшены.
+      const afterChat = await getSettings(token);
+      expect(afterChat.chat.coaching, 'смена модели общения не трогает режим занятий').toBe(
+        original.chat.coaching,
+      );
+      expect(afterChat.llm.brain, 'смена модели общения не трогает «мозг программы»').toBe(
+        original.llm.brain,
+      );
 
       // ── Список «мозга»: ровно 5 моделей каталога, модель без JSON выключена ──
       await brainSelect.click();
-      const listbox = page.getByRole('listbox');
-      await expect(listbox, 'селект открывает список моделей').toBeVisible({ timeout: 10_000 });
+      await expect(listbox, 'селект «мозга» открывает список моделей').toBeVisible({
+        timeout: 10_000,
+      });
       await expect(
         listbox.getByRole('option'),
         'в списке ровно пять моделей каталога (своей копии списка у фронта нет)',
@@ -697,42 +812,33 @@ uiDescribe('Настройки: сохранение моделей и лими�
         .filter({ hasText: brainTarget!.label })
         .first()
         .click();
-      await expect(brainSelect, 'выбранная модель видна в селекте').toContainText(
+      await expect(brainSelect, 'выбранная основная модель видна в селекте').toContainText(
         brainTarget!.label,
       );
-      // Список закрылся: иначе следующий селект открывал бы второй listbox в DOM
-      // и локатор по роли стал бы неоднозначным.
       await expect(listbox, 'после выбора список моделей закрывается').toBeHidden({
         timeout: 10_000,
       });
 
-      // ── Список модели общения: те же пять моделей каталога ──
-      await chatSelect.click();
-      await expect(listbox, 'второй селект открывает список моделей').toBeVisible({
-        timeout: 10_000,
-      });
-      await expect(
-        listbox.getByRole('option'),
-        'в списке для общения тоже пять моделей каталога',
-      ).toHaveCount(CATALOG_SIZE);
-
-      await listbox
-        .getByRole('option')
-        .filter({ hasText: chatTarget!.label })
-        .first()
-        .click();
-      await expect(chatSelect, 'выбранная модель общения видна в селекте').toContainText(
-        chatTarget!.label,
-      );
-
-      // ── Сохранение моделей: значения уходят на сервер ──
-      await models.getByRole('button', { name: 'Сохранить модели' }).click();
+      // ── Сохранение основной модели: уходит только `llm.brain` ──
+      await saveBrain.click();
       await expect
         .poll(async () => (await getSettings(token)).llm, {
           timeout: 20_000,
-          message: 'PATCH должен сохранить обе модели (brain и chat независимы)',
+          message: 'кнопка в «Моделях» сохраняет основную модель',
         })
         .toMatchObject({ brain: brainTarget!.id, chat: chatTarget!.id });
+
+      // Клиент снова отправил только свою настройку — `llm.chat` в теле нет.
+      expect(
+        lastLlmPatch(),
+        'кнопка «Сохранить основную модель» отправляет на сервер только `llm.brain`',
+      ).toEqual({ llm: { brain: brainTarget!.id } });
+
+      // И режим занятий на месте: частичный PATCH не задел `chat`.
+      expect(
+        (await getSettings(token)).chat.coaching,
+        'смена основной модели не трогает режим занятий',
+      ).toBe(original.chat.coaching);
 
       // ── Лимит «Повторения»: та же настройка, что на /cards ──
       const cards = settingsSection(page, 'settings-cards-title');
@@ -755,11 +861,15 @@ uiDescribe('Настройки: сохранение моделей и лими�
       await waitForHydration(page);
 
       await expect(
-        page.getByRole('combobox', { name: 'Основная модель (мозг программы)' }),
+        settingsSection(page, 'settings-llm-title').getByRole('combobox', {
+          name: 'Основная модель (мозг программы)',
+        }),
         'выбранный «мозг» пережил перезагрузку',
       ).toContainText(brainTarget!.label, { timeout: 20_000 });
       await expect(
-        page.getByRole('combobox', { name: 'Модель для общения и заданий' }),
+        settingsSection(page, 'settings-chat-title').getByRole('combobox', {
+          name: 'Модель для общения и заданий',
+        }),
         'выбранная модель общения пережила перезагрузку',
       ).toContainText(chatTarget!.label);
       await expect(

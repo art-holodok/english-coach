@@ -71,3 +71,15 @@
 - `npx playwright test e2e/tests/settings.spec.ts --workers=1` (если стенд поднят).
 - Ручной сценарий: `/settings` → «Занятия» → сменить модель → сохранить → перезагрузить; в
   «Моделях» сменить основную модель → сохранить; проверить, что вторая настройка не сбросилась.
+
+---
+
+## Реализация (batch, 2026-12-12)
+
+- **Что сделано**: селект «Модель для общения и заданий» (`settings.llm.chat`) перенесён в блок «Занятия» (`SettingsChatMode`, props `chat`/`catalog`) рядом с «Разбор»/«Свободный разговор», с кнопкой «Сохранить модель общения» и частичным `PATCH { llm: { chat } }`. В блоке «Модели» осталась только «Основная модель» (`llm.brain`) с кнопкой «Сохранить основную модель». Контрол модели общения ровно один на страницу; режим занятий (`chat.coaching`) по-прежнему сохраняется кликом и не сбрасывает модели. Описания секций и `accountLinks` объясняют новую структуру.
+- **Файлы**: `apps/frontend/app/components/settings/{ChatMode,LlmModels}.vue`, `apps/frontend/app/pages/settings.vue`, `apps/frontend/app/layouts/app.vue`, `e2e/tests/settings.spec.ts`, `docs/areas/frontend-structure.md`, `docs/testing.md`, `docs/context-index.md`, `docs/tutor/{90-state,91-history,README}.md`.
+- **E2E**: `e2e/tests/settings.spec.ts` — 4 теста зелёно (единственность селекта, различимые имена кнопок, тела PATCH ровно `{ llm: { chat } }` / `{ llm: { brain } }`, значения после перезагрузки).
+- **Вид**: PASS (fast lane, 390/768/1440; axe 0 critical/serious, горизонтального скролла нет, зоны ≥36×36).
+- **Docs**: обновлены (см. выше; история вынесена в `docs/tutor/91-history.md`).
+- **Коммит**: `2c86626`.
+- **Проверка**: `vue-tsc --noEmit` OK, e2e зелёно, ручной сценарий (смена модели → сохранение → перезагрузка) подтверждён приёмкой вида.
