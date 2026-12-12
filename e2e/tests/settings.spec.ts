@@ -41,6 +41,14 @@ import { fileURLToPath } from 'url';
 //      полей — не мельче 14px; строки аккаунта («Логин»/«Роль») — 16px; и
 //      нижняя граница по всему контенту экрана: текста мельче 14px там нет. Всё
 //      по вычисленному `font-size`, а не по классам: читаемость — это px.
+//   7. Сводка текущего вида (`tasks/todo/settings_appearance_summary.md`): в блоке
+//      «Внешний вид» под описанием есть чипы «профиль (или Чистые темы) · тема ·
+//      акцент · заливка + плотность · фон · шрифт» и бейдж «черновик» при
+//      несохранённых правках; сводка живая (правка в штатной панели видна сразу,
+//      без перезагрузки), блок компактен на 1440 и переносится на 390. У активного
+//      профиля в чипе — его имя (а не «Чистые темы») и его настройки (акцент,
+//      плотность, узор, шрифт), а «Вернуть чистые темы» возвращает чипы к дефолтам;
+//      «Отменить правки» снимает бейдж «черновик» и возвращает прежние значения.
 //
 // ПОЧЕМУ так:
 //   * живой LLM-провайдер не нужен ни одному кейсу: проверяются настройки и их
@@ -148,6 +156,50 @@ function patchSettings(token: string, body: unknown) {
   return axios.patch('/settings', body, { ...API, headers: authHeaders(token) });
 }
 
+/* ─────────────── помощники профилей вида (для проверки сводки) ─────────────── */
+//
+// Профили вида живут на сервере (`/api/theme-profiles`, до 3 на пользователя), а
+// выбор активного — на устройстве (cookie `theme_profile` с одним только id).
+// Другого способа «сделать профиль активным» в продукте нет, поэтому сводка с
+// профилем проверяется этой парой: профиль через API + cookie до загрузки страницы.
+
+/** Профиль вида в ответе API (`settings` — уже нормализованный сервером объект). */
+interface ApiThemeProfile {
+  id: number;
+  name: string;
+  settings: Record<string, unknown>;
+}
+
+/** Список профилей пользователя и лимит — лимит 3 общий, поэтому тест убирает за собой. */
+async function listThemeProfiles(
+  token: string,
+): Promise<{ items: ApiThemeProfile[]; limit: number }> {
+  const res = await axios.get('/theme-profiles', { ...API, headers: authHeaders(token) });
+  expect(res.status, 'GET /api/theme-profiles').toBe(200);
+  return { items: res.data.items as ApiThemeProfile[], limit: res.data.limit as number };
+}
+
+/** Профиль вида на сервере: сводка читает именно его (`activeProfile.name`/`settings`). */
+async function createThemeProfile(
+  token: string,
+  name: string,
+  settings: Record<string, unknown>,
+): Promise<ApiThemeProfile> {
+  const res = await axios.post(
+    '/theme-profiles',
+    { name, settings },
+    { ...API, headers: authHeaders(token) },
+  );
+  expect(res.status, `POST профиля вида «${name}»`).toBe(201);
+  return res.data as ApiThemeProfile;
+}
+
+/** Убрать профиль прогона: лимит 3 общий, «мусор» от упавшего теста сломал бы следующие. */
+async function deleteThemeProfile(token: string, id: number): Promise<void> {
+  const res = await axios.delete(`/theme-profiles/${id}`, { ...API, headers: authHeaders(token) });
+  expect(res.status, `DELETE профиля вида ${id} при очистке`).toBe(204);
+}
+
 /* ───────────────────────── помощники UI ───────────────────────── */
 
 /** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
@@ -181,6 +233,29 @@ function railOf(page: Page): Locator {
 /** Блок страницы настроек по `aria-labelledby` секции (`settings-cards-title` и т.д.). */
 function settingsSection(page: Page, labelledBy: string): Locator {
   return page.locator(`section[aria-labelledby="${labelledBy}"]`);
+}
+
+/**
+ * Сводка текущего вида в блоке «Внешний вид» (`SettingsAppearanceSummary`).
+ *
+ * Опознаём по `role="group"` с именем «Текущий вид», а не по классам: группа —
+ * смысл («это сводка вида»), классы — дизайн-слой, который меняется в редизайне.
+ */
+function appearanceSummary(page: Page): Locator {
+  return settingsSection(page, 'settings-appearance-title').getByRole('group', {
+    name: 'Текущий вид',
+  });
+}
+
+/**
+ * Чип сводки по его расшифровке (`title` бейджа: «Профиль вида», «Тема»…).
+ *
+ * Текст чипа — это значение («Ночь, 100%», «Rubik»), а `title` — что именно
+ * значит этот чип; поэтому проверка «видно тему и шрифт» опирается на пару
+ * «подпись + значение», а не на порядок бейджей в разметке.
+ */
+function summaryChip(page: Page, title: string): Locator {
+  return appearanceSummary(page).getByTitle(title, { exact: true });
 }
 
 /** Геометрия элемента: `sr-only h1` проверяем боксом, а не `toBeVisible()`. */
@@ -629,14 +704,294 @@ uiDescribe('Настройки: вход из меню профиля (UI)', () 
     await expect(account, 'в блоке «Аккаунт» — логин вошедшего').toContainText(ADMIN_LOGIN);
     await expect(account, 'в блоке «Аккаунт» — роль').toContainText(/Администратор|Ученик/);
 
-    // Внешний вид: контролы вида не дублируются — кнопка открывает штатную панель.
-    await page.getByRole('button', { name: 'Открыть настройки вида' }).click();
+    // Внешний вид: под описанием — живая сводка текущего вида (профиль, тема,
+    // акцент, заливка + плотность, фон, шрифт), ниже — вход в штатную панель.
+    // Контролы вида здесь не дублируются (D30): сводка только читает состояние.
+    const appearance = settingsSection(page, 'settings-appearance-title');
+    await expect(appearanceSummary(page), 'сводка текущего вида').toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      summaryChip(page, 'Профиль вида'),
+      'профиль вида: «Чистые темы» или имя активного профиля, но не пустота',
+    ).toHaveText(/\S+/);
+    await expect(summaryChip(page, 'Тема'), 'подпись темы').toHaveText(/^(Светлая|Тёмная)$/);
+    await expect(summaryChip(page, 'Шрифт'), 'подпись шрифта').toHaveText(
+      /^(Rubik|Nunito|Jakarta|Manrope)$/,
+    );
+
+    // Кнопка открывает существующую панель вида (сводка её не заменяет).
+    await appearance.getByRole('button', { name: 'Открыть настройки вида' }).click();
     const themeProfiles = page.locator('section[aria-labelledby="theme-profiles-label"]');
     await expect(themeProfiles, 'кнопка открывает существующую панель вида').toBeVisible({
       timeout: 15_000,
     });
     await page.keyboard.press('Escape');
     await expect(themeProfiles, 'Escape закрывает панель вида').toBeHidden({ timeout: 10_000 });
+  });
+});
+
+/* ══════════════════ UI: сводка текущего вида ══════════════════ */
+
+// Задача `settings_appearance_summary.md`: блок «Внешний вид» занимал полэкрана,
+// но внутри была одна кнопка. Теперь там короткая сводка текущего вида + вход в
+// панель. Проверяем три вещи, которые видит владелец:
+//   1. сводка не пустая: профиль («Чистые темы» без активного профиля), тема,
+//      акцент, заливка с плотностью, фон и шрифт;
+//   2. сводка живая: правка в штатной панели видна в ней сразу, без перезагрузки,
+//      а несохранённые правки помечены словом «черновик» (видно → понятно, что
+//      на сервере этого ещё нет); «Отменить правки» возвращает сводку назад;
+//   3. блок компактный: на 1440×900 сводка — одна строка чипов (~30px, а не
+//      таблица из шести строк), на 390 — переносится без горизонтального скролла
+//      и обрезанных подписей.
+//
+// ПОЧЕМУ так:
+//   * в контексте теста нет cookie `theme_profile`, поэтому вид — «чистые темы»
+//     с дефолтным тюном (`DEFAULT_TUNE`): ожидаемые подписи известны заранее и
+//     не зависят от того, какие профили есть у владельца на сервере;
+//   * тест ничего не пишет на сервер: акцент меняется в черновике (cookie
+//     `theme_draft`), а потом отменяется — чужие настройки и профили не нужны;
+//   * тёмную тему ставим cookie `nuxt-color-mode` (тот же ключ, что читает
+//     `useThemeMode`): у половин разные подписи заливки, и без фиксированной
+//     темы проверка «Ночь» / «Как в теме» была бы плавающей.
+//
+// Второй кейс закрывает то, что нельзя увидеть без профиля: у **активного**
+// профиля в сводке его имя, а не «Чистые темы», и его настройки, а не дефолты.
+// Профиль создаётся через API (ручки «сделать активным» нет — выбор живёт в
+// cookie `theme_profile` с одним id), cookie ставится **до** загрузки страницы,
+// чтобы вид посчитал SSR (иначе тест ловил бы момент до гидратации). За собой
+// убираем в `finally`: лимит 3 общий, и осиротевший профиль сломал бы
+// `theme-profiles.spec.ts` на этом же стенде. Настройки профиля выбраны так,
+// чтобы подписи не зависели от темы (заливка «как в теме» в обеих половинах,
+// узор и шрифт от темы не зависят) — тогда проверка честна при любом
+// `nuxt-color-mode`: свой контекст у каждого кейса, но режим темы в нём — системный.
+uiDescribe('Настройки: сводка текущего вида (UI)', () => {
+  test('сводка заполнена, меняется после правки в панели и остаётся компактной', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+
+    // Тёмная тема — фиксированная точка отчёта для подписей заливки.
+    await page.context().addCookies([{ name: 'nuxt-color-mode', value: 'dark', url: BASE_URL }]);
+    await page.goto(`${BASE_URL}/settings`);
+    await waitForHydration(page);
+
+    const section = settingsSection(page, 'settings-appearance-title');
+    await expect(appearanceSummary(page), 'сводка текущего вида').toBeVisible({
+      timeout: 20_000,
+    });
+
+    // ── 1. Значения сводки: «чистые темы» и дефолты, а не пустота ──
+    await expect(
+      summaryChip(page, 'Профиль вида'),
+      'без активного профиля сводка показывает «Чистые темы»',
+    ).toHaveText('Чистые темы');
+    await expect(summaryChip(page, 'Тема'), 'тема — та, что включена').toHaveText('Тёмная');
+    await expect(summaryChip(page, 'Основной цвет'), 'акцент из дефолта').toHaveText('Индиго');
+    await expect(
+      summaryChip(page, 'Заливка полей и её плотность'),
+      'заливка подписана и с плотностью текущей темы',
+    ).toHaveText(/^(Как в теме|Ночь), 100%$/);
+    await expect(summaryChip(page, 'Фон'), 'режим фона').toHaveText(/^Фон: /);
+    await expect(summaryChip(page, 'Шрифт'), 'шрифт продукта').toHaveText('Rubik');
+    await expect(
+      appearanceSummary(page).getByText('черновик'),
+      'пока правок нет, пометки «черновик» тоже нет',
+    ).toHaveCount(0);
+
+    // ── 2. Компактность на десктопе: чипы в строку, а не таблица из шести строк ──
+    //
+    // Меряем не точную высоту блока (она зависит от того, как ужмётся текст), а
+    // две границы: сводка — не колонка строк (6 строк бейджей — это ≥ 200px,
+    // две строки — 64px), а сама панель — короче соседнего «Аккаунта»
+    // (`self-start`): растянутая панель с пустотой внизу и была жалобой.
+    const summaryBox = await measure(appearanceSummary(page));
+    expect(
+      summaryBox.height,
+      `сводка на 1440 — одна-две строки чипов, а не список строк (сейчас ${summaryBox.height}px)`,
+    ).toBeLessThanOrEqual(80);
+
+    const sectionBox = await measure(section);
+    expect(
+      sectionBox.height,
+      `блок «Внешний вид» не растянут по соседу (сейчас ${sectionBox.height}px)`,
+    ).toBeLessThanOrEqual(240);
+
+    const sectionOverflow = await section.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(
+      sectionOverflow.scrollWidth,
+      'в блоке «Внешний вид» нет горизонтального переполнения',
+    ).toBeLessThanOrEqual(sectionOverflow.clientWidth + 1);
+
+    // ── 3. Сводка живая: правка в панели видна сразу и помечена как черновик ──
+    await section.getByRole('button', { name: 'Открыть настройки вида' }).click();
+    const panel = page.locator('section[aria-labelledby="theme-profiles-label"]');
+    await expect(panel, 'кнопка открывает штатную панель вида').toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Основной цвет: Бирюзовый' }).click();
+    await expect(
+      summaryChip(page, 'Основной цвет'),
+      'акцент в сводке следует за панелью — без перезагрузки',
+    ).toHaveText('Бирюзовый');
+    await expect(
+      appearanceSummary(page).getByText('черновик'),
+      'несохранённые правки видны в сводке',
+    ).toBeVisible();
+
+    // Панель закрыта, а черновик остался применённым — сводка его не теряет.
+    await page.keyboard.press('Escape');
+    await expect(panel, 'Escape закрывает панель вида').toBeHidden({ timeout: 10_000 });
+    await expect(summaryChip(page, 'Основной цвет'), 'черновик пережил закрытие панели').toHaveText(
+      'Бирюзовый',
+    );
+
+    // «Отменить правки» — сводка возвращается к сохранённому виду.
+    await section.getByRole('button', { name: 'Открыть настройки вида' }).click();
+    await expect(panel, 'панель открывается повторно').toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Отменить правки' }).click();
+    await expect(summaryChip(page, 'Основной цвет'), 'отмена правок вернула акцент').toHaveText(
+      'Индиго',
+    );
+    await expect(
+      appearanceSummary(page).getByText('черновик'),
+      'после отмены правок пометки «черновик» нет',
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel, 'панель закрыта перед проверкой ширины').toBeHidden({ timeout: 10_000 });
+
+    // ── 4. Смена темы приложения: подписи сводки следуют за ней ──
+    await page.context().addCookies([{ name: 'nuxt-color-mode', value: 'light', url: BASE_URL }]);
+    await page.reload();
+    await waitForHydration(page);
+    await expect(summaryChip(page, 'Тема'), 'светлая тема — в сводке «Светлая»').toHaveText(
+      'Светлая',
+    );
+    await expect(
+      summaryChip(page, 'Заливка полей и её плотность'),
+      'у светлой половины своя подпись заливки (дефолт — «Как в теме»)',
+    ).toHaveText('Как в теме, 100%');
+
+    // ── 5. Мобильная ширина: чипы переносятся, подписи не режутся ──
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await settingsSection(page, 'settings-appearance-title').evaluate(
+      (el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }),
+    );
+    expect(
+      mobileOverflow.scrollWidth,
+      'на 390 блок не выезжает по горизонтали (подписи переносятся)',
+    ).toBeLessThanOrEqual(mobileOverflow.clientWidth + 1);
+    for (const title of ['Профиль вида', 'Тема', 'Шрифт'] as const) {
+      await expect(summaryChip(page, title), `чип «${title}» виден и на 390`).toBeVisible();
+    }
+  });
+
+  // Критерий «сводка показывает имя активного профиля, когда профиль есть»:
+  // первый кейс работает без профиля и видит «Чистые темы», поэтому имя профиля
+  // осталось бы непроверенным. Активный профиль — это cookie `theme_profile`
+  // (id, а не настройки), поэтому связка такая: профиль создаём через API и
+  // ставим cookie до загрузки страницы.
+  test('сводка показывает имя активного профиля и его настройки, а «чистые темы» возвращают дефолты', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    const token = await getAdminToken();
+
+    // Лимит профилей общий для пользователя: если стенд уже полон — честно
+    // пропускаем кейс, а не падаем на 409 и не удаляем чужие профили.
+    const existing = await listThemeProfiles(token);
+    test.skip(
+      existing.items.length >= existing.limit,
+      `на стенде уже ${existing.limit} профиля вида — лимит не даст создать профиль для проверки`,
+    );
+
+    // Имя уникально на прогон: чип должен показать именно его, а не подпись «Чистые темы».
+    const profileName = `e2e сводка ${Date.now().toString(36)}`;
+    let profileId: number | null = null;
+
+    try {
+      const profile = await createThemeProfile(token, profileName, {
+        accent: 'orange',
+        // Обе половины — «как в теме»: тогда подпись заливки не зависит от того,
+        // светлая тема или тёмная, а плотность всё равно видна в чипе (72%).
+        fill: { light: 'theme', dark: 'theme' },
+        fillDensity: { light: 72, dark: 72 },
+        bg: 'pattern',
+        pattern: 'dots',
+        font: 'nunito',
+      });
+      profileId = profile.id;
+
+      await page.setViewportSize(DESKTOP);
+      await loginInBrowser(page);
+
+      // Выбор профиля на устройстве — cookie с одним id: ставим её до загрузки,
+      // чтобы SSR сразу отдал вид по профилю (это же и есть штатный путь выбора).
+      await page.context().addCookies([
+        { name: 'theme_profile', value: String(profile.id), url: BASE_URL },
+      ]);
+      await page.goto(`${BASE_URL}/settings`);
+      await waitForHydration(page);
+
+      await expect(appearanceSummary(page), 'сводка текущего вида').toBeVisible({
+        timeout: 20_000,
+      });
+
+      // ── 1. Профиль: имя активного, а не «Чистые темы» ──
+      await expect(
+        summaryChip(page, 'Профиль вида'),
+        `у активного профиля в чипе его имя («${profileName}»), а не «Чистые темы»`,
+      ).toHaveText(profileName);
+
+      // ── 2. Остальные чипы — настройки этого профиля, а не дефолты продукта ──
+      await expect(summaryChip(page, 'Основной цвет'), 'акцент из профиля').toHaveText(
+        'Оранжевый',
+      );
+      await expect(
+        summaryChip(page, 'Заливка полей и её плотность'),
+        'заливка из профиля вместе с его плотностью',
+      ).toHaveText('Как в теме, 72%');
+      await expect(summaryChip(page, 'Фон'), 'режим фона и узор из профиля').toHaveText(
+        'Фон: Узор, Точки',
+      );
+      await expect(summaryChip(page, 'Шрифт'), 'шрифт из профиля').toHaveText('Nunito');
+      await expect(
+        appearanceSummary(page).getByText('черновик'),
+        'сохранённый профиль — это не черновик',
+      ).toHaveCount(0);
+
+      // ── 3. Сводка живая: «Вернуть чистые темы» в штатной панели меняет и её ──
+      const section = settingsSection(page, 'settings-appearance-title');
+      await section.getByRole('button', { name: 'Открыть настройки вида' }).click();
+      const panel = page.locator('section[aria-labelledby="theme-profiles-label"]');
+      await expect(panel, 'кнопка открывает штатную панель вида').toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(panel, 'панель видит профиль с сервера (список из API)').toContainText(
+        profileName,
+      );
+
+      await page.getByRole('button', { name: 'Вернуть чистые темы' }).click();
+      await expect(
+        summaryChip(page, 'Профиль вида'),
+        'без активного профиля снова «Чистые темы»',
+      ).toHaveText('Чистые темы');
+      await expect(summaryChip(page, 'Основной цвет'), 'акцент вернулся к дефолту').toHaveText(
+        'Индиго',
+      );
+      await expect(summaryChip(page, 'Шрифт'), 'шрифт вернулся к дефолту').toHaveText('Rubik');
+    } finally {
+      // Профиль — данные прогона: убираем даже после упавшей проверки.
+      if (profileId !== null) await deleteThemeProfile(token, profileId);
+    }
   });
 });
 

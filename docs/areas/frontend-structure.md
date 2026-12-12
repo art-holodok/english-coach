@@ -13,7 +13,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 добавление, правка, удаление) — `docs/areas/lexemes.md`; раздел «Занятия»:
 `/chat` (список занятий) и `/chat/:id` (чат с репетитором, стриминг ответа,
 панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика) — `docs/areas/chat.md`.
-Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, вход в панель вида) —
+Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, сводка вида
++ вход в панель вида) —
 без отдельного doc-файла: данные и API — `docs/areas/cards.md`/`chat.md`/`llm.md`, на этой
 странице только их общий экран.
 Авторизация — JWT в httpOnly cookie (`auth_token`), обратно-совместимая с Bearer.
@@ -72,7 +73,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeExtractionDialog, LexemeCandidates
-│   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm — блоки экрана /settings
+│   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
 │   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
@@ -519,9 +520,23 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   контрол стоит рядом с режимом в блоке «Занятия» и существует в одном месте;
   в «Моделях» его нет намеренно (два селекта одной настройки разъезжались бы по
   значению). `PATCH` частичный: смена модели не сбрасывает режим и наоборот.
-  «Внешний вид» — только кнопка «Открыть настройки вида»: она поднимает общий
+  «Внешний вид» — компактная **сводка** текущего вида
+  (`components/settings/AppearanceSummary.vue`: профиль или «Чистые темы», тема,
+  акцент, заливка + плотность, фон, шрифт, бейдж «черновик» при несохранённых
+  правках) и кнопка «Открыть настройки вида»: она поднимает общий
   `useState('theme:panel-open')`, который читает штатная `ThemePanel` в шапке
-  (контролы вида здесь не дублируются). Если в ответе нет секции `llm` (старый
+  (контролы вида здесь не дублируются). Сводка только читает состояние
+  (`useThemeProfile` → `useState`, заполнен SSR), поэтому обновляется без
+  запросов — в том числе после закрытия панели; подписи — из
+  `utils/theme-tune.ts` (`ACCENT_LABELS`, `FILL_LABELS`, `BG_MODE_LABELS`,
+  `PATTERN_LABELS`, `FONT_LABELS`, `bgColorLabel`, `fillDensityOf` — плотность
+  для текущей половины), своих копий в странице нет.
+  Форма — чипы `flex flex-wrap` (`UBadge size="lg"` — 14px, потому что несут
+  значение: `ui.badge` глобально остаётся 12px для меток, `DESIGN.md` §3), а не
+  таблица строк: на 1440 высота секции 167–201px, на 390 — 224–258px, подписи
+  переносятся, горизонтального скролла нет; у секции `self-start`, чтобы она не
+  растягивалась по высоте соседнего «Аккаунта».
+  Если в ответе нет секции `llm` (старый
   бэкенд), страница не падает в 500: блок «Модели» показывает `UAlert` +
   «Повторить», в «Занятиях» вместо селекта — пояснение, остальное добирается из
   `emptySettings()`.
