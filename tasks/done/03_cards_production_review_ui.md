@@ -86,3 +86,15 @@
 - Ручной сценарий: слово «mortgage» → ответ «a loan to buy a house» → предложение `easy`,
   «по смыслу верно»; ответ «asdf» → `again`, «не про то»; подтверждение пишет одну оценку и
   карточка уходит из очереди до следующего срока.
+
+---
+
+## Реализация (batch, 2026-12-13)
+
+- **Что сделано**: третий режим `production` в `useCardsMode` (cookie `cards-mode`, SSR без прыжка, `CARDS_MODE_OPTIONS` — один источник); на `/cards` свитч заменён сегментом из трёх кнопок (`role="group"`, `aria-pressed`, `size="lg"`); новый `ProductionAnswer.vue` — слово + контекст на обороте скрыт, `UTextarea` ≤2000 со счётчиком, «Проверить», `Enter` = проверка, `Shift+Enter` = перенос; блок результата — близость словами («по смыслу верно / частично верно / не про то»), `feedback`, ошибки строкой «тема · как было → как надо» (подпись из `GET /api/progress/topics`); `RatingButtons` предвыбирает предложение модели («Подтвердить: X») + три остальные, итог уходит `POST /api/reviews` с `mode='production'`, `answer` и `llmRating` только при расхождении; лимит `productionRemaining===0` объясняется по-человечески с кнопками возврата в другие режимы, `429 production_limit` перехватывается отдельно; деградация `503`/`llm_unavailable` — алерт, текст ответа сохраняется, повторная отправка доступна; `answerStale` считается по `answer.trim()`; `answer`/`grade` сбрасываются при смене карточки; новое правило `DESIGN.md` §5 (взаимоисключающий выбор из 3+ — сегмент, не свитчи).
+- **Файлы**: `apps/frontend/app/pages/cards/index.vue`, `apps/frontend/app/components/cards/{ProductionAnswer.vue,RatingButtons.vue,ReviewCard.vue}`, `apps/frontend/app/composables/useCardsMode.ts`, `apps/frontend/app/utils/{cards,progress}.ts`, `apps/frontend/app/pages/design.vue`, `DESIGN.md`, `docs/areas/{cards,frontend-structure}.md`, `docs/testing.md`, `docs/tutor/*`, `e2e/tests/cards-production-ui.spec.ts`, `e2e/tests/cards-srs.spec.ts`.
+- **Вид**: PASS (средний уровень, 12 конфигураций design-check + production-состояние 5 конфигураций: axe 0 critical/serious, скролл 0, зоны ≥36px 0 нарушений, обе темы AA, SSR без прыжка). Перенос сегмента 2+1 на 390 разрешён `DESIGN.md` §5.
+- **E2E**: `cards-production-ui.spec.ts` (5 кейсов), `cards-srs.spec.ts`, `cards-production.spec.ts`, `settings.spec.ts` — 23 passed, 0 failed, 3 skipped (модельные сценарии без фейкового LLM). Одно падение было в предпосылке теста (`Shift+Enter` не делает разбор устаревшим) — поправлена спека.
+- **Docs**: обновлены (`DESIGN.md` §5, `docs/areas/{cards,frontend-structure}.md`, `docs/testing.md`, `docs/tutor/{10-decisions,90-state}.md`).
+- **Коммит**: `732d8d0`.
+- **Проверка**: `vue-tsc --noEmit` — 0 ошибок; e2e 23 passed. Dev-стенд после приёмки возвращён к дефолтам (`newPerDay: 10`, `productionPerDay: 5`).

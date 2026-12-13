@@ -17,7 +17,8 @@ import type {
   LexemeProgress,
   LexemeStatus,
 } from '~/utils/lexemes';
-import type { CardOption, QueueCard } from '~/utils/cards';
+import { CARDS_MODE_OPTIONS, type CardsMode } from '~/composables/useCardsMode';
+import type { CardOption, ProductionGrade, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
 import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
@@ -328,6 +329,29 @@ const demoQueueCard: QueueCard = {
 };
 
 const demoChoiceChosen = ref<string | null>(null);
+
+/* Продукция (D26): ответ владельца и готовый разбор модели. Проверки на витрине
+   нет (кнопка ничего не отправляет): показываем вид результата — близость
+   словами, обратную связь и список ошибок «тема · как было → как надо». */
+const demoCardsMode = ref<CardsMode>('production');
+const demoProductionAnswer = ref('money you borrow from a bank to buy a house');
+
+const demoProductionGrade: ProductionGrade = {
+  suggestedRating: 'good',
+  closeness: 0.8,
+  feedback: 'Мысль верная: это действительно заём на покупку жилья. Замените borrow на take out — так говорят про ипотеку.',
+  errors: [
+    {
+      topicCode: 'collocations',
+      excerpt: 'borrow from a bank',
+      correction: 'take out a loan from a bank',
+      confidence: 0.8,
+    },
+  ],
+};
+
+/** Подписи тем к образцу: на витрине справочник не запрашивается. */
+const demoTopicLabels: Record<string, string> = { collocations: 'словосочетания' };
 
 /* ── Занятия с репетитором: образцы ленты, композера и профиля ─────────────
    Новые элементы раздела «Занятия» (задача `chat_sessions_profile`). Витрина
@@ -1121,8 +1145,9 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
       <h2 class="text-lg font-medium text-highlighted">Карточки повторения</h2>
       <p class="max-w-2xl text-sm text-muted">
         Образцы раздела «Карточки»: одна карточка в двух состояниях (лицо и оборот),
-        четыре кнопки оценки с интервалами FSRS и четыре варианта ответа — до и после
-        выбора. Интервалы считает сервер, кнопки и варианты подписаны клавишами
+        четыре кнопки оценки с интервалами FSRS, четыре варианта ответа — до и после
+        выбора, режим «Своими словами» с разбором модели и сегмент из трёх режимов.
+        Интервалы считает сервер, кнопки и варианты подписаны клавишами
         <code class="font-mono text-xs">1–4</code>; «Показать ответ» и «Далее» — <code class="font-mono text-xs">Space</code>.
       </p>
 
@@ -1186,36 +1211,44 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
         </div>
 
         <div class="space-y-3 rounded-xl border border-default p-4">
-          <p class="text-xs uppercase tracking-wider text-muted">Переключатели экрана</p>
-          <USwitch
-            :model-value="false"
-            label="С выбором ответа"
-            description="Четыре варианта перевода вместо самооценки"
-            size="lg"
+          <p class="text-xs uppercase tracking-wider text-muted">Своими словами (продукция)</p>
+          <CardsProductionAnswer
+            v-model="demoProductionAnswer"
+            :grade="demoProductionGrade"
+            :topic-labels="demoTopicLabels"
           />
+          <CardsRatingButtons :options="demoOptions" suggested="good" />
+          <p class="text-xs text-muted">
+            Предложение модели предвыбрано («Подтвердить: Good»), рядом — остальные три:
+            итоговая оценка всегда за владельцем. Нажимать не нужно: на витрине запросов нет.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Режим повторения</p>
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Режим повторения (образец)">
+            <UButton
+              v-for="option in CARDS_MODE_OPTIONS"
+              :key="option.value"
+              color="neutral"
+              :variant="demoCardsMode === option.value ? 'soft' : 'outline'"
+              size="lg"
+              :icon="option.icon"
+              :aria-pressed="demoCardsMode === option.value"
+              @click="demoCardsMode = option.value"
+            >
+              {{ option.label }}
+            </UButton>
+          </div>
           <USwitch
             :model-value="true"
-            label="С выбором ответа (включено)"
+            label="Свитч для пары «да/нет»"
+            description="Режимы повторения взаимоисключающие — им нужен сегмент, а свитч остаётся для включения/выключения"
             size="lg"
           />
-          <div class="flex flex-wrap items-center gap-2">
-            <UTooltip text="Появится вместе с репетитором (LLM)">
-              <UButton
-                icon="i-lucide-pen-line"
-                color="neutral"
-                variant="ghost"
-                size="lg"
-                aria-disabled="true"
-                class="cursor-not-allowed opacity-60"
-              >
-                Определение своими словами
-              </UButton>
-            </UTooltip>
-            <span class="text-xs text-muted">появится вместе с репетитором (LLM)</span>
-          </div>
           <p class="text-xs text-muted">
-            Продукция («объясни своими словами») до появления LLM-грейдера неактивна:
-            кнопка видна, но за ней нет ни запроса, ни действия.
+            Три режима — один сегмент (`role="group"` + `aria-pressed`): свитчи могли бы
+            оказаться включёнными одновременно. На узком экране кнопки переносятся на вторую строку.
           </p>
         </div>
       </div>

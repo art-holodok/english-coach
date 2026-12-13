@@ -71,7 +71,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю»: только представление, данные — пропом `stats`
 │   │   ├── today/              # Главная по макету: Dashboard (данные), Greeting, Stats, Plan, Sessions, Word, WeakSpots
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
-│   │   ├── cards/              # ReviewCard, RatingButtons, ChoiceOptions, SettingsPanel
+│   │   ├── cards/              # ReviewCard (в т.ч. contextOnFront), RatingButtons (предложение модели), ChoiceOptions, ProductionAnswer (поле и разбор), SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeExtractionDialog, LexemeCandidates
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
@@ -81,7 +81,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
 │   │   ├── useBranding.ts      # useAsyncData + useHead (title/favicon, SSR)
 │   │   ├── useReaderPrefs.ts   # Типографика читалки в cookie `reading-prefs` (SSR без мигания)
-│   │   ├── useCardsMode.ts     # Режим повторения в cookie `cards-mode` (`self` / `choice`)
+│   │   ├── useCardsMode.ts     # Режим повторения в cookie `cards-mode` (`self` / `choice` / `production`), `CARDS_MODE_OPTIONS` — сегмент на /cards и витрине
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
@@ -93,9 +93,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики), lexemeKey(), кандидаты лексики из занятия и тексты ошибок извлечения
 │   │   ├── translation.ts      # POST /api/translate: типы, ключ и клиентский кэш переводов сессии (предложение/абзац)
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
-│   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /settings + подписи оценок, cardFront/cardBack
+│   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
-│   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*`, подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
+│   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
@@ -504,10 +504,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`,
   словарь и поповер — `docs/areas/lexemes.md`, перевод предложения/абзаца —
   `docs/areas/llm.md` §«Перевод фрагмента».
-- **Раздел «Карточки»:** `/cards` — одна карточка за раз, режимы `self`/`choice`,
-  счётчики дня, лимит новых в слайд-овере. Данные — `useAsyncData('cards-queue')`,
-  режим — cookie `cards-mode` (`useCardsMode`), интервалы FSRS и счётчики приходят
-  готовыми с сервера. API, модель и состояния экрана — `docs/areas/cards.md`.
+- **Раздел «Карточки»:** `/cards` — одна карточка за раз, режимы `self`/`choice`/
+  `production` одним сегментом кнопок (`CARDS_MODE_OPTIONS`; `DESIGN.md` §5 — сегмент,
+  а не свитчи), счётчики дня, лимит новых в слайд-овере. Данные —
+  `useAsyncData('cards-queue')`, режим — cookie `cards-mode` (`useCardsMode`, SSR без
+  мигания), интервалы FSRS и счётчики приходят готовыми с сервера. Продукция (D26):
+  `ProductionAnswer` (поле + разбор модели) и `RatingButtons` с предвыбранным
+  предложением; текст ответа и разбор живут на странице, при `503`/лимите экран
+  деградирует, а не теряет написанное. API, модель и состояния экрана —
+  `docs/areas/cards.md`.
 - **Раздел «Словарь»:** `/dictionary` — счётчики (всего/новые/в повторении/освоенные),
   поиск с debounce 250 мс, фильтры по статусу и источнику, сортировка; состояние —
   в query-параметрах URL (`q`, `status`, `source`, `sort`), данные — один

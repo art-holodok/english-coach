@@ -10,8 +10,14 @@
 /** Оценка FSRS. */
 export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
 
-/** Сценарий ответа: сам себя оценил или выбрал вариант. */
-export type ReviewMode = 'self' | 'choice';
+/**
+ * Сценарий ответа: сам себя оценил, выбрал вариант или написал определение
+ * своими словами (`production`, D26).
+ */
+export type ReviewMode = 'self' | 'choice' | 'production';
+
+/** Предел письменного ответа в продукции (символы) — как `REVIEW_ANSWER_MAX` в API. */
+export const REVIEW_ANSWER_MAX = 2000;
 
 /** Направление карточки: слово → перевод или перевод → слово. */
 export type CardDirection = 'word_tr' | 'tr_word';
@@ -53,6 +59,10 @@ export interface DayCounters {
   newRemaining: number;
   done: number;
   newPerDay: number;
+  /** Дневной лимит продуктивных карточек (из настроек, `0` — выключено). */
+  productionPerDay: number;
+  /** Сколько продуктивных карточек ещё можно оценить сегодня. */
+  productionRemaining: number;
 }
 
 /** Ответ `GET /api/cards/queue`. */
@@ -60,6 +70,34 @@ export interface CardsQueue extends DayCounters {
   /** Ближайшее будущее повторение (ISO) — для пустого экрана. */
   nextDueAt: string | null;
   cards: QueueCard[];
+}
+
+/**
+ * Ошибка письма, найденную моделью в ответе владельца (D26/D29).
+ *
+ * `excerpt` — дословный кусок **из ответа владельца** (сервер его вырезает из
+ * текста, а не берёт из фантазии модели), `topicCode` — код из справочника тем
+ * (`GET /api/progress/topics` даёт подписи по-русски).
+ */
+export interface ProductionErrorHit {
+  topicCode: string;
+  excerpt: string;
+  correction: string;
+  confidence: number;
+}
+
+/**
+ * Ответ `POST /api/reviews/production` — **предложение** модели по смыслу.
+ *
+ * Ручка ничего не пишет: `suggestedRating` — то, что владелец подтвердит или
+ * переоценит; `closeness` (0..1) на экране переводится в слова
+ * (`closenessLabel`) — цифра «0,62» владельцу ничего не говорит.
+ */
+export interface ProductionGrade {
+  suggestedRating: ReviewRating;
+  closeness: number;
+  feedback: string;
+  errors: ProductionErrorHit[];
 }
 
 /** Ответ `POST /api/reviews`. */
@@ -170,6 +208,28 @@ export const RATING_COLORS: Record<ReviewRating, 'error' | 'warning' | 'success'
 };
 
 /**
+ * Близость ответа по смыслу — словами, а не числом.
+ *
+ * Порогов три, по той же шкале, что у оценки модели (0 — совсем не про то,
+ * 1 — полностью верно): «по смыслу верно» ≥ 0.75, «частично верно» ≥ 0.4,
+ * иначе «не про то». Владельцу показываем фразу: «0.62» ничего не объясняет.
+ */
+export function closenessLabel(closeness: number): string {
+  if (!Number.isFinite(closeness)) return 'без оценки';
+  if (closeness >= 0.75) return 'по смыслу верно';
+  if (closeness >= 0.4) return 'частично верно';
+  return 'не про то';
+}
+
+/** Роль цвета для бейджа близости: та же шкала, что `closenessLabel`. */
+export function closenessColor(closeness: number): 'success' | 'warning' | 'error' | 'neutral' {
+  if (!Number.isFinite(closeness)) return 'neutral';
+  if (closeness >= 0.75) return 'success';
+  if (closeness >= 0.4) return 'warning';
+  return 'error';
+}
+
+/**
  * Лицо карточки.
  *
  * `word_tr` — слово, `tr_word` — перевод. В режиме выбора ответа вопрос всегда
@@ -224,5 +284,15 @@ export function correctChoice(card: QueueCard): string {
  * быть та же форма (иначе шаблон падал бы на `undefined`).
  */
 export function emptyCardsQueue(): CardsQueue {
-  return { due: 0, newTotal: 0, newRemaining: 0, done: 0, newPerDay: 0, nextDueAt: null, cards: [] };
+  return {
+    due: 0,
+    newTotal: 0,
+    newRemaining: 0,
+    done: 0,
+    newPerDay: 0,
+    productionPerDay: 0,
+    productionRemaining: 0,
+    nextDueAt: null,
+    cards: [],
+  };
 }

@@ -18,6 +18,19 @@ export type ProgressTrend = 'up' | 'down' | 'flat';
 /** Статус темы: проблема / улучшается / закрыто. */
 export type TopicStatus = 'problem' | 'improving' | 'closed';
 
+/**
+ * Тема справочника (`GET /api/progress/topics`).
+ *
+ * Нужна там, где сервер отдаёт код темы, а владельцу нужны слова: журнал
+ * ошибок, отработки и разбор продуктивного ответа (`/cards`, D26).
+ */
+export interface ErrorTopicRef {
+  code: string;
+  labelRu: string;
+  weight: number;
+  active: boolean;
+}
+
 /** Тема в фокусе (`GET /api/progress/focus`). */
 export interface FocusTopic {
   code: string;

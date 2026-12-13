@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
-import { useCardsMode } from '~/composables/useCardsMode';
+import { CARDS_MODE_OPTIONS, useCardsMode } from '~/composables/useCardsMode';
 import { formatDateTime } from '~/utils/datetime';
+import type { ErrorTopicRef } from '~/utils/progress';
 import {
   REVIEW_RATINGS,
   backLabel,
@@ -13,6 +14,7 @@ import {
   frontLabel,
   hasChoices,
   type CardsQueue,
+  type ProductionGrade,
   type QueueCard,
   type ReviewMode,
   type ReviewRating,
@@ -22,11 +24,18 @@ import {
 /**
  * /cards — экран повторения.
  *
- * Что здесь происходит: одна карточка за раз. В режиме самооценки — «Показать
- * ответ», затем четыре кнопки с интервалами FSRS. В режиме выбора — четыре
- * варианта перевода. Оценку применяет сервер (`POST /api/reviews`), интервалы и
- * счётчики дня тоже приходят с сервера: клиент ничего не считает про FSRS и не
- * форматирует даты (иначе SSR/браузер разойдутся, `DESIGN.md` §8).
+ * Что здесь происходит: одна карточка за раз, и три режима ответа (`DESIGN.md`,
+ * `useCardsMode`):
+ *  - «Самооценка» — «Показать ответ», затем четыре кнопки с интервалами FSRS;
+ *  - «С выбором» — четыре варианта перевода;
+ *  - «Своими словами» (продукция, D26) — владелец пишет определение слова,
+ *    модель `POST /api/reviews/production` предлагает оценку по смыслу вместе с
+ *    близостью, обратной связью и ошибками, а итоговую оценку ставит он сам
+ *    (`POST /api/reviews` с `mode = 'production'`).
+ *
+ * Оценку применяет сервер, интервалы и счётчики дня тоже приходят с сервера:
+ * клиент ничего не считает про FSRS и не форматирует даты (иначе SSR/браузер
+ * разойдутся, `DESIGN.md` §8).
  *
  * Состояние экрана — из одного `useAsyncData` (без копий в `ref` + `watch`):
  * `answeredIds` хранит только «что оценено в этой сессии», поэтому карточка
@@ -34,10 +43,15 @@ import {
  * убирается из списка и она возвращается. Очередь перезапрашивается после
  * каждого ответа — счётчики дня приходят свежими с сервера.
  *
+ * Текст продуктивного ответа и разбор модели живут здесь же, а не в компоненте:
+ * при ошибке сети модель недоступна, но написанное не должно пропасть.
+ *
  * Клавиатура (`DESIGN.md` §3 — через `defineShortcuts`): `Space`/`Enter` —
- * показать ответ / далее, `1–4` — оценка в самооценке и выбор варианта в режиме
- * выбора, `Esc` — закрыть настройки. `layoutIndependent` — чтобы работало и на
- * русской раскладке (сравнение по физической клавише).
+ * показать ответ / проверить / подтвердить оценку модели, `1–4` — оценка в
+ * самооценке и выбор варианта в режиме выбора, `Esc` — закрыть настройки.
+ * `layoutIndependent` — чтобы работало и на русской раскладке (сравнение по
+ * физической клавише). Пока фокус в поле ответа, `defineShortcuts` выключает их
+ * сам (`usingInput`) — иначе цифры и пробел ломали бы набор текста.
  */
 definePageMeta({ middleware: ['auth', 'shell'] });
 
@@ -49,7 +63,18 @@ const { title: brandTitle } = useBranding();
 useHead({ title: computed(() => `Карточки · ${brandTitle.value}`) });
 
 const api = useApi();
-const { mode, withChoice } = useCardsMode();
+const { mode, setMode } = useCardsMode();
+
+/**
+ * Режимы повторения — один выбор из трёх, а не два свитча.
+ *
+ * `DESIGN.md` §5: сегмент из кнопок-пилюль (зона ≥ 36×36, `size="lg"`),
+ * выбранный — `soft`, остальные — `outline` (тот же паттерн, что у режима
+ * занятия на `/settings`); `aria-pressed` говорит скринридеру, что это
+ * переключатель. Свитчей два не делаем: они могли бы включиться «вместе».
+ * Подписи и иконки — `CARDS_MODE_OPTIONS` (тот же список на витрине `/design`).
+ */
+const modeOptions = CARDS_MODE_OPTIONS;
 
 const { data, status, refresh, error: fetchError } = await useAsyncData<CardsQueue>(
   'cards-queue',
@@ -61,10 +86,32 @@ const { data, status, refresh, error: fetchError } = await useAsyncData<CardsQue
       newRemaining: 0,
       done: 0,
       newPerDay: 10,
+      productionPerDay: 0,
+      productionRemaining: 0,
       nextDueAt: null,
       cards: [],
     }),
   },
+);
+
+/**
+ * Справочник тем — чтобы ошибки модели были подписаны словами, а не кодами.
+ *
+ * Сервер (`POST /api/reviews/production`) отдаёт только `topicCode`. Без
+ * справочника ошибка не теряется — показываем код (так видно, что подписи не
+ * пришли, вместо пустого места).
+ *
+ * Запрос идёт только когда нужен (режим продукции): в самооценке и узнавании
+ * лишний запрос к серверу ни к чему. Переключили режим на клиенте — догружаем.
+ */
+const { data: topicList, refresh: refreshTopics } = await useAsyncData<ErrorTopicRef[]>(
+  'error-topics',
+  () => api.request<ErrorTopicRef[]>('/progress/topics'),
+  { default: (): ErrorTopicRef[] => [], immediate: mode.value === 'production' },
+);
+
+const topicLabels = computed<Record<string, string>>(() =>
+  Object.fromEntries((topicList.value ?? []).map((topic) => [topic.code, topic.labelRu])),
 );
 
 /* ───────────────────────── данные экрана ───────────────────────── */
@@ -126,6 +173,12 @@ interface ReviewFailure {
   message: string;
   /** Была ли открыта сторона ответа — карточку возвращаем в том же виде. */
   revealed: boolean;
+  /** Продукция: текст ответа — не теряется даже при ошибке записи. */
+  answer?: string;
+  /** Продукция: разбор модели — чтобы не проверять ответ второй раз. */
+  grade?: ProductionGrade | null;
+  /** Продукция: предложение модели, если владелец его переоценил. */
+  llmRating?: ReviewRating;
 }
 
 const failure = ref<ReviewFailure | null>(null);
@@ -137,13 +190,105 @@ const settingsOpen = ref(false);
 /** Режим выбора применим к текущей карточке: нужны 4 варианта с сервера. */
 const choiceMode = computed(() => mode.value === 'choice' && hasChoices(current.value));
 
-/** Вопрос режима выбора — всегда слово (варианты — переводы). */
-const prompt = computed(() => (current.value ? choicePrompt(current.value) : ''));
+/** Режим продукции (`production`, D26). */
+const productionMode = computed(() => mode.value === 'production');
+
+/* ───────────────────────── состояние продукции ───────────────────────── */
+
+/**
+ * Определение слова своими словами.
+ *
+ * Живёт на странице, а не в компоненте: если модель недоступна, написанное не
+ * должно пропасть. Сбрасывается только при смене карточки — ответ относится к
+ * конкретному слову и не переносится на следующее.
+ */
+const answer = ref('');
+/** Разбор модели (предложение оценки, близость, ошибки). */
+const grade = ref<ProductionGrade | null>(null);
+/** Какой текст проверяли: если его поправили, разбор устарел. */
+const checkedAnswer = ref('');
+/** Идёт запрос к модели. */
+const checking = ref(false);
+/**
+ * Неудачная проверка. «Лимит» и «модель недоступна» — разные сообщения: первое
+ * говорит «вернитесь завтра», второе — «попробуйте позже», и путать их нельзя.
+ */
+const gradeError = ref<{ kind: 'limit' | 'llm' | 'other'; message: string } | null>(null);
+
+/** Дневной лимит продукции — из счётчиков очереди (сервер считает его сам). */
+const productionPerDay = computed(() => data.value?.productionPerDay ?? 0);
+const productionRemaining = computed(() => data.value?.productionRemaining ?? 0);
+
+/** Лимит исчерпан: вместо поля — объяснение и возврат к узнаванию. */
+const productionLimitReached = computed(
+  () => productionMode.value && productionRemaining.value <= 0,
+);
+
+/**
+ * Объяснение лимита — то же, что говорит сервер (`429 production_limit`), но
+ * своими словами и с «что делать». Ноль в настройках — это выключенная
+ * продукция, а не «сегодня не осталось»: сообщения разные.
+ */
+const productionLimitMessage = computed(() =>
+  productionPerDay.value > 0
+    ? `Продуктивных повторов на сегодня не осталось — ${productionPerDay.value} из ${productionPerDay.value}. Вернитесь завтра или повторите карточку в режиме самооценки.`
+    : 'Продуктивные повторы выключены в настройках — повторите карточку в режиме самооценки или выбора.',
+);
+
+/** Ответ поправили после проверки: разбор ниже относится к прежнему тексту. */
+const answerStale = computed(
+  () => Boolean(grade.value) && answer.value.trim() !== checkedAnswer.value,
+);
+
+/** Режим выбора: вопрос — всегда слово (варианты — переводы). */
+const choicePromptText = computed(() => (current.value ? choicePrompt(current.value) : ''));
+
+/**
+ * Что показать на карточке: у каждого режима своё лицо и оборот.
+ *
+ * Продукция показывает **слово и контекст**, оборот скрыт (`contextOnFront`):
+ * владелец пишет определение по памяти, а перевод видеть нельзя.
+ */
+const cardView = computed(() => {
+  const card = current.value;
+  if (!card) return null;
+
+  if (productionMode.value) {
+    return {
+      front: card.lexeme.text,
+      back: cardBack(card),
+      frontLabel: 'Слово',
+      backLabel: backLabel(card),
+      revealed: false,
+      contextOnFront: true,
+    };
+  }
+
+  if (choiceMode.value) {
+    return {
+      front: choicePromptText.value,
+      back: correctChoice(card),
+      frontLabel: 'Слово',
+      backLabel: 'Перевод',
+      revealed: choiceState.value !== null,
+      contextOnFront: false,
+    };
+  }
+
+  return {
+    front: cardFront(card),
+    back: cardBack(card),
+    frontLabel: frontLabel(card),
+    backLabel: backLabel(card),
+    revealed: revealed.value,
+    contextOnFront: false,
+  };
+});
 
 /**
  * Сменилась карточка — начинаем с «лица». Исключение — та же карточка вернулась
- * после ошибки записи (`rollback`): тогда восстанавливаем открытый ответ и
- * оставляем ошибку с «Повторить» на месте.
+ * после ошибки записи (`rollback`): тогда восстанавливаем открытый ответ (и
+ * разбор модели в продукции) и оставляем ошибку с «Повторить» на месте.
  */
 watch(
   () => current.value?.id,
@@ -153,6 +298,9 @@ watch(
       if (failed.cardId === id) {
         revealed.value = failed.revealed;
         choiceState.value = null;
+        answer.value = failed.answer ?? '';
+        grade.value = failed.grade ?? null;
+        checkedAnswer.value = (failed.answer ?? '').trim();
         return;
       }
       // Очередь на миг опустела (последняя карточка ушла из неё оптимистично):
@@ -163,6 +311,7 @@ watch(
     }
     revealed.value = false;
     choiceState.value = null;
+    resetProduction();
   },
 );
 
@@ -171,10 +320,19 @@ watch(
  * уходим к следующей карточке: иначе то же слово можно было бы оценить второй
  * раз подряд (в режиме самооценки). Незаписанный ответ (ошибка сети) не трогаем:
  * у него есть «Повторить», и переключение режима не должно его выбрасывать.
+ *
+ * Разбор модели при смене режима снимаем (он принадлежит продукции), а
+ * написанный текст оставляем: владелец мог уйти в самооценку из-за недоступной
+ * модели и вернуться.
  */
 watch(mode, () => {
   if (reviewError.value) return;
   revealed.value = false;
+  grade.value = null;
+  checkedAnswer.value = '';
+  gradeError.value = null;
+  // Подписи тем нужны только здесь — догружаем при входе в продукцию.
+  if (productionMode.value && !(topicList.value?.length ?? 0)) void refreshTopics();
   if (choiceState.value && current.value) void nextCard();
 });
 
@@ -186,6 +344,16 @@ function advance(id: number): void {
   revealed.value = false;
   choiceState.value = null;
   failure.value = null;
+  // Ответ и разбор принадлежат карточке: на следующее слово они не переезжают.
+  resetProduction();
+}
+
+/** Сброс продуктивного ответа: новое слово — чистый лист. */
+function resetProduction(): void {
+  answer.value = '';
+  grade.value = null;
+  checkedAnswer.value = '';
+  gradeError.value = null;
 }
 
 /** Ошибка записи: карточка возвращается в очередь (ошибку ставит вызывающий). */
@@ -198,12 +366,13 @@ async function sendReview(
   card: QueueCard,
   rating: ReviewRating,
   reviewMode: ReviewMode,
+  extra: { answer?: string; llmRating?: ReviewRating } = {},
 ): Promise<string | null> {
   sending.value = true;
   try {
     await api.request<ReviewResponse>('/reviews', {
       method: 'POST',
-      body: { cardId: card.id, rating, mode: reviewMode },
+      body: { cardId: card.id, rating, mode: reviewMode, ...extra },
     });
     return null;
   } catch (e: any) {
@@ -230,8 +399,7 @@ async function rateSelf(rating: ReviewRating): Promise<void> {
   await refresh();
 }
 
-/** Выбор варианта: показываем разбор, карточку меняем по «Далее». */
-async function chooseOption(choice: string): Promise<void> {
+/** Выбор варианта: показываем разбор, карточку меняем по «Далее». */async function chooseOption(choice: string): Promise<void> {
   const card = current.value;
   if (!card || !choiceMode.value || choiceState.value || sending.value) return;
 
@@ -275,6 +443,20 @@ async function retrySend(): Promise<void> {
     return;
   }
 
+  // Продукция: тот же текст ответа, тот же разбор и та же итоговая оценка.
+  if (failed.mode === 'production') {
+    const message = await sendReview(card, failed.rating, 'production', {
+      answer: (failed.answer ?? '').trim() || undefined,
+      llmRating: failed.llmRating,
+    });
+    if (message) {
+      failure.value = { ...failed, message };
+      return;
+    }
+    await refresh();
+    return;
+  }
+
   // Самооценка: тем же путём, что и первый ответ — карточка уйдёт из очереди
   // сразу, а при новой ошибке вернётся вместе с алертом.
   revealed.value = failed.revealed;
@@ -290,6 +472,113 @@ async function nextCard(): Promise<void> {
   await refresh();
 }
 
+/* ───────────────────────── продукция: проверка и оценка ───────────────────────── */
+
+/**
+ * «Проверить» — `POST /api/reviews/production`. Ручка только **предлагает**
+ * оценку: FSRS она не двигает, поэтому отказ модели не блокирует карточку.
+ *
+ * Ошибки разбираем по-разному (`cards.controller.ts`):
+ *  - `429 production_limit` — лимит дня, это не «ошибка»: объясняем и обновляем
+ *    счётчики (очередь покажет `productionRemaining = 0`);
+ *  - `503` / `llm_unavailable` — репетитора нет: текст ответа остаётся в поле,
+ *    отправку можно повторить, узнавание в это время работает;
+ *  - всё остальное — общий алерт с текстом сервера.
+ */
+async function checkAnswer(): Promise<void> {
+  const card = current.value;
+  const text = answer.value.trim();
+  if (!card || !text || checking.value || sending.value) return;
+  if (productionLimitReached.value) return;
+
+  checking.value = true;
+  gradeError.value = null;
+
+  try {
+    const result = await api.request<ProductionGrade>('/reviews/production', {
+      method: 'POST',
+      body: { cardId: card.id, answer: text },
+    });
+    // Пока ждали модель, карточка или режим могли смениться — чужой разбор не
+    // показываем: он про другое слово.
+    if (current.value?.id !== card.id || !productionMode.value) return;
+    grade.value = result;
+    checkedAnswer.value = text;
+  } catch (e: any) {
+    const status = e?.status ?? e?.statusCode ?? e?.response?.status;
+    const code = e?.data?.code;
+    if (current.value?.id !== card.id) return;
+
+    if (code === 'production_limit' || status === 429) {
+      gradeError.value = { kind: 'limit', message: productionLimitMessage.value };
+      // Счётчики приходят с сервера: без обновления экран показывал бы остаток,
+      // которого уже нет.
+      await refresh();
+      return;
+    }
+
+    if (code === 'llm_unavailable' || code === 'llm_no_key' || status === 503) {
+      gradeError.value = {
+        kind: 'llm',
+        message:
+          'Репетитор сейчас недоступен — попробуйте позже или повторите карточку в режиме самооценки. Ответ сохранён: его можно отправить ещё раз.',
+      };
+      return;
+    }
+
+    gradeError.value = {
+      kind: 'other',
+      message: e?.data?.message || 'Не удалось проверить ответ — попробуйте ещё раз',
+    };
+  } finally {
+    checking.value = false;
+  }
+}
+
+/**
+ * Итоговая оценка в продукции (право переоценки, D26).
+ *
+ * Подтвердил предложение модели — `llmRating` не нужен (сервер запишет то, что
+ * предложил градер); переоценил — отправляем его отдельным полем, чтобы в
+ * строке `reviews` были видны оба факта: «модель сказала hard, владелец — good».
+ *
+ * Оптимистично, как в остальных режимах: карточка уходит из очереди сразу, при
+ * ошибке возвращается вместе с ответом и разбором.
+ */
+async function rateProduction(rating: ReviewRating): Promise<void> {
+  const card = current.value;
+  if (!card || sending.value || productionLimitReached.value) return;
+
+  const text = answer.value.trim();
+  const suggested = grade.value?.suggestedRating ?? null;
+  const savedGrade = grade.value;
+  const savedAnswer = answer.value;
+  const llmRating = suggested && suggested !== rating ? suggested : undefined;
+
+  advance(card.id);
+  const message = await sendReview(card, rating, 'production', {
+    answer: text || undefined,
+    llmRating,
+  });
+
+  if (message) {
+    failure.value = {
+      cardId: card.id,
+      rating,
+      mode: 'production',
+      message,
+      revealed: false,
+      answer: savedAnswer,
+      grade: savedGrade,
+      llmRating,
+    };
+    rollback(card.id);
+    return;
+  }
+
+  await refresh();
+}
+
 /** Главное действие по `Space` / `Enter`. */
 function primaryAction(): void {
   const card = current.value;
@@ -297,6 +586,18 @@ function primaryAction(): void {
 
   if (choiceMode.value) {
     if (choiceState.value) void nextCard();
+    return;
+  }
+
+  if (productionMode.value) {
+    if (productionLimitReached.value || checking.value || sending.value) return;
+    // Модель уже дала предложение — главное действие теперь «подтвердить».
+    const suggested = grade.value?.suggestedRating;
+    if (suggested) {
+      void rateProduction(suggested);
+      return;
+    }
+    void checkAnswer();
     return;
   }
 
@@ -312,6 +613,14 @@ function quickAction(rating: ReviewRating): void {
     if (choiceState.value) return;
     const option = card.choices?.[REVIEW_RATINGS.indexOf(rating)];
     if (option) void chooseOption(option);
+    return;
+  }
+
+  if (productionMode.value) {
+    // Оценка без разбора доступна только тогда, когда модель отказала: владелец
+    // вправе оценить себя сам, не дожидаясь репетитора.
+    if (!grade.value && !gradeError.value) return;
+    void rateProduction(rating);
     return;
   }
 
@@ -395,32 +704,29 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       <UProgress :model-value="dayProgress" size="sm" aria-label="Прогресс дня" />
     </div>
 
-    <!-- Переключатель режима и настройки -->
+    <!-- Режим повторения и настройки -->
     <div class="flex flex-wrap items-center gap-3">
-      <!-- Свитч режима — компактный трек (`size="md"`: 36×20, заливка на самой
-           кнопке, поэтому форма «таблетки» правильная). Зона клика ≥ 36×36
-           (`DESIGN.md` §5) добирается подписью: `label: 'py-2'` делает её 135×36,
-           а `root.min-h-9` держит высоту строки 36px — как у кнопки «Новых в
-           день» (`size="lg"`). Прямоугольник самой кнопки-трека остаётся 36×20:
-           увеличить его до 36×36 и при этом сохранить вид «таблетки» нельзя без
-           переноса заливки на дочерний элемент (`bg-clip-content`/`bg-clip-padding`
-           в боксе 36px рисуют эллипс, а не пилюлю) — это правка темы `switch`
-           (`app.config.ts`, слой 2), а не экрана. Глобальный `switch.size.lg` не
-           трогаем — он нужен свитчам на `/reading` и `/design`. Подписи
-           `description` нет: она давала вторую строку и растягивала ряд, а
-           «четыре варианта перевода» и так следуют из режима. -->
-      <USwitch
-        v-model="withChoice"
-        label="С выбором ответа"
-        size="md"
-        :ui="{
-          root: 'min-h-9 items-center',
-          base: 'h-9 bg-transparent data-[state=unchecked]:bg-transparent data-[state=checked]:bg-transparent',
-          container:
-            'h-5 w-9 rounded-full bg-accented transition-colors duration-200 ease-out has-[[data-state=checked]]:bg-primary',
-          label: 'py-2',
-        }"
-      />
+      <!-- Сегмент режима: `role="group"` + `aria-pressed` — это один выбор из
+           трёх, а не три независимых переключателя. Кнопки-пилюли `size="lg"`
+           (`DESIGN.md` §4/§5: зона ≥ 36×36, радиус — только из `app.config.ts`),
+           выбранный — `soft`, остальные — `outline` (тот же вид, что у режима
+           занятия на `/settings`). Свитчей два не делаем: они могли бы быть
+           включены одновременно, а режимы взаимоисключающие. На 390px кнопки
+           переносятся на вторую строку — горизонтального скролла нет. -->
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Режим повторения">
+        <UButton
+          v-for="option in modeOptions"
+          :key="option.value"
+          color="neutral"
+          :variant="mode === option.value ? 'soft' : 'outline'"
+          size="lg"
+          :icon="option.icon"
+          :aria-pressed="mode === option.value"
+          @click="setMode(option.value)"
+        >
+          {{ option.label }}
+        </UButton>
+      </div>
 
       <UButton
         icon="i-lucide-settings-2"
@@ -432,23 +738,6 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       >
         Новых в день: {{ counters.newPerDay }}
       </UButton>
-    </div>
-
-    <!-- Неактивная продукция: кнопка видна, но ничего не делает (D26: LLM-грейдер позже) -->
-    <div class="flex flex-wrap items-center gap-2">
-      <UTooltip text="Появится вместе с репетитором (LLM)">
-        <UButton
-          icon="i-lucide-pen-line"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          aria-disabled="true"
-          class="cursor-not-allowed opacity-60"
-        >
-          Определение своими словами
-        </UButton>
-      </UTooltip>
-      <span class="text-xs text-muted">появится вместе с репетитором (LLM)</span>
     </div>
 
     <!-- Действие алерта — нейтральное и `lg`: soft-кнопка внутри soft-алерта
@@ -476,13 +765,15 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
     <!-- Карточка -->
     <template v-else-if="current">
       <CardsReviewCard
-        :front="choiceMode ? prompt : cardFront(current)"
-        :back="choiceMode ? correctChoice(current) : cardBack(current)"
+        v-if="cardView"
+        :front="cardView.front"
+        :back="cardView.back"
         :context="current.lexeme.context"
-        :front-label="choiceMode ? 'Слово' : frontLabel(current)"
-        :back-label="choiceMode ? 'Перевод' : backLabel(current)"
+        :front-label="cardView.frontLabel"
+        :back-label="cardView.backLabel"
         :direction="current.direction"
-        :revealed="choiceMode ? choiceState !== null : revealed"
+        :revealed="cardView.revealed"
+        :context-on-front="cardView.contextOnFront"
       />
 
       <UAlert
@@ -525,6 +816,91 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
             </template>
           </UButton>
         </div>
+      </template>
+
+      <!-- Режим «Своими словами» (продукция, D26) -->
+      <template v-else-if="productionMode">
+        <!-- Лимит дня: не поле, а объяснение и возврат к узнаванию. -->
+        <div v-if="productionLimitReached" class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-base font-medium text-highlighted">Продуктивные повторы на сегодня закончились</p>
+          <p class="text-sm text-muted">{{ productionLimitMessage }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              size="lg"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-eye"
+              @click="setMode('self')"
+            >
+              К самооценке
+            </UButton>
+            <UButton
+              size="lg"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-list-checks"
+              :disabled="!hasChoices(current)"
+              @click="setMode('choice')"
+            >
+              С выбором ответа
+            </UButton>
+          </div>
+        </div>
+
+        <template v-else>
+          <!-- Деградация без модели: текст ответа остаётся в поле, узнавание работает. -->
+          <UAlert
+            v-if="gradeError"
+            :color="gradeError.kind === 'llm' ? 'warning' : 'error'"
+            variant="soft"
+            :icon="gradeError.kind === 'llm' ? 'i-lucide-cloud-off' : 'i-lucide-circle-alert'"
+            :title="
+              gradeError.kind === 'llm'
+                ? 'Репетитор сейчас недоступен'
+                : gradeError.kind === 'limit'
+                  ? 'Лимит продуктивных повторов'
+                  : 'Проверка не удалась'
+            "
+            :description="gradeError.message"
+            role="alert"
+            :actions="
+              gradeError.kind === 'llm'
+                ? [
+                    {
+                      label: 'К самооценке',
+                      color: 'neutral',
+                      variant: 'outline',
+                      size: 'lg',
+                      onClick: () => setMode('self'),
+                    },
+                  ]
+                : []
+            "
+          />
+
+          <CardsProductionAnswer
+            v-model="answer"
+            :grade="grade"
+            :checking="checking"
+            :topic-labels="topicLabels"
+            @check="checkAnswer"
+          />
+
+          <p v-if="answerStale" class="text-sm text-muted">
+            Ответ изменился — нажмите «Проверить», чтобы обновить разбор.
+          </p>
+
+          <!-- Право переоценки (D26): предложение модели предвыбрано, остальные
+               три оценки рядом. После отказа модели тоже показываем кнопки —
+               владелец вправе оценить себя сам, не дожидаясь репетитора. -->
+          <CardsRatingButtons
+            v-if="grade || gradeError"
+            :options="current.options"
+            :suggested="grade?.suggestedRating ?? null"
+            :disabled="sending"
+            @rate="rateProduction"
+          />
+        </template>
       </template>
 
       <!-- Режим самооценки -->

@@ -10,6 +10,10 @@
  * текст лица крупный, оборот — тот же крупный кегль (акцент `primary` на экране
  * один и принадлежит действию), контекст — вторичный и курсивом.
  * Только токены (`DESIGN.md` §2–4), свои цвета не задаются.
+ *
+ * `contextOnFront` — для продукции (D26): оборот там скрыт (владелец пишет
+ * определение по памяти), а контекст-предложение остаётся подсказкой. По
+ * умолчанию контекст появляется вместе с ответом, как раньше.
  */
 const props = withDefaults(
   defineProps<{
@@ -25,6 +29,14 @@ const props = withDefaults(
     backLabel?: string;
     /** Показан ли ответ. */
     revealed?: boolean;
+    /**
+     * Показывать контекст-предложение и при скрытом обороте.
+     *
+     * Продукция (D26): оборот скрыт, но контекст нужен — это подсказка, в каком
+     * смысле слово встретилось. В остальных режимах контекст — часть ответа и
+     * появляется вместе с ним, поэтому вид по умолчанию не меняется.
+     */
+    contextOnFront?: boolean;
     /** Направление карточки — только для подписи. */
     direction?: string;
   }>(),
@@ -33,6 +45,7 @@ const props = withDefaults(
     frontLabel: 'Слово',
     backLabel: 'Перевод',
     revealed: false,
+    contextOnFront: false,
     direction: '',
   },
 );
@@ -52,6 +65,15 @@ const directionLabel = computed(() =>
       <p class="text-xs uppercase tracking-wider text-muted">{{ frontLabel }}</p>
       <p class="text-2xl font-semibold tracking-tight text-highlighted break-words sm:text-4xl">
         {{ front }}
+      </p>
+
+      <!-- Контекст при скрытом обороте — только там, где его просят показать
+           (продукция): в узнавании он часть ответа и живёт ниже, под чертой. -->
+      <p
+        v-if="context && contextOnFront && !revealed"
+        class="max-w-prose text-sm italic text-muted"
+      >
+        «{{ context }}»
       </p>
 
       <template v-if="revealed">
