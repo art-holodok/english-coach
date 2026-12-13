@@ -25,12 +25,21 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
  * нужна и в ответе API, и в JSON-состоянии карточки. SQLite-колонки `datetime`
  * TypeORM пишет в локальной зоне сервера, поэтому «сегодня» в агрегатах
  * сравнивается с `date('now','localtime')` (см. `cards.service.ts`).
+ *
+ * `client_event_id` — ключ идемпотентности офлайн-события (D23): uuid, который
+ * клиент генерирует в outbox **до** отправки. Уникальный индекс не даёт записать
+ * одну и ту же офлайн-оценку дважды, даже если пачка ушла повторно после
+ * обрыва связи. У оценок из онлайна ключа нет (`NULL`) — им хватает окна
+ * двойного клика в `createReview()`; `NULL` в уникальном индексе не конфликтует
+ * (SQLite и Postgres пропускают сколько угодно `NULL`).
  */
 @Entity('reviews')
 @Index('IDX_reviews_reviewed_at', ['reviewedAt'])
 @Index('IDX_reviews_card_id', ['cardId'])
 // Дневной лимит продукции: счётчик оценок `mode = 'production'` за сегодня.
 @Index('IDX_reviews_mode_reviewed_at', ['mode', 'reviewedAt'])
+// Идемпотентность офлайн-пачек: один `client_event_id` — одна строка `reviews`.
+@Index('UQ_reviews_client_event_id', ['clientEventId'], { unique: true })
 export class ReviewEntity {
   @PrimaryGeneratedColumn()
   id: number;
@@ -70,4 +79,13 @@ export class ReviewEntity {
    */
   @Column({ name: 'llm_rating', type: 'varchar', length: 16, nullable: true })
   llmRating: string | null;
+
+  /**
+   * Ключ идемпотентности офлайн-события (uuid с клиента), `NULL` — онлайн-оценка.
+   *
+   * Уникален: повторная отправка той же офлайн-оценки не создаёт вторую строку
+   * и не двигает FSRS (`createReview`/`applyBatch` возвращают прежнюю запись).
+   */
+  @Column({ name: 'client_event_id', type: 'varchar', length: 64, nullable: true })
+  clientEventId: string | null;
 }

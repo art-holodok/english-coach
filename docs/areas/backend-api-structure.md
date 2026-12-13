@@ -17,7 +17,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/app-opens/` | Счётчик открытий приложения: запись открытия (public) + статистика по дням (public) |
 | `apps/backend/src/books/` | Библиотека книг: загрузка EPUB/FB2, парсеры, главы, прогресс чтения (JWT) |
 | `apps/backend/src/lexemes/` | Словарь: список с поиском/фильтрами/прогрессом, ручное добавление, правка, мягкое удаление (JWT) |
-| `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, бэкфилл карточек для лексем (JWT) |
+| `apps/backend/src/cards/` | Карточки повторения: очередь дня, оценки FSRS, снимок для офлайна и пачка оценок, бэкфилл карточек для лексем (JWT) |
 | `apps/backend/src/settings/` | Пользовательские настройки (`GET/PATCH /api/settings`): лимит карточек, режим занятий, выбранные модели LLM (JWT) |
 | `apps/backend/src/llm/` (+ `src/cli/llm-ping.ts`) | Шлюз к LLM: `LlmClient` (undici + `ProxyAgent`, ретраи, таймауты, SSE, JSON+Zod), `LlmService` (журнал `llm_calls`, дневной лимит, health), конфиг из env, CLI-проверка `npm run llm:ping --workspace=apps/backend`. Только `:free`-модели (D27). Детали — `docs/areas/llm.md` |
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
@@ -174,14 +174,18 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 
 ### Cards & Reviews
 
-Повторение слов из словаря: очередь дня и оценка карточки. Обе ручки под JWT
-(что владелец учит и как часто ошибается — личные данные). Модель карточек,
-FSRS-детали, счётчики дня, идемпотентность и экран — **`docs/areas/cards.md`**.
+Повторение слов из словаря: очередь дня, снимок для офлайна, оценка карточки и пачка
+офлайн-оценок. Все ручки под JWT (что владелец учит и как часто ошибается — личные
+данные). Модель карточек, FSRS-детали, счётчики дня, идемпотентность и экран —
+**`docs/areas/cards.md`**; офлайн-механика (outbox, service worker) —
+**`docs/areas/cards-offline.md`**.
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
 | GET | `/api/cards/queue` | JWT | Очередь на сегодня → `{ due, newTotal, newRemaining, done, newPerDay, productionPerDay, productionRemaining, nextDueAt, cards }` |
-| POST | `/api/reviews` | JWT | Оценка карточки → **201**; повтор в окне 5 с → **200** `duplicate: true`; в `mode='production'` при исчерпанном лимите → **429** `production_limit` |
+| GET | `/api/cards/snapshot` | JWT | Снимок для офлайна (D23) → `{ generatedAt, newPerDay, cards: [{ id, direction, front, back, choices? }] }` — только узнавание, ≤50 карточек, без `srsJson`/`state`/`options` |
+| POST | `/api/reviews` | JWT | Оценка карточки → **201**; повтор в окне 5 с или с тем же `clientEventId` → **200** `duplicate: true`; в `mode='production'` при исчерпанном лимите → **429** `production_limit` |
+| POST | `/api/reviews/batch` | JWT | Пачка офлайн-оценок (≤50 событий) → **200** `{ applied, skipped }`; применяется последовательно в одной транзакции |
 | POST | `/api/reviews/production` | JWT | Оценка смысла продуктивного ответа → **200** `{ suggestedRating, closeness, feedback, errors }` (в FSRS ничего не пишет); **429** `production_limit`, **503** — модель недоступна |
 
 **Queue**: до 50 карточек — сначала просроченные (`dueAt <= now`, по `dueAt`),
@@ -191,8 +195,22 @@ FSRS-детали, счётчики дня, идемпотентность и э
 `scheduledDays`; `choices` — правильный перевод + 3 дистрактора (или `null`, если
 дистракторов не хватило).
 
-**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' | 'production', answer?: string, llmRating?: 'again' | 'hard' | 'good' | 'easy' }`
+**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' | 'production', answer?: string, llmRating?: 'again' | 'hard' | 'good' | 'easy', clientEventId?: uuid }`
 **Response**: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode, reviewedAt, elapsedDays, llmRating }, duplicate, counters }`.
+
+`clientEventId` (uuid, D23) — ключ идемпотентности офлайн-события: повтор с тем же ключом
+возвращает **200** с прежней записью и не двигает FSRS; без ключа работает прежнее окно 5 с.
+
+**Snapshot** («только узнавание», D23) строится из той же `queue()`: `front`/`back` уже
+посчитаны по `direction`, `choices` — варианты выбора, FSRS-полей и сроков нет. Фронт кладёт
+его в IndexedDB и читает без сети — `docs/areas/cards-offline.md`.
+
+**Batch** (`POST /api/reviews/batch`): тело — массив событий
+`[{ clientEventId, cardId, rating, mode?: 'self'|'choice', answeredAt?: ISO }]` или обёртка
+`{ events: [...] }`; >50 событий или нарушение формата → **400** `invalid_batch`.
+Ответ всегда **200**: `applied: [{ clientEventId, reviewId, card: { id, direction, state, dueAt }, counters }]`
+и `skipped: [{ clientEventId, reason: 'duplicate' | 'card_not_found' }]` (`skipped` — не ошибка).
+События применяются по порядку в одной транзакции, `answeredAt` пишется в `reviewed_at`.
 
 `answer` (≤2000) — письменный ответ в `mode = 'production'`; ошибки, найденные
 градером смысла, пишутся в журнал **сразу** (`source = 'review'`, D29), а полный

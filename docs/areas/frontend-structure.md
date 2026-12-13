@@ -46,7 +46,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
 │   │   │   └── [id].vue        # Читалка: глава, оглавление, настройки, прогресс, поповер слова
 │   │   ├── cards/
-│   │   │   └── index.vue       # Экран повторения: счётчики дня, карточка, оценки/варианты, лимит
+│   │   │   └── index.vue       # Экран повторения: счётчики дня, карточка, оценки/варианты, лимит, офлайн-режим (снимок + outbox, D23)
 │   │   ├── dictionary/
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
@@ -82,6 +82,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useBranding.ts      # useAsyncData + useHead (title/favicon, SSR)
 │   │   ├── useReaderPrefs.ts   # Типографика читалки в cookie `reading-prefs` (SSR без мигания)
 │   │   ├── useCardsMode.ts     # Режим повторения в cookie `cards-mode` (`self` / `choice` / `production`), `CARDS_MODE_OPTIONS` — сегмент на /cards и витрине
+│   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
+│   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
@@ -93,7 +95,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики), lexemeKey(), кандидаты лексики из занятия и тексты ошибок извлечения
 │   │   ├── translation.ts      # POST /api/translate: типы, ключ и клиентский кэш переводов сессии (предложение/абзац)
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
-│   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX
+│   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX, `emptyCardsQueue`
+│   │   ├── offline-cards.ts    # Офлайн (D23): снимок и outbox в IndexedDB без библиотек, `newClientEventId`, `snapshotToQueue`, `awaitingSyncLabel`
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
@@ -109,7 +112,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   └── plugins/
 │       ├── color-mode-ssr.ts   # Класс light/dark на <html> уже в SSR (без мигания)
 │       ├── theme-profile.ts    # Классы и переменные профиля вида на <html> в SSR (после цветовой темы)
-│       ├── pwa.client.ts       # Регистрация /sw.js — только в проде
+│       ├── pwa.client.ts       # Регистрация `/sw.js?v=<buildId>` — только в проде
+│       ├── online.client.ts    # Слушатели `online`/`offline` → `useState('online')` (только браузер)
 │       └── app-opens.client.ts # Отметка «приложение открыли»: один POST за сессию (client-only)
 ├── server/routes/
 │   ├── api/[...path].ts        # Прокси /api/** → backend (адрес из runtimeConfig, а не из сборки)
@@ -130,15 +134,16 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 
 | Файл | Роль |
 |---|---|
-| `server/routes/manifest.webmanifest.ts` | манифест генерируется на сервере из `GET /api/branding` (имя = `BRAND_TITLE`) + иконки + `display: standalone` |
-| `public/sw.js` | service worker: навигация — network-first с фолбэком на `/offline.html`; статика (`/_nuxt/`, иконки) — stale-while-revalidate; `/api/**` **не кэшируется никогда**; `/dict/**` — отдельный кэш с версией словаря (`DICT_VERSION`), cache-first + тихое обновление (офлайн-перевод — `docs/areas/lexemes.md`) |
+| `server/routes/manifest.webmanifest.ts` | манифест генерируется на сервере из `GET /api/branding` (имя = `BRAND_TITLE`) + иконки + `display: standalone`; отдаётся с `no-cache` |
+| `public/sw.js` | service worker: навигация — network-first с фолбэком на кэш страницы, затем `/offline.html`; `/cards` кладётся в кэш на `install` (app-shell для офлайн-повторения, D23); статика (`/_nuxt/`, иконки) — stale-while-revalidate; `/api/**` **не кэшируется никогда**; `/dict/**` — отдельный кэш с версией словаря (`DICT_VERSION`), cache-first + тихое обновление (офлайн-перевод — `docs/areas/lexemes.md`) |
 | `public/offline.html` | офлайн-заглушка, всё инлайном |
-| `plugins/pwa.client.ts` | регистрация SW только в проде (`import.meta.dev` → выход); регистрирует сразу, если `document.readyState === 'complete'` |
+| `plugins/pwa.client.ts` | регистрация SW только в проде (`import.meta.dev` → выход); ставит версию кэша — хеш сборки в адресе скрипта: `/sw.js?v=<buildId>` |
 | `scripts/gen-pwa-icons.mjs` | PNG-иконки без внешних зависимостей (SDF + суперсэмплинг, PNG через zlib) |
 
-При изменении логики SW **обязательно поднимать `VERSION` в `sw.js`** — иначе у
-клиентов навсегда останется старый офлайн-кэш. Caddy отдаёт `/sw.js` и
-`/manifest.webmanifest` с `Cache-Control: no-cache`.
+Версия кэша берётся из `searchParams` адреса скрипта (`?v=<buildId>`): каждая сборка
+получает новый кэш, старый удаляется в `activate`, а константу в `sw.js` поднимать не
+нужно. Caddy отдаёт `/sw.js` и `/manifest.webmanifest` с `Cache-Control: no-cache`.
+Офлайн-повторение (снимок + outbox в IndexedDB) — `docs/areas/cards-offline.md`.
 
 ## Счётчик открытий приложения
 
@@ -846,8 +851,9 @@ URL backend (без правок кода).
 8. **SW не регистрируется в dev** — так и задумано (`import.meta.dev`); проверять
    установку нужно на собранном приложении (`npm run build` + `node .output/server/index.mjs`)
    или на проде.
-9. **После правки `sw.js` у клиента старое поведение** — не поднят `VERSION`: кэш
-   не удалится, старый SW продолжит работать до обновления версии.
+9. **После правки `sw.js` у клиента старое поведение** — не сменился `buildId`
+   (кэш версионируется по адресу `/sw.js?v=<buildId>`); в dev воркер вообще
+   не регистрируется — проверять на собранном приложении или на проде.
 10. **Прозрачные кнопки в тёмной теме** — палитра объявлена не через `@theme static`,
     Tailwind 4 вырезал оттенки, на которые ссылается тема.
 11. **Иконки не рисуются** — не установлена коллекция (`@iconify-json/lucide`) или

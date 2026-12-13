@@ -145,6 +145,7 @@ source_offset, text)`: повторный тап по тому же слову �
 | reviewed_at | datetime | not null, индекс `IDX_reviews_reviewed_at` — счётчики дня |
 | elapsed_days | integer | default 0 — целых суток с предыдущей оценки (для новой — с `created_at` карточки) |
 | llm_rating | varchar(16) | nullable — что предложила модель в продуктивном режиме (D26); `rating` остаётся итоговой оценкой владельца (`migrations/1797000000000-AddReviewLlmRating.ts`) |
+| client_event_id | varchar(64) | nullable, уникальный индекс `UQ_reviews_client_event_id` — ключ идемпотентности офлайн-события (uuid с клиента, D23); `NULL` у онлайн-оценок и не конфликтует в уникальном индексе (`migrations/1797100000000-AddReviewClientEventId.ts`) |
 
 ## Занятия, ошибки и служебные таблицы
 

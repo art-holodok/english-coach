@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 /** Оценка FSRS, которую присылает экран повторения. */
 export const REVIEW_RATINGS = ['again', 'hard', 'good', 'easy'] as const;
@@ -20,6 +20,18 @@ export type ReviewMode = (typeof REVIEW_MODES)[number];
 
 /** Предел письменного ответа в продукции (символы). */
 export const REVIEW_ANSWER_MAX = 2000;
+
+/**
+ * Ключ идемпотентности офлайн-события (uuid, который генерирует клиент).
+ *
+ * Длина с запасом: 36 символов у канонического uuid, но колонка шире — формат
+ * ключа может смениться без миграции (валидация всё равно требует uuid).
+ */
+export const CLIENT_EVENT_ID_MAX = 64;
+
+/** Обрезка пробелов вокруг значения (общая для строковых полей DTO карточек). */
+export const trimValue = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 /**
  * Тело `POST /api/reviews` — оценка карточки.
@@ -66,4 +78,23 @@ export class CreateReviewDto {
   @IsOptional()
   @IsIn(REVIEW_RATINGS, { message: 'llmRating должен быть again | hard | good | easy' })
   llmRating?: ReviewRating;
+
+  /**
+   * Ключ идемпотентности офлайн-события (D23) — uuid, который клиент присвоил
+   * оценке в outbox до отправки.
+   *
+   * Присылается повторной отправкой одиночной офлайн-оценки: с ним обычный
+   * `POST /api/reviews` становится идемпотентным — вторая отправка того же
+   * события вернёт **200** с прежней записью (`duplicate: true`) и не сдвинет
+   * FSRS. Без него работает привычное окно двойного клика (`5` секунд на
+   * карточку): оценки из онлайна ключа не имеют.
+   *
+   * Требование uuid — не формальность: ключ генерирует клиент, и только
+   * уникальный формат не даёт двум разным устройствам/вкладкам случайно
+   * совпасть на `"1"`.
+   */
+  @IsOptional()
+  @Transform(trimValue)
+  @IsUUID('all', { message: 'clientEventId должен быть uuid' })
+  clientEventId?: string;
 }

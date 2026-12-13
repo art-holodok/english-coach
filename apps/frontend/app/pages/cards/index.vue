@@ -2,7 +2,18 @@
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { CARDS_MODE_OPTIONS, useCardsMode } from '~/composables/useCardsMode';
+import { useOnline } from '~/composables/useOnline';
+import { useReviewOutbox } from '~/composables/useReviewOutbox';
 import { formatDateTime } from '~/utils/datetime';
+import {
+  awaitingSyncLabel,
+  newClientEventId,
+  readSnapshot,
+  snapshotToQueue,
+  writeSnapshot,
+  type CardsSnapshotResponse,
+  type OfflineSnapshot,
+} from '~/utils/offline-cards';
 import type { ErrorTopicRef } from '~/utils/progress';
 import {
   REVIEW_RATINGS,
@@ -11,6 +22,7 @@ import {
   cardFront,
   choicePrompt,
   correctChoice,
+  emptyCardsQueue,
   frontLabel,
   hasChoices,
   type CardsQueue,
@@ -36,6 +48,15 @@ import {
  * Оценку применяет сервер, интервалы и счётчики дня тоже приходят с сервера:
  * клиент ничего не считает про FSRS и не форматирует даты (иначе SSR/браузер
  * разойдутся, `DESIGN.md` §8).
+ *
+ * Офлайн (D23). Без сети экран продолжает работать узнаванием: очередь берётся из
+ * снимка в IndexedDB (`GET /api/cards/snapshot` сохраняется при каждом успешном
+ * онлайн-ответе), оценки копятся в outbox и уходят пачкой
+ * (`POST /api/reviews/batch`), когда появляется связь. Поэтому у экрана есть
+ * второй источник очереди, но **не** второе состояние: `useAsyncData` сам решает,
+ * отдать данные сервера или снимок (`data.source`), а `answeredIds` по-прежнему
+ * только скрывает отвеченное. Продукция офлайн недоступна честно: её проверяет
+ * модель, поэтому вместо поля — объяснение и возврат к узнаванию.
  *
  * Состояние экрана — из одного `useAsyncData` (без копий в `ref` + `watch`):
  * `answeredIds` хранит только «что оценено в этой сессии», поэтому карточка
@@ -65,6 +86,18 @@ useHead({ title: computed(() => `Карточки · ${brandTitle.value}`) });
 const api = useApi();
 const { mode, setMode } = useCardsMode();
 
+/** Версия сборки — ею помечен офлайн-снимок (снимок другой сборки отбрасываем). */
+const buildId = useRuntimeConfig().app.buildId;
+
+/** Сеть: офлайн-пометка, запись в outbox вместо запроса на сервер. */
+const { online } = useOnline();
+const isOffline = computed(() => online.value === false);
+
+// Очередь при переходе в офлайн **не** подменяем снимком: загруженные с сервера
+// карточки свежее снимка (в нём нет тех, что уже оценены в этой сессии). Снимок
+// читается только тогда, когда очередь получить не удалось — при загрузке экрана
+// без сети (`useAsyncData` ниже).
+
 /**
  * Режимы повторения — один выбор из трёх, а не два свитча.
  *
@@ -76,9 +109,101 @@ const { mode, setMode } = useCardsMode();
  */
 const modeOptions = CARDS_MODE_OPTIONS;
 
+/**
+ * Обрыв сети (а не ответ сервера с ошибкой): у `$fetch` в этом случае нет
+ * HTTP-статуса. Только тогда очередь берётся из снимка: `401`/`500` — это ответ
+ * сервера, и подменять его старым снимком было бы враньём.
+ */
+function isNetworkFailure(error: unknown): boolean {
+  const candidate = error as { status?: number; statusCode?: number; response?: { status?: number } };
+  const status = candidate?.status ?? candidate?.statusCode ?? candidate?.response?.status;
+  return typeof status !== 'number';
+}
+
+/**
+ * Сохранить снимок для офлайна после успешного ответа очереди (перезапись).
+ *
+ * Берём `GET /api/cards/snapshot`: сервер уже отфильтровал всё лишнее (нет
+ * `srsJson`, сроков и продукции), а форма снимка — один контракт с ручкой.
+ * Счётчики кладём из очереди: снимок их не отдаёт, а офлайн-шапке нужно, сколько
+ * было «к повторению» и «сделано сегодня». Ошибку глотаем: снимок — удобство,
+ * а не источник правды (без него экран живёт онлайн).
+ */
+async function cacheSnapshot(queue: CardsQueue): Promise<void> {
+  try {
+    // `timeout`: снимок ждём перед показом карточек (см. обработчик ниже), поэтому
+    // зависший запрос не должен держать экран.
+    const snapshot = await api.request<CardsSnapshotResponse>('/cards/snapshot', { timeout: 5000 });
+    const stored: OfflineSnapshot = {
+      version: buildId,
+      generatedAt: snapshot.generatedAt,
+      newPerDay: snapshot.newPerDay,
+      cards: snapshot.cards,
+      counters: {
+        due: queue.due,
+        newTotal: queue.newTotal,
+        newRemaining: queue.newRemaining,
+        done: queue.done,
+        newPerDay: queue.newPerDay,
+      },
+    };
+    await writeSnapshot(stored);
+  } catch {
+    // Нет сети или ручка недоступна — остаётся прежний снимок.
+  }
+}
+
+/**
+ * Стоит ли писать снимок из текущего состояния `useAsyncData`.
+ *
+ * Снимок — это копия **ответа сервера**, поэтому писать его можно только когда
+ * очередь действительно пришла с сервера. `source` ставит сам экран
+ * (`CardsQueueSource`): `server` — живой ответ `GET /api/cards/queue` (и
+ * холодная SSR-загрузка, и клиентский `refresh`), `snapshot`/`missing` —
+ * офлайн-ветка. Из офлайн-ветки писать нельзя: перезапишем снимок им же, а при
+ * `missing` — пустотой. Ошибку загрузки тоже пропускаем: `data` тогда пустая
+ * (`default`), и снимок обнулился бы.
+ *
+ * `snapshotCachedOnClient` — снимок уже записан клиентским обработчиком
+ * `useAsyncData` (переход по SPA или `refresh`): тогда `onMounted` второй раз тот
+ * же `GET /api/cards/snapshot` не делает.
+ */
+let snapshotCachedOnClient = false;
+
+function shouldCacheSnapshot(): boolean {
+  if (snapshotCachedOnClient) return false;
+  if (status.value !== 'success') return false;
+  const current = data.value;
+  if (!current) return false;
+  return !current.source || current.source === 'server';
+}
+
 const { data, status, refresh, error: fetchError } = await useAsyncData<CardsQueue>(
   'cards-queue',
-  () => api.request<CardsQueue>('/cards/queue'),
+  async () => {
+    try {
+      const queue = await api.request<CardsQueue>('/cards/queue');
+      // Снимок сохраняем до показа карточек: если пропадёт сеть сразу после
+      // загрузки, офлайн-снимок уже должен лежать в IndexedDB. Только браузер —
+      // на SSR IndexedDB нет.
+      if (import.meta.client) {
+        await cacheSnapshot(queue);
+        snapshotCachedOnClient = true;
+      }
+      // `source` — чтобы `onMounted` не сохранял снимок второй раз самим
+      // запросом, а `shouldCacheSnapshot` отличал ответ сервера от офлайн-ветки.
+      return { ...queue, source: 'server' };
+    } catch (error) {
+      // Без сети (или при недоступном сервере) показываем снимок из IndexedDB.
+      if (import.meta.client && isNetworkFailure(error)) {
+        const snapshot = await readSnapshot(buildId);
+        if (snapshot) return snapshotToQueue(snapshot);
+        // Снимка ещё нет — честное пустое состояние (не «всё повторено»).
+        return { ...emptyCardsQueue(), newPerDay: 0, source: 'missing' };
+      }
+      throw error;
+    }
+  },
   {
     default: (): CardsQueue => ({
       due: 0,
@@ -119,17 +244,119 @@ const topicLabels = computed<Record<string, string>>(() =>
 /** Оценённые в этой сессии карточки: они сразу уходят из очереди. */
 const answeredIds = ref<number[]>([]);
 
+/**
+ * Карточки, оценённые офлайн (D23). Сервер о них ещё не знает, поэтому счётчики
+ * дня поправляем сами — иначе за весь офлайн-сеанс они не сдвинутся ни на один.
+ * Список только про эту сессию: прошлые вкладки уже лежат в счётчиках снимка.
+ */
+const offlineAnsweredIds = ref<number[]>([]);
+
+/**
+ * Снимка ещё нет (первый заход без сети) — это отдельное состояние, а не
+ * «ошибка загрузки» и не «на сегодня всё»: повторять нечего, но и не сломано.
+ */
+const missingSnapshot = computed(() => data.value?.source === 'missing');
+
+/**
+ * Пометки сети показываем только после монтирования: на сервере браузерного
+ * состояния нет, а разметка обязана совпасть при гидрации (иначе `false` из
+ * `navigator.onLine` даст расхождение).
+ */
+const clientReady = ref(false);
+
+/**
+ * Очередь оценок: счётчик «ждут связи», отправка пачкой, backoff и повтор по
+ * событию `online` (см. `useReviewOutbox`). Сюда же — обновление очереди после
+ * успеха: один `GET /api/cards/queue`, счётчики дня с сервера.
+ */
+const { pending, syncing, syncError, flush, enqueue, refreshPending } = useReviewOutbox({
+  onFlushed: async () => {
+    offlineAnsweredIds.value = [];
+    await refresh();
+  },
+});
+
 const cards = computed(() => data.value?.cards ?? []);
 const queue = computed(() => cards.value.filter((card) => !answeredIds.value.includes(card.id)));
 const current = computed<QueueCard | null>(() => queue.value[0] ?? null);
 
-const counters = computed(() => ({
-  due: data.value?.due ?? 0,
-  newTotal: data.value?.newTotal ?? 0,
-  newRemaining: data.value?.newRemaining ?? 0,
-  done: data.value?.done ?? 0,
-  newPerDay: data.value?.newPerDay ?? 10,
-}));
+/**
+ * Счётчики дня с поправкой на офлайн-оценки.
+ *
+ * Снимок не помнит, какая карточка была due, а какая новая, поэтому сначала
+ * вычитаем из «к повторению», остаток — из новых: сумма всегда сходится с
+ * остатком очереди, а не «замирает» на значении из снимка.
+ */
+const counters = computed(() => {
+  const answeredOffline = offlineAnsweredIds.value.length;
+  const dueBase = data.value?.due ?? 0;
+  const answeredFromNew = Math.max(0, answeredOffline - dueBase);
+
+  return {
+    due: Math.max(0, dueBase - answeredOffline),
+    newTotal: data.value?.newTotal ?? 0,
+    newRemaining: Math.max(0, (data.value?.newRemaining ?? 0) - answeredFromNew),
+    done: (data.value?.done ?? 0) + answeredOffline,
+    newPerDay: data.value?.newPerDay ?? 10,
+  };
+});
+
+/**
+ * Строка состояния сети под счётчиками — одно место вместо двух алертов.
+ *
+ * Офлайн честно говорит, что будет с оценками; онлайн — что накопленное уже
+ * отправляется или ждёт следующей возможности. `null` — всё синхронизировано,
+ * экран не загромождён (состояние видно по счётчикам).
+ */
+const offlineNotice = computed(() => {
+  if (!clientReady.value) return null;
+
+  const waiting = pending.value > 0 ? awaitingSyncLabel(pending.value) : '';
+
+  if (isOffline.value) {
+    return {
+      color: 'warning' as const,
+      icon: 'i-lucide-cloud-off',
+      title: 'Офлайн',
+      description: waiting
+        ? `Оценки сохранятся и отправятся, когда появится связь. ${waiting}.`
+        : 'Оценки сохранятся и отправятся, когда появится связь.',
+      retry: false,
+    };
+  }
+
+  if (syncError.value) {
+    return {
+      color: 'error' as const,
+      icon: 'i-lucide-circle-alert',
+      title: 'Оценки не отправились',
+      description: `${syncError.value}. ${waiting || 'Всё сохранено в браузере'}.`,
+      retry: true,
+    };
+  }
+
+  if (syncing.value) {
+    return {
+      color: 'info' as const,
+      icon: 'i-lucide-refresh-cw',
+      title: 'Отправляем оценки',
+      description: 'Связь есть — досылаем накопленное на сервер.',
+      retry: false,
+    };
+  }
+
+  if (pending.value > 0) {
+    return {
+      color: 'info' as const,
+      icon: 'i-lucide-clock',
+      title: 'Ждут отправки',
+      description: `${waiting} — отправим при первой возможности.`,
+      retry: true,
+    };
+  }
+
+  return null;
+});
 
 /** Сколько всего карточек на сегодня и какой процент пройден. */
 const dayTotal = computed(() => counters.value.done + counters.value.due + counters.value.newRemaining);
@@ -173,6 +400,11 @@ interface ReviewFailure {
   message: string;
   /** Была ли открыта сторона ответа — карточку возвращаем в том же виде. */
   revealed: boolean;
+  /**
+   * Ключ идемпотентности, с которым оценка уже отправлялась: «Повторить»
+   * отправляет его же, поэтому повтор после обрыва не создает вторую запись.
+   */
+  clientEventId: string;
   /** Продукция: текст ответа — не теряется даже при ошибке записи. */
   answer?: string;
   /** Продукция: разбор модели — чтобы не проверять ответ второй раз. */
@@ -192,6 +424,12 @@ const choiceMode = computed(() => mode.value === 'choice' && hasChoices(current.
 
 /** Режим продукции (`production`, D26). */
 const productionMode = computed(() => mode.value === 'production');
+
+/**
+ * Продукция офлайн недоступна (D26): её проверяет модель, а ей нужна сеть.
+ * Не «тихо деградируем» в самооценку — объясняем и предлагаем узнавание.
+ */
+const productionOffline = computed(() => productionMode.value && isOffline.value);
 
 /* ───────────────────────── состояние продукции ───────────────────────── */
 
@@ -366,13 +604,16 @@ async function sendReview(
   card: QueueCard,
   rating: ReviewRating,
   reviewMode: ReviewMode,
-  extra: { answer?: string; llmRating?: ReviewRating } = {},
+  extra: { answer?: string; llmRating?: ReviewRating },
+  clientEventId: string,
 ): Promise<string | null> {
   sending.value = true;
   try {
     await api.request<ReviewResponse>('/reviews', {
       method: 'POST',
-      body: { cardId: card.id, rating, mode: reviewMode, ...extra },
+      // `clientEventId` делает запись идемпотентной: если ответ сервера потерялся
+      // и владелец нажал «Повторить», вторая запись не появится (D23).
+      body: { cardId: card.id, rating, mode: reviewMode, clientEventId, ...extra },
     });
     return null;
   } catch (e: any) {
@@ -382,34 +623,101 @@ async function sendReview(
   }
 }
 
+/**
+ * Офлайн-оценка → outbox (D23).
+ *
+ * `answeredAt` фиксирует момент **ответа**, а не отправки: сервер запишет его в
+ * `reviews.reviewed_at`, поэтому вчерашняя оценка не станет сегодняшней. Если
+ * сеть успела вернуться между нажатием и записью — досылаем сразу.
+ *
+ * `false` — браузер не дал сохранить (приватный режим, запрет хранилища): тогда
+ * карточка не должна тихо пропасть, вызывающий код вернёт её на место.
+ */
+async function enqueueOfflineReview(
+  card: QueueCard,
+  rating: ReviewRating,
+  reviewMode: 'self' | 'choice',
+): Promise<boolean> {
+  const stored = await enqueue({
+    clientEventId: newClientEventId(),
+    cardId: card.id,
+    rating,
+    mode: reviewMode,
+    answeredAt: new Date().toISOString(),
+  });
+
+  if (!stored) return false;
+
+  offlineAnsweredIds.value = [...offlineAnsweredIds.value, card.id];
+  if (!isOffline.value) await flush();
+  return true;
+}
+
 /** Самооценка: сразу показываем следующую карточку, ответ дописываем следом. */
-async function rateSelf(rating: ReviewRating): Promise<void> {
+async function rateSelf(rating: ReviewRating, clientEventId = newClientEventId()): Promise<void> {
   const card = current.value;
   if (!card || sending.value) return;
 
+  // Офлайн: вместо запроса — outbox; карточка переходит к следующей сразу.
+  if (isOffline.value) {
+    advance(card.id);
+    const stored = await enqueueOfflineReview(card, rating, 'self');
+    if (!stored) {
+      failure.value = {
+        cardId: card.id,
+        rating,
+        mode: 'self',
+        message: 'Не удалось сохранить оценку в браузере — разрешите хранилище сайта и повторите',
+        revealed: revealed.value,
+        clientEventId,
+      };
+      rollback(card.id);
+    }
+    return;
+  }
+
   const wasRevealed = revealed.value;
   advance(card.id);
-  const message = await sendReview(card, rating, 'self');
+  const message = await sendReview(card, rating, 'self', {}, clientEventId);
   if (message) {
     // Ошибка: карточка возвращается на место, ответ и «Повторить» — вместе с ней.
-    failure.value = { cardId: card.id, rating, mode: 'self', message, revealed: wasRevealed };
+    failure.value = { cardId: card.id, rating, mode: 'self', message, revealed: wasRevealed, clientEventId };
     rollback(card.id);
     return;
   }
   await refresh();
 }
 
-/** Выбор варианта: показываем разбор, карточку меняем по «Далее». */async function chooseOption(choice: string): Promise<void> {
+/** Выбор варианта: показываем разбор, карточку меняем по «Далее». */
+async function chooseOption(choice: string): Promise<void> {
   const card = current.value;
   if (!card || !choiceMode.value || choiceState.value || sending.value) return;
 
   const rating: ReviewRating = choice.trim() === correctChoice(card) ? 'good' : 'again';
   choiceState.value = { chosen: choice, rating };
 
-  const message = await sendReview(card, rating, 'choice');
+  // Офлайн: оценка уходит в очередь, а разбор и «Далее» работают как обычно
+  // (карточка исчезнет при переходе к следующей).
+  if (isOffline.value) {
+    const stored = await enqueueOfflineReview(card, rating, 'choice');
+    if (!stored) {
+      failure.value = {
+        cardId: card.id,
+        rating,
+        mode: 'choice',
+        message: 'Не удалось сохранить оценку в браузере — разрешите хранилище сайта и повторите',
+        revealed: revealed.value,
+        clientEventId: newClientEventId(),
+      };
+    }
+    return;
+  }
+
+  const clientEventId = newClientEventId();
+  const message = await sendReview(card, rating, 'choice', {}, clientEventId);
   if (message) {
     // Карточка остаётся на экране, разбор не теряется — можно повторить отправку.
-    failure.value = { cardId: card.id, rating, mode: 'choice', message, revealed: revealed.value };
+    failure.value = { cardId: card.id, rating, mode: 'choice', message, revealed: revealed.value, clientEventId };
   }
 }
 
@@ -428,7 +736,19 @@ async function retrySend(): Promise<void> {
   failure.value = null;
 
   if (failed.mode === 'choice') {
-    const message = await sendReview(card, failed.rating, 'choice');
+    // Офлайн-ответ повторяем в очередь, а не в сеть: связи всё равно нет.
+    if (isOffline.value) {
+      const stored = await enqueueOfflineReview(card, failed.rating, 'choice');
+      if (!stored) {
+        failure.value = {
+          ...failed,
+          message: 'Не удалось сохранить оценку в браузере — разрешите хранилище сайта',
+        };
+      }
+      return;
+    }
+
+    const message = await sendReview(card, failed.rating, 'choice', {}, failed.clientEventId);
     if (message) {
       failure.value = {
         cardId: card.id,
@@ -436,6 +756,7 @@ async function retrySend(): Promise<void> {
         mode: 'choice',
         message,
         revealed: failed.revealed,
+        clientEventId: failed.clientEventId,
       };
       return;
     }
@@ -445,10 +766,16 @@ async function retrySend(): Promise<void> {
 
   // Продукция: тот же текст ответа, тот же разбор и та же итоговая оценка.
   if (failed.mode === 'production') {
-    const message = await sendReview(card, failed.rating, 'production', {
-      answer: (failed.answer ?? '').trim() || undefined,
-      llmRating: failed.llmRating,
-    });
+    const message = await sendReview(
+      card,
+      failed.rating,
+      'production',
+      {
+        answer: (failed.answer ?? '').trim() || undefined,
+        llmRating: failed.llmRating,
+      },
+      failed.clientEventId,
+    );
     if (message) {
       failure.value = { ...failed, message };
       return;
@@ -458,9 +785,10 @@ async function retrySend(): Promise<void> {
   }
 
   // Самооценка: тем же путём, что и первый ответ — карточка уйдёт из очереди
-  // сразу, а при новой ошибке вернётся вместе с алертом.
+  // сразу, а при новой ошибке вернётся вместе с алертом. Ключ идемпотентности
+  // тот же: повтор не создаст вторую запись.
   revealed.value = failed.revealed;
-  await rateSelf(failed.rating);
+  await rateSelf(failed.rating, failed.clientEventId);
 }
 
 /** «Далее» после разбора в режиме выбора. */
@@ -469,7 +797,8 @@ async function nextCard(): Promise<void> {
   if (!card || !choiceState.value) return;
 
   advance(card.id);
-  await refresh();
+  // Офлайн очередь перезапрашивать не у чего: локальное состояние уже верное.
+  if (!isOffline.value) await refresh();
 }
 
 /* ───────────────────────── продукция: проверка и оценка ───────────────────────── */
@@ -490,6 +819,8 @@ async function checkAnswer(): Promise<void> {
   const text = answer.value.trim();
   if (!card || !text || checking.value || sending.value) return;
   if (productionLimitReached.value) return;
+  // Продукцию проверяет модель: без сети проверять нечем (D26).
+  if (productionOffline.value) return;
 
   checking.value = true;
   gradeError.value = null;
@@ -548,18 +879,27 @@ async function checkAnswer(): Promise<void> {
 async function rateProduction(rating: ReviewRating): Promise<void> {
   const card = current.value;
   if (!card || sending.value || productionLimitReached.value) return;
+  // Офлайн продукция недоступна: оценку без модели сервер всё равно не ждёт.
+  if (productionOffline.value) return;
 
   const text = answer.value.trim();
   const suggested = grade.value?.suggestedRating ?? null;
   const savedGrade = grade.value;
   const savedAnswer = answer.value;
   const llmRating = suggested && suggested !== rating ? suggested : undefined;
+  const clientEventId = newClientEventId();
 
   advance(card.id);
-  const message = await sendReview(card, rating, 'production', {
-    answer: text || undefined,
-    llmRating,
-  });
+  const message = await sendReview(
+    card,
+    rating,
+    'production',
+    {
+      answer: text || undefined,
+      llmRating,
+    },
+    clientEventId,
+  );
 
   if (message) {
     failure.value = {
@@ -568,6 +908,7 @@ async function rateProduction(rating: ReviewRating): Promise<void> {
       mode: 'production',
       message,
       revealed: false,
+      clientEventId,
       answer: savedAnswer,
       grade: savedGrade,
       llmRating,
@@ -590,6 +931,8 @@ function primaryAction(): void {
   }
 
   if (productionMode.value) {
+    // Офлайн продукция недоступна — клавиатура тоже не должна делать вид, что она есть.
+    if (productionOffline.value) return;
     if (productionLimitReached.value || checking.value || sending.value) return;
     // Модель уже дала предложение — главное действие теперь «подтвердить».
     const suggested = grade.value?.suggestedRating;
@@ -617,6 +960,7 @@ function quickAction(rating: ReviewRating): void {
   }
 
   if (productionMode.value) {
+    if (productionOffline.value) return;
     // Оценка без разбора доступна только тогда, когда модель отказала: владелец
     // вправе оценить себя сам, не дожидаясь репетитора.
     if (!grade.value && !gradeError.value) return;
@@ -634,10 +978,45 @@ async function onSettingsSaved(): Promise<void> {
   await refresh();
 }
 
+/** «Отправить снова» на пометке «оценки ждут связи»/«не отправились». */
+function retryFlush(): void {
+  void flush();
+}
+
 /** «Повторить» на ошибке загрузки. */
 async function reload(): Promise<void> {
   await refresh();
 }
+
+/**
+ * Старт экрана: показать «ждут связи» и дослать накопленное (D23).
+ *
+ * Порядок важен:
+ *  1) прочитать outbox — счётчик виден сразу, ещё до запросов;
+ *  2) без сети — перечитать очередь: SSR-разметка могла прийти из кеша
+ *     сервис-воркера со старой очередью, а снимок в IndexedDB свежее;
+ *  3) с сетью — отправить накопленное (открытие экрана — один из моментов
+ *     отправки; backoff при сбое `useReviewOutbox` берёт на себя).
+ */
+onMounted(async () => {
+  clientReady.value = true;
+  await refreshPending();
+
+  if (isOffline.value) {
+    await refresh();
+    return;
+  }
+
+  // После холодной SSR-загрузки обработчик `useAsyncData` отработал на сервере,
+  // где IndexedDB нет, поэтому снимок пишем здесь, на клиенте. Когда очередь
+  // пришла клиентским запросом (`refresh`, переход по SPA), снимок уже записан
+  // обработчиком; офлайн-ветку (`snapshot`/`missing`) и ошибку загрузки
+  // `shouldCacheSnapshot` отсекает.
+  const loaded = data.value;
+  if (loaded && shouldCacheSnapshot()) await cacheSnapshot(loaded);
+
+  await flush();
+});
 
 /**
  * Шорткаты экрана.
@@ -703,6 +1082,31 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </div>
       <UProgress :model-value="dayProgress" size="sm" aria-label="Прогресс дня" />
     </div>
+
+    <!-- Состояние сети: офлайн говорит, что оценки не потеряются, а «ждут
+         связи» — что накопленное уже лежит в очереди, а не пропало. -->
+    <UAlert
+      v-if="offlineNotice"
+      :color="offlineNotice.color"
+      variant="soft"
+      :icon="offlineNotice.icon"
+      :title="offlineNotice.title"
+      :description="offlineNotice.description"
+      role="status"
+      :actions="
+        offlineNotice.retry
+          ? [
+              {
+                label: 'Отправить снова',
+                color: 'neutral',
+                variant: 'outline',
+                size: 'lg',
+                onClick: retryFlush,
+              },
+            ]
+          : []
+      "
+    />
 
     <!-- Режим повторения и настройки -->
     <div class="flex flex-wrap items-center gap-3">
@@ -820,8 +1224,39 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
 
       <!-- Режим «Своими словами» (продукция, D26) -->
       <template v-else-if="productionMode">
+        <!-- Офлайн: продукцию проверяет модель, поэтому поля нет — есть объяснение
+             и возврат к узнаванию (D26/D23). -->
+        <div v-if="productionOffline" class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-base font-medium text-highlighted">Своими словами офлайн недоступно</p>
+          <p class="text-sm text-muted">
+            Продуктивный ответ проверяет репетитор — для этого нужна связь. Самооценка и выбор
+            работают офлайн: оценки сохранятся и отправятся, когда появится связь.
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              size="lg"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-eye"
+              @click="setMode('self')"
+            >
+              К самооценке
+            </UButton>
+            <UButton
+              size="lg"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-list-checks"
+              :disabled="!hasChoices(current)"
+              @click="setMode('choice')"
+            >
+              С выбором ответа
+            </UButton>
+          </div>
+        </div>
+
         <!-- Лимит дня: не поле, а объяснение и возврат к узнаванию. -->
-        <div v-if="productionLimitReached" class="space-y-3 rounded-xl border border-default p-4">
+        <div v-else-if="productionLimitReached" class="space-y-3 rounded-xl border border-default p-4">
           <p class="text-base font-medium text-highlighted">Продуктивные повторы на сегодня закончились</p>
           <p class="text-sm text-muted">{{ productionLimitMessage }}</p>
           <div class="flex flex-wrap items-center gap-2">
@@ -931,10 +1366,26 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </template>
     </template>
 
+    <!-- Снимка нет (первый заход без сети): это не ошибка и не «всё повторено» —
+         нужно один раз открыть экран с интернетом. -->
+    <UCard v-else-if="missingSnapshot" :ui="{ body: 'p-8 text-center' }">
+      <UIcon name="i-lucide-cloud-off" class="mx-auto size-8 text-muted" />
+      <p class="mt-3 text-base font-medium text-highlighted">Офлайн-снимка ещё нет</p>
+      <p class="mt-1 text-sm text-muted">
+        Сначала откройте повторение с интернетом — офлайн-снимка ещё нет. После этого карточки
+        будут открываться и без сети.
+      </p>
+      <UButton class="mt-5" size="lg" icon="i-lucide-refresh-cw" @click="reload">
+        Попробовать снова
+      </UButton>
+    </UCard>
+
     <!-- Очередь на сегодня закончилась -->
     <UCard v-else-if="loaded && !loadError" :ui="{ body: 'p-8 text-center' }">
       <UIcon name="i-lucide-circle-check-big" class="mx-auto size-8 text-success" />
-      <p class="mt-3 text-base font-medium text-highlighted">На сегодня всё</p>
+      <p class="mt-3 text-base font-medium text-highlighted">
+        {{ data?.source === 'snapshot' ? 'На сегодня всё повторено' : 'На сегодня всё' }}
+      </p>
       <p v-if="nextDueLabel" class="mt-1 text-sm text-muted">
         Следующее повторение: {{ nextDueLabel }}
       </p>
@@ -947,7 +1398,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
 
       <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
         <UButton
-          v-if="counters.newRemaining > 0"
+          v-if="counters.newRemaining > 0 && !isOffline"
           icon="i-lucide-refresh-cw"
           size="lg"
           @click="reload"
@@ -955,6 +1406,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
           Новые карточки: ещё {{ counters.newRemaining }}
         </UButton>
         <UButton
+          v-if="!isOffline"
           color="neutral"
           variant="outline"
           size="lg"

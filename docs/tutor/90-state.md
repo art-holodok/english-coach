@@ -1,6 +1,37 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-13** — **продуктивное повторение, экран** (`03_cards_production_review_ui`, D26).
+> Обновлён: **2026-12-13** — **офлайн-повторения** (`04_offline_review_snapshot_outbox`, этап 5, D23).
+> Снимок due-карточек: `GET /api/cards/snapshot` (JWT) — `{ generatedAt, newPerDay, cards: [{ id,
+> direction, front, back, choices? }] }`, только узнавание, ≤ `QUEUE_LIMIT`, строится из `queue()`
+> без `srsJson`/`state`/`options`. Идемпотентность: колонка `reviews.client_event_id` (nullable,
+> уникальный индекс, миграция `1797100000000-AddReviewClientEventId`) + `clientEventId?` в обычном `POST
+> /api/reviews` (два механизма: ключ и прежнее окно 5 с — для двух оценок одной карточки подряд окно
+> не применяется). Пачка: `POST /api/reviews/batch` (≤50 событий, последовательно в одной транзакции,
+> всегда `200 { applied, skipped }`, reasons — `duplicate`/`card_not_found`; 51 событие → `400
+> invalid_batch`). Фронт: `utils/offline-cards.ts` (IndexedDB без библиотек — снимок с `version` =
+> `buildId` и outbox `{ clientEventId, cardId, rating, mode, answeredAt }`, мягкая деградация),
+> `composables/useReviewOutbox.ts` (пачки ≤50 по `answeredAt`, backoff 2→5→15→30→60 с, при `5xx` события
+> не теряются, после успеха — один `GET /api/cards/queue`), `useOnline.ts` + `plugins/online.client.ts`
+> (`useState('online')`). Экран `/cards`: снимок пишется при каждом успешном онлайн-ответе очереди
+> (включая холодную SSR-загрузку — через `onMounted`), офлайн-ветки — баннер «Оценки сохранятся и
+> отправятся…», «N оценок ждут связи», «Сначала откройте повторение с интернетом…», «На сегодня всё
+> повторено», «Оценки не отправились» + «Отправить снова»; продукция офлайн недоступна с кнопками
+> возврата. Оболочка: `public/sw.js` кэширует app-shell и `/cards`, версия кэша — `?v=<buildId>` из
+> `plugins/pwa.client.ts`, `/api/**` не кэшируется, регистрация только в проде; `manifest.webmanifest`
+> и `/sw.js` — `no-cache`.
+> e2e: новая `cards-offline.spec.ts` (5 кейсов: 3 API + 2 UI), прогон — 18 passed / 4 skipped / 0 failed
+> (кейс оболочки честно пропускается в dev — там воркер не регистрируется). Грабли стенда в
+> `testing.md`: без `NO_PROXY='localhost,127.0.0.1,::1'` dev-прокси nitro ломает API (`502` на
+> `/api/auth/login`); офлайн в dev проверяется программной эмуляцией (`context.setOffline`), а не
+> DevTools Offline.
+> Доки: новый `areas/cards-offline.md`; `areas/{cards,backend-api-structure,database-entities,database-structure,frontend-structure}.md`,
+> `testing.md`, `context-index.md`, `tutor/10-decisions.md` (D23).
+> Код: `cards/{cards.controller,cards.service}.ts`, `cards/dto/{create-review,review-batch}.dto.ts`,
+> `cards/entities/review.entity.ts`, миграция; `app/utils/offline-cards.ts`,
+> `app/composables/{useReviewOutbox,useOnline}.ts`, `app/plugins/{online,pwa}.client.ts`,
+> `app/pages/cards/index.vue`, `app/utils/cards.ts`, `public/sw.js`, `server/routes/manifest.webmanifest.ts`.
+>
+> До этого, 2026-12-13 — **продуктивное повторение, экран** (`03_cards_production_review_ui`, D26).
 > Третий режим `production` в `composables/useCardsMode.ts` (cookie `cards-mode`, SSR без прыжка);
 > `CARDS_MODE_OPTIONS` — один источник подписей для сегмента и витрины `/design`. Переключатель
 > режима на `/cards` — сегмент из трёх кнопок-пилюль (`role="group"`, `aria-pressed`, `size="lg"`)
@@ -56,50 +87,12 @@
 > `cards/entities/review.entity.ts`, `errors/distill.service.ts`, `settings/*`, миграция.
 > **Экран продукции тогда ещё не был сделан** — его сделала `03_cards_production_review_ui` (см. блок выше).
 >
-> До этого, 2026-12-13 — **контраст плейсхолдеров и «два `Esc`» в подсказках тем**
-> (`01_placeholders_contrast_and_esc`): плейсхолдеры полей давали 2.63:1 в светлой теме и
-> 3.74:1 в тёмной (норма `DESIGN.md` §2 — 4.5:1). Правка — слой роли, а не компонентов: токен
-> `--ui-text-dimmed` в `main.css` теперь `slate-600` (светлая, 7.58:1 на панели, ≥ 6.78:1 на
-> остальных светлых поверхностях) и `slate-400` (тёмная, 6.79:1 на своём фоне поля, минимум
-> 5.52:1 на `surface-row`); на наборах `fill-pine`/`fill-plum` роль поднята до `slate-300`
-> (там же, где `--ui-text-muted`). Основной текст и `--ui-text-muted` не тронуты —
-> плейсхолдер остался приглушённым. В форме профиля (`ProfileForm.vue`) добавлена `Esc`-ловушка:
-> при открытом списке тем `Esc` гасится на поле (`preventDefault` + `stopPropagation`) и
-> закрывает только список, панель — вторым нажатием; стрелки/`Enter` не затронуты.
-> e2e: `settings.spec.ts` +1 кейс (контраст плейсхолдера в двух темах — палитра команд и пустое
-> поле витрины `/design`, через `getComputedStyle(el, '::placeholder')`, плюс контроль, что
-> значение поля и `text-muted` остались AA), `chat-sessions-profile.spec.ts` +1 кейс («два `Esc`»);
-> итого в спеках 9 и 13 кейсов.
-> Доки: `DESIGN.md` §2/§3/§6.1/§8, `areas/frontend-structure.md`, `areas/chat.md`, `testing.md`.
-> Код: `apps/frontend/app/assets/css/main.css`, `apps/frontend/app/components/chat/ProfileForm.vue`,
-> `e2e/tests/{settings,chat-sessions-profile}.spec.ts`.
 >
-> До этого, 2026-12-13 — **на прод выложены все правки 12 декабря, модель общения на проде
-> переключена, список моделей почищен**. Выложено по процедуре `70-runbook.md` §8
-> (`rsync` + `docker compose up -d --build`, без git на сервере): в проде теперь быстрый уход
-> с `429`, кулдаун модели 60 с, чистый каталог, а также настройки (модель общения в «Занятиях»,
-> типографика, сводка вида), шапка с названием 16px и форма частых ошибок без обязательного
-> примера. В `docker/env` на сервере (копия `env.bak.20261213-090227`) `LLM_MODELS` приведён
-> к рабочим моделям: `nvidia/nemotron-3.5-super-vl:free`, `nemotron-3.5-lightning`, `nemotron-3-ultra-550b-a55b`,
-> затем gemma запасом; `meta/muse-ember-1.1:free` убран. В `/settings` на проде модель общения
-> была `google/gemma-4-31b-it:free` (429 у провайдера) — переключена на
-> `nvidia/nemotron-3.5-super-vl:free` (`brain` уже был такой). Живая проверка после выкладки:
-> `GET /api/llm/health` — `ok: true` (super-vl 2417 мс, lightning 371 мс, ultra 698 мс; обе gemma — `ok: false`/429),
-> реплика в занятии — `model=nvidia/nemotron-3.5-super-vl:free status=ok ms=1368` против 5,4–6,4 с
-> до выкладки; домен `/healthz` и `/login` — 200, контейнеры `healthy`, миграции 13/13,
-> `ui:check:prod` — 2/2 без ошибок, `design:check:prod` — 0 критичных a11y (18 конфигураций;
-> 6 «проблем» — известные замечания витрины `/design` и декоративные круги за экраном).
-> Побочно: локальный стенд разработки живёт без ключа OpenRouter (`apps/backend/.env`,
-> `OPENROUTER_API_KEY=`), поэтому занятия на нём падают сразу — это конфигурация стенда, не код;
-> старый `LLM_MODELS` в этом файле (llama-3.3-70b/gemma-2-9b/qwen-2.5-72b) — все три `404` у провайдера.
-> Следующая пачка задач заведена в `tasks/index.md` (этапы 4–6: продуктивное повторение,
-> офлайн-повторения, сочинения). Контраст плейсхолдеров и `Esc` в подсказках тем
-> (`01_placeholders_contrast_and_esc`) — сделаны, см. блок выше.
 >
-> Старые записи «До этого» (2026-12-03…2026-12-12: приёмка этапа 2, перевод
+> Старые записи «До этого» (2026-12-03…2026-12-13: приёмка этапа 2, перевод
 > фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
-> оболочка и заголовки, пример частой ошибки без примера) вынесены в `91-history.md` — чтобы этот
-> файл оставался коротким.
+> оболочка и заголовки, пример частой ошибки без примера, контраст плейсхолдеров
+> и два `Esc`, выкладка на прод) вынесены в `91-history.md` — чтобы этот файл оставался коротким.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
 > Факты стенда, процедуры и траблшутинг — `70-runbook.md`. История сессий — журнал в `50-risks-and-questions.md`.
@@ -123,6 +116,7 @@
 | Читалка, часть 2 — «слово в контексте» (офлайн-словарь, `lexemes`) | ✅ 2026-12-03: `dict:fetch` + StarDict-клиент, поповер перевода, модуль `lexemes` + миграция `AddLexemes`, e2e `reader-word-lookup` |
 | Карточки, часть 1 — FSRS-повторение и экран `/cards` | ✅ 2026-12-03: модули `cards` + `settings` + миграция `AddCards`, `ts-fsrs`, две карточки на слово (автосоздание + бэкфилл), `/cards`, e2e `cards-srs` (пакет 19 кейсов зелёный) |
 | Карточки, часть 2 — раздел «Словарь» (`/dictionary`) | ✅ 2026-12-03: полный CRUD лексемы (ручное добавление с дедупликацией `LOWER(text)`, поиск/фильтры/сортировка, правка перевода без сброса FSRS, удаление вместе с карточками), миграция `AddLexemeManualSource`, e2e `dictionary` (5 кейсов зелёные; приёмка вида PASS на 390/768/1440 в обеих темах) |
+| Карточки, часть 3 — офлайн-повторения (этап 5, D23) | ✅ 2026-12-13 (`04_offline_review_snapshot_outbox`): `GET /api/cards/snapshot`, `POST /api/reviews/batch` (≤50, идемпотентность по `reviews.client_event_id`), IndexedDB-снимок + outbox, офлайн-ветки `/cards`, service worker с app-shell и `/cards` (`?v=<buildId>`); e2e `cards-offline` (5 кейсов), прогон 18 passed / 4 skipped. Детали — `areas/cards-offline.md` |
 | Этап 2 «Чат с профилем» — LLM-шлюз (фундамент, без UI) | ✅ 2026-12-03: модуль `llm` (`LlmClient` на undici + `ProxyAgent`, ретраи/таймауты/SSE/Zod), журнал `llm_calls` + миграция `AddLlmCalls`, дневной лимит токенов, `GET /api/llm/health` и `npm run llm:ping`, e2e `llm-health` (5 API-кейсов зелёные). Только `:free`-модели (D27) |
 | Этап 2 «Чат с профилем» — занятия с репетитором и профиль ученика | ✅ 2026-12-03: модули `profile` (`learner_profile`, `GET/PATCH /api/profile`) и `chat` (`sessions`/`session_messages`, `POST /api/sessions/:id/messages` — SSE), миграция `AddChatSessionsProfile`, `PromptService` (профиль + окно 20 сообщений), `/chat` и `/chat/:id` с профиль-панелью, e2e `chat-sessions-profile` (9 кейсов зелёные; приёмка вида PASS на 390/768/1440 в обеих темах). Принято на живом провайдере 2026-12-11 (поток, ~5,4 с до полного ответа) |
 | Этап 2 «Чат с профилем» — учёт ошибок и уровень, ядро (D29) | ✅ 2026-12-03: модуль `errors` (справочник 12 тем + журнал `error_events` + очередь `distill_jobs` + воркер `setInterval` 15 с), витрины `GET /api/progress`/`focus`/`errors`/`topics`, `POST /api/progress/essay` (202), `LevelService` с гистерезисом 3 сигналов, миграция `AddErrorTracking`, `level` в `PATCH /api/profile` — read-only, e2e `error-tracking` (7 кейсов зелёные) |
@@ -192,11 +186,11 @@ a по действию — перевод предложения или абз�
    ждёт переноса в `done/`),
    `03_cards_production_review_ui` — экран продукции готов (сегмент режима, `ProductionAnswer`,
    право переоценки; см. блок «Обновлён»; файл задачи ждёт переноса в `done/`),
-   `04_offline_review_snapshot_outbox` — **следующая** (этап 5, D23: снимок due-карточек, outbox, `reviews/batch`,
-   сервис-воркер; продукция офлайн невозможна — нужен грейдер), `05_essays_full_cycle` (этап 6:
-   таблица `essays`, тема от репетитора, разбор, слова из сочинения → карточки). 03 шло сразу
-   после 02 (общий контракт), 04 и 05 независимы.
-   Стоит прогнать `cards-production` и `cards-production-ui` на живом стенде (`docs/testing.md`).
+   `04_offline_review_snapshot_outbox` — офлайн-повторения готовы (снимок, outbox, `reviews/batch`,
+   сервис-воркер; см. блок «Обновлён»; файл задачи ждёт переноса в `done/`), `05_essays_full_cycle` —
+   **следующая** (этап 6: таблица `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
+   03 шло сразу после 02 (общий контракт), 04 и 05 независимы.
+   Стоит прогнать `cards-offline` и `cards-srs` (регресс) на живом стенде (`docs/testing.md`).
 3. **Следующие этапы (задачами ещё не заведены):** 7 «Упражнения (чанки)» — 2–3 типа на
    примитивах (D22, каркас data-driven), 8 «Планировщик» — план занятий, `streak`, дни без
    занятий, счётчик открытий владельцу.

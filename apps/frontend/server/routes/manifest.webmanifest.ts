@@ -6,7 +6,10 @@
  * Здесь мы читаем тот же источник, поэтому имя на иконке в лаунчере совпадает
  * с заголовком сайта и не дублируется константой.
  *
- * Отдаётся как application/manifest+json, кэшируется на час.
+ * Отдаётся как application/manifest+json. Кэша нет намеренно: вместе с
+ * `/sw.js` манифест должен обновиться сразу после деплоя (те же правила, что
+ * в `docker/caddy/Caddyfile`), иначе телефон держит старый «паспорт» с прежним
+ * названием; файл маленький — перезапрашивать его не жалко.
  */
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event);
@@ -26,7 +29,7 @@ export default defineEventHandler(async (event) => {
   }
 
   setHeader(event, 'Content-Type', 'application/manifest+json; charset=utf-8');
-  setHeader(event, 'Cache-Control', 'public, max-age=3600');
+  setHeader(event, 'Cache-Control', 'no-cache');
 
   return {
     name: title,

@@ -6,8 +6,11 @@
  *
  * Правила — намеренно консервативные:
  *   1. /api/** НЕ кэшируем никогда (данные пользователя и авторизация).
- *   2. Переходы по страницам — network-first: свежий SSR, при обрыве сети
- *      отдаём закэшированный /offline.html.
+ *   2. Переходы по страницам (и `/cards`) — network-first: свежий SSR, при обрыве
+ *      сети отдаём закэшированную страницу, а если её нет — `/offline.html`.
+ *      `/cards` дополнительно кэшируется на install (см. `SHELL_PAGES`), поэтому
+ *      офлайн-повторение открывается, даже если владелец зашёл не через него;
+ *      данные карточек всё равно живут в IndexedDB (D23), а не в HTML.
  *   3. Статика (/_nuxt/, иконки, шрифты) — stale-while-revalidate:
  *      мгновенно из кэша + тихое обновление в фоне.
  *   4. Словарь читалки (/dict/**) — cache-first в отдельном кэше с версией
@@ -15,12 +18,56 @@
  *      а обновление словаря — это новый DICT_VERSION, старый кэш удалится.
  *   5. Не-GET и чужие origin — пропускаем как есть.
  *
- * При изменении логики обязательно менять VERSION: старый кэш удалится в activate.
+ * При изменении логики менять версию не нужно: она приходит из регистрации
+ * (`/sw.js?v=<buildId>`, см. `plugins/pwa.client.ts`) и меняется на каждой
+ * сборке. Старый кэш удалится в activate.
  */
-const VERSION = 'v2';
+const VERSION = cacheVersion();
+
+/**
+ * Версия кэша — хеш сборки из адреса скрипта.
+ *
+ * Почему так, а не константой в файле: `public/sw.js` — статика, в неё нельзя
+ * подставить хеш при сборке. Браузер считает регистрацию с другим URL скрипта
+ * новой (`sw.js?v=abc` ≠ `sw.js?v=def`), поэтому хеш в query — это и есть
+ * «версия по хешу сборки» без генерации скрипта на сервере. Фолбэк — для старых
+ * регистраций без параметра (они сами обновятся на новый файл).
+ */
+function cacheVersion() {
+  try {
+    const value = new URL(self.location.href).searchParams.get('v') || '';
+    return value.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 40) || 'v3';
+  } catch {
+    return 'v3';
+  }
+}
+
 const STATIC_CACHE = `en-coach-static-${VERSION}`;
 const PAGES_CACHE = `en-coach-pages-${VERSION}`;
 const OFFLINE_URL = '/offline.html';
+
+/**
+ * Экран повторения кэшируем на install: он должен открываться офлайн даже,
+ * если владелец зашёл в приложение не через него (D23 — офлайн-снимок живёт в
+ * IndexedDB, но HTML/скрипты страницы нужны из кэша).
+ */
+const SHELL_PAGES = ['/cards'];
+
+/**
+ * Положить страницу в кэш, но только если сервер отдал её саму, а не редирект
+ * на `/login` (без cookie) — иначе офлайн `/cards` показал бы форму входа.
+ */
+async function precachePage(cache, url) {
+  try {
+    const response = await fetch(new Request(url, { cache: 'reload', credentials: 'same-origin' }));
+    if (!response.ok || response.redirected) return;
+    const type = response.headers.get('content-type') || '';
+    if (!type.includes('text/html')) return;
+    await cache.put(url, response);
+  } catch {
+    // Нет сети или не авторизован — просто не кэшируем эту страницу.
+  }
+}
 
 // Версия словаря отдельно от версии SW: словарь качается скриптом
 // (`npm run dict:fetch`) и меняется реже кода. Смена версии здесь = старый
@@ -36,9 +83,15 @@ const PRECACHE = [OFFLINE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/i
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) =>
-      Promise.allSettled(PRECACHE.map((url) => cache.add(new Request(url, { cache: 'reload' })))),
-    ),
+    (async () => {
+      const staticCache = await caches.open(STATIC_CACHE);
+      await Promise.allSettled(
+        PRECACHE.map((url) => staticCache.add(new Request(url, { cache: 'reload' }))),
+      );
+
+      const pagesCache = await caches.open(PAGES_CACHE);
+      await Promise.allSettled(SHELL_PAGES.map((url) => precachePage(pagesCache, url)));
+    })(),
   );
   self.skipWaiting();
 });
@@ -81,8 +134,12 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          const cache = await caches.open(PAGES_CACHE);
-          cache.put(request, response.clone());
+          // Редирект (например, `/cards` → `/login` без cookie) в кэш не кладём:
+          // иначе офлайн вместо экрана показалась бы форма входа.
+          if (response.ok && !response.redirected) {
+            const cache = await caches.open(PAGES_CACHE);
+            cache.put(request, response.clone());
+          }
           return response;
         } catch {
           const cached = await caches.match(request);

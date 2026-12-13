@@ -83,6 +83,7 @@ DESIGN.md              правила интерфейса
 | Таблицы и колонки (все сущности) | `docs/areas/database-entities.md` (библиотека/словарь/карточки) и `docs/areas/database-entities-learning.md` (занятия/ошибки/настройки) |
 | Библиотека чтения: API книг, парсеры EPUB/FB2, `/reading` | `docs/areas/books.md` |
 | Карточки повторения: FSRS (`ts-fsrs`), очередь и оценки, продукция с LLM-оценкой (D26), `/cards`, настройки | `docs/areas/cards.md` |
+| Офлайн-повторения (D23): снимок due-карточек, outbox, `POST /api/reviews/batch`, IndexedDB, service worker | `docs/areas/cards-offline.md` |
 | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), `llm_calls`, дневной лимит, `/api/llm/health`, фейковый провайдер в e2e | `docs/areas/llm.md` |
 | Учёт ошибок, прогресс и отработки (D29): `error_topics`/`error_events`, фоновая дистилляция и синхронная запись (`recordErrors`), `GET /api/progress*`, `GET/POST /api/drills*`, статусы тем, гистерезис | `docs/areas/errors.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |

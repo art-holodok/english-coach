@@ -65,11 +65,22 @@ export interface DayCounters {
   productionRemaining: number;
 }
 
+/**
+ * Откуда экран взял очередь (D23).
+ *
+ * `server` — обычный ответ `GET /api/cards/queue`; `snapshot` — офлайн-снимок из
+ * IndexedDB (сети нет); `missing` — сети нет, а снимка ещё не было (первый заход
+ * офлайн). Сервер это поле не отдаёт — его ставит экран.
+ */
+export type CardsQueueSource = 'server' | 'snapshot' | 'missing';
+
 /** Ответ `GET /api/cards/queue`. */
 export interface CardsQueue extends DayCounters {
   /** Ближайшее будущее повторение (ISO) — для пустого экрана. */
   nextDueAt: string | null;
   cards: QueueCard[];
+  /** Источник данных на экране (офлайн-снимок, сеть). Сервер поле не присылает. */
+  source?: CardsQueueSource;
 }
 
 /**

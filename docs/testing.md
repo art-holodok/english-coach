@@ -40,6 +40,7 @@ npm run test:e2e -- reader-word-lookup                                    # сл
 npm run test:e2e -- reader-translation                                    # перевод предложения/абзаца: POST /api/translate (401/400, деградация без ключа, кэш) + кнопка у абзаца
 npm run test:e2e -- cards-srs                                             # карточки: очередь, FSRS-оценки, настройки, экран /cards (сегмент режима)
 npm run test:e2e -- cards-production                                      # продукция (D26): API (оценка смысла, переоценка + llm_rating, лимит, ошибки в журнале) + UI режима «Своими словами»
+npm run test:e2e -- cards-offline                                         # офлайн (D23): снимок, пачка оценок (идемпотентность, порядок, skipped), экран /cards без сети, оболочка service worker
 npm run test:e2e -- dictionary                                            # словарь: ручное добавление, дедупликация, поиск, правка/удаление, экран /dictionary
 npm run test:e2e -- llm-health                                            # шлюз к LLM: GET /api/llm/health (401, форма ответа, кэш, нет утечки ключа)
 npm run test:e2e -- llm-catalog-resilience                                # каталог моделей: снятой модели нет, замена на месте, дефолт, PATCH не возвращает снятую, `catalog` в health = каталог `/api/settings`
@@ -78,6 +79,7 @@ e2e/
     ├── cards-srs.spec.ts        # карточки: две карточки на слово, FSRS-оценка и идемпотентность, лимит новых, настройки + UI /cards (в т.ч. сегмент режима: три кнопки, зона ≥ 36×36, cookie `cards-mode` и переживание перезагрузки)
     ├── cards-production.spec.ts # продукция (только API, 9 кейсов): POST /api/reviews/production (401/400/404, «в FSRS не пишет»), смысл важнее формы, контракт модели, деградация без модели, лимит productionPerDay (0/границы/исчерпан), переоценка + llm_rating, ошибки сразу в /api/progress/errors; 3 модельных кейса требуют фейкового LLM
     ├── cards-production-ui.spec.ts # продукция на экране /cards (4 кейса, только браузер, `page.route`-стабы): ответ → разбор модели (близость словами, feedback, ошибки «тема · как было → как надо») → «Подтвердить» = ровно один POST /api/reviews с mode=production и answer, переоценка с llmRating, клавиатура поля (Shift+Enter/Enter, «Ответ изменился»), лимит productionRemaining=0 (объяснение, ни одной отправки), деградация 503 (текст ответа остаётся в поле, повторная отправка)
+    ├── cards-offline.spec.ts    # офлайн-повторения (D23), 3 API + 2 UI: GET /api/cards/snapshot (401, только узнавание, форма), POST /api/reviews/batch (идемпотентность по clientEventId, skipped вместо ошибок, порядок применения, лимит 50), экран /cards без сети (снимок в IndexedDB, офлайн-пометка, оценка → outbox, отправка при возврате связи), оболочка service worker
     ├── dictionary.spec.ts       # словарь: ручное слово (201/200 + `existing`), поиск/фильтры/сортировка, PATCH без сброса FSRS, удаление, пределы ввода + UI /dictionary
     ├── llm-health.spec.ts       # шлюз к LLM: 401 без JWT/с мусорным токеном, форма ответа health (в т.ч. необязательная секция `catalog`), только `:free`, кэш 60 с, отсутствие ключа в ответе
     ├── llm-catalog-resilience.spec.ts # каталог моделей (2 кейса): снятая `meta/muse-ember-1.1:free` отсутствует, замена `nemotron-3.5-lightning` на месте, дефолт обеих ролей — `nemotron-3.5-super-vl`, `PATCH /settings` не возвращает снятую (400 `llm_model_unknown`), `catalog` в health совпадает с каталогом настроек (`inModels`, `ok:false` → непустая `error`)
@@ -194,6 +196,35 @@ Zod-контракт и нормализация (неизвестный `fsrs_r
 показывает «Ответ изменился»); лимит `productionRemaining = 0` — объяснение без единой
 отправки; деградация `503` — текст ответа остаётся в поле и его можно отправить снова.
 Устройство экрана — `docs/areas/cards.md`.
+
+`cards-offline.spec.ts` — 5 кейсов (**3 API** через axios + **2 UI**, только браузер):
+
+- `snapshot`: `401` без JWT, компактная форма `{ generatedAt, newPerDay, cards }`, только узнавание
+  (нет `srsJson`/`state`/`options`), `≤ QUEUE_LIMIT`, сходимость с очередью;
+- `batch`: два одинаковых `clientEventId` → одна запись `reviews` (второй раз `skipped: duplicate`),
+  неизвестная карточка → `skipped: card_not_found` (не `404`/`500`), смешанная пачка применяется
+  по порядку, 51 событие → `400 invalid_batch` и ни одной записи; также `400 invalid_batch`
+  на пустую пачку, неизвестную оценку, `mode: 'production'`, не-uuid и `cardId = 0`;
+- `batch` №2: две оценки одной карточки (`again`, затем `good`) применяются по порядку и дают
+  другое расписание, чем одна — проверка того, что пачка не “схлопывается” окном антидребезга;
+- UI: экран без сети — снимок в IndexedDB (`version` = сборка, счётчики), пометка «Оценки
+  сохранятся…», перезаход без сети читает снимок, оценка → outbox (`clientEventId` — uuid,
+  `answeredAt`), «1 оценка ждёт связи», возврат связи → outbox пустеет, на сервере ровно одна
+  оценка, повтор того же ключа → `200 duplicate`, пометки с экрана уходят;
+- UI (оболочка): сервис-воркер кэширует `/cards` (версионированный кэш, без редиректа на `/login`)
+  и отдаёт страницу офлайн.
+
+Офлайн эмулируется **программно**, а не руками в DevTools: `context.setOffline(true)` в UI-кейсах
+(он же `navigator.onLine = false` и обрыв сети на уровне контекста — без него офлайн-ветки
+экрана не включаются). Ручной DevTools → Offline для регрессии не годится: жест не
+воспроизводится в CI, а в dev-сборке страница под сервис-воркером к тому же не гидрируется
+(один адрес отдаётся и как CSS, и как JS-модуль). Service worker в dev **не регистрируется** (`plugins/pwa.client.ts`
+выходит на `import.meta.dev`) — кейс оболочки ставит его вручную (`/sw.js?v=…`, тот же протокол
+версии из адреса) и честно **пропускается** с диагностикой, если окружение не даёт его поднять.
+Данные — своя книга/слова по `RUN_ID`, `settings.cards.*` возвращаются в `finally`.
+Прогон на стенде: **18 passed / 4 skipped / 0 failed** — скипы честные (в dev сервис-воркер не
+регистрируется, офлайн-оболочка непроверяема), ложных «зелёных» нет.
+Офлайн-механика — `docs/areas/cards-offline.md`.
 
 `dictionary.spec.ts` — 5 кейсов (3 API + 2 UI): ручное добавление с дедупликацией по
 `LOWER(text)` и двумя карточками, поиск по слову и переводу + фильтры/сортировка, правка
@@ -575,8 +606,9 @@ localStorage и Bearer-токены в UI-тестах не нужны.
   отключён явно (`--no-proxy-server`, `proxy: false`); в новых скриптах делай так же.
 - **`localhost` vs `127.0.0.1`.** dev-frontend слушает `::1` → используй `http://localhost:3000`.
 - **Dev-серверы при заданном прокси.** Из шелла агента `npm run dev:log` наследует `http_proxy`, и
-  **SSR-запрос Nuxt к своему же backend** (`localhost:3001`) уходит в прокси → страницы отдают `502`
-  (`UND_ERR_SOCKET: other side closed`) при живом backend. Запускать так:
+  **запросы nitro-dev-прокси к своему же backend** (`localhost:3001`) уходят в прокси: страницы
+  и **API отдают `502`** (`UND_ERR_SOCKET: other side closed`) при живом backend — в частности,
+  `POST /api/auth/login` даёт `502`, и войти невозможно (выглядит как «сломанный вход»). Запускать так:
   `NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1' npm run dev:log`; проверка прокси-пути: `curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://localhost:3000/api/health` → `200`.
 - **Прод.** Домен `en-coach.duckdns.org` резолвится только в ZeroTier; для прода — `npm run ui:check:prod` (скрипт подставляет `--host-resolver-rules=MAP … 192.168.9.165` и `--no-proxy-server`).
 - **Chromium в e2e тоже слушает прокси.** `chromium.launch()` наследует `http_proxy` из шелла → `net::ERR_PROXY_CONNECTION_FAILED` на `localhost:3000`: страница приходит без JS, форма логина уходит нативным GET. Поэтому в `playwright.config.mts` (`use.launchOptions`) и `e2e/fixtures.ts` стоит `--no-proxy-server` — не убирайте. `proxy: { server: 'direct://' }` не помогает (проверено 2026-12-02: `ERR_PROXY_CONNECTION_FAILED`).

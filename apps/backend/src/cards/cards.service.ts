@@ -8,7 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, QueryFailedError, Repository, type EntityManager } from 'typeorm';
 import { parseDbDate, toSqlDateTime } from '../database/datetime';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { SettingsService } from '../settings/settings.service';
@@ -18,6 +18,7 @@ import { fallbackModel } from '../llm/llm-catalog';
 import { LlmService } from '../llm/llm.service';
 import { CreateReviewDto, ReviewRating } from './dto/create-review.dto';
 import { GradeProductionDto } from './dto/grade-production.dto';
+import type { ReviewBatchEventDto } from './dto/review-batch.dto';
 import { CardEntity } from './entities/card.entity';
 import { ReviewEntity } from './entities/review.entity';
 import {
@@ -150,6 +151,62 @@ export interface ReviewResult {
   /** `true` — оценка уже была записана в этом окне (двойной клик), FSRS не применялся. */
   duplicate: boolean;
   counters: DayCounters;
+}
+
+/**
+ * Карточка офлайн-снимка — **только узнавание** и только нужные поля.
+ *
+ * `srsJson`, `options` (интервалы FSRS) и `state` в снимок не попадают: офлайн
+ * их некому пересчитать, а срок всё равно посчитает сервер, когда оценка доедет
+ * (D23 — клиент только добавляет факты оценок).
+ */
+export interface SnapshotCard {
+  id: number;
+  direction: CardDirection;
+  /** Лицо карточки: `word_tr` — слово, `tr_word` — перевод. */
+  front: string;
+  /** Оборот: то, что показывается после «Показать ответ». */
+  back: string;
+  /** Варианты выбора (режим `choice`); `null`/нет — только самооценка. */
+  choices?: string[];
+}
+
+/** Ответ `GET /api/cards/snapshot` — то, что браузер кладёт в IndexedDB для офлайна. */
+export interface CardsSnapshot {
+  /** Когда снимок собран (ISO UTC): по нему клиент понимает, что снимок старый. */
+  generatedAt: string;
+  /** Дневной лимит новых карточек — чтобы офлайн показать счётчики без сервера. */
+  newPerDay: number;
+  cards: SnapshotCard[];
+}
+
+/** Одно событие пачки, которое записалось. */
+export interface BatchAppliedEvent {
+  clientEventId: string;
+  reviewId: number;
+  card: {
+    id: number;
+    direction: CardDirection;
+    state: string;
+    dueAt: string | null;
+  };
+  /** Счётчики дня после применения пачки (одни на все записи — см. `applyBatch`). */
+  counters: DayCounters;
+}
+
+/** Почему событие не записалось: повтор (`duplicate`) или нет такой карточки. */
+export type BatchSkipReason = 'duplicate' | 'card_not_found';
+
+/** Одно событие пачки, которое пропущено (не ошибка — обычная ситуация). */
+export interface BatchSkippedEvent {
+  clientEventId: string;
+  reason: BatchSkipReason;
+}
+
+/** Ответ `POST /api/reviews/batch`. */
+export interface ReviewBatchResult {
+  applied: BatchAppliedEvent[];
+  skipped: BatchSkippedEvent[];
 }
 
 /** Строка выборки очереди: карточка + поля лексемы. */
@@ -442,6 +499,41 @@ export class CardsService implements OnModuleInit {
   }
 
   /**
+   * Снимок due-карточек для офлайн-повторения (D23).
+   *
+   * Строится из уже готовой очереди (`queue()`), а не новым SQL: офлайн нужно
+   * ровно то же самое, что онлайн, только без служебных полей — сроков FSRS
+   * (их всё равно посчитает сервер, когда оценка доедет) и `state`. Так две
+   * выборки не разъедутся: порядок, лимиты и дистракторы те же, что на экране
+   * онлайн.
+   *
+   * Только узнавание: продукция офлайн невозможна (нужен оценщик-модель, D26),
+   * поэтому `front`/`back` и варианты выбора — это всё, что нужно браузеру.
+   */
+  async snapshot(): Promise<CardsSnapshot> {
+    const { newPerDay, cards } = await this.queue();
+
+    return {
+      generatedAt: new Date().toISOString(),
+      newPerDay,
+      cards: cards.map((card) => {
+        // `word_tr`: лицо — слово, оборот — перевод; `tr_word` — наоборот.
+        const wordFirst = card.direction !== 'tr_word';
+        const front = wordFirst ? card.lexeme.text : card.lexeme.translation;
+        const back = wordFirst ? card.lexeme.translation : card.lexeme.text;
+
+        return {
+          id: card.id,
+          direction: card.direction,
+          front,
+          back,
+          ...(card.choices ? { choices: card.choices } : {}),
+        };
+      }),
+    };
+  }
+
+  /**
    * Четыре варианта перевода: правильный + 3 случайных перевода **других**
    * лексем (непустые, без дублей, не равные правильному). Меньше трёх
    * дистракторов — `null`: карточка остаётся только в режиме самооценки,
@@ -607,8 +699,8 @@ export class CardsService implements OnModuleInit {
    * Применяет оценку к карточке.
    *
    * 1. Карточка и её лексема должны существовать (удалённая лексема — 404).
-   * 2. Идемпотентность: оценка той же карточки в пределах 5 секунд не пишется
-   *    второй раз — двойной клик по кнопке не должен «съесть» два повторения.
+   * 2. Идемпотентность — два механизма (см. ниже): явный `clientEventId` для
+   *    офлайн-события и прежнее окно двойного клика без него.
    * 3. В продуктивном режиме проверяется дневной лимит (`429 production_limit`) —
    *    иначе его обходили бы прямым вызовом этой ручки.
    * 4. FSRS пересчитывает состояние; `srsJson` + `dueAt` + `state` обновляются,
@@ -621,24 +713,32 @@ export class CardsService implements OnModuleInit {
     const { newPerDay, productionPerDay } = await this.settingsService.getCards();
     const { card, lexeme } = await this.loadCardWithLexeme(dto.cardId);
 
-    // Идемпотентность: та же карточка уже оценена в этом окне.
-    const duplicate = await this.reviewsRepo
-      .createQueryBuilder('r')
-      .where('r.card_id = :cardId', { cardId: card.id })
-      .andWhere('r.reviewed_at >= :since', {
-        since: toSqlDateTime(new Date(now.getTime() - REVIEW_DEDUP_WINDOW_MS)),
-      })
-      .orderBy('r.reviewed_at', 'DESC')
-      .addOrderBy('r.id', 'DESC')
-      .getOne();
+    // Идемпотентность. Два разных механизма, и это намеренно:
+    //  - явный `clientEventId` (офлайн-событие, D23) — источник правды: повтор
+    //    возвращает ту же запись, даже если между отправками прошли часы;
+    //  - без ключа — прежнее окно 5 секунд на карточку (двойной клик по кнопке).
+    // Окно к событию с ключом не применяется: в пачке две оценки **одной**
+    // карточки подряд (`again`, затем `good`) — это два разных факта, и второе
+    // событие не должно считаться дублем первого.
+    if (dto.clientEventId) {
+      const known = await this.reviewsRepo.findOne({
+        where: { clientEventId: dto.clientEventId },
+      });
+      if (known) return this.duplicateResult(card, known, now, newPerDay, productionPerDay);
+    } else {
+      const duplicate = await this.reviewsRepo
+        .createQueryBuilder('r')
+        .where('r.card_id = :cardId', { cardId: card.id })
+        .andWhere('r.reviewed_at >= :since', {
+          since: toSqlDateTime(new Date(now.getTime() - REVIEW_DEDUP_WINDOW_MS)),
+        })
+        .orderBy('r.reviewed_at', 'DESC')
+        .addOrderBy('r.id', 'DESC')
+        .getOne();
 
-    if (duplicate) {
-      return {
-        card: this.toCardState(card),
-        review: this.toReview(duplicate),
-        duplicate: true,
-        counters: await this.counters(now, newPerDay, productionPerDay),
-      };
+      if (duplicate) {
+        return this.duplicateResult(card, duplicate, now, newPerDay, productionPerDay);
+      }
     }
 
     const answer = String(dto.answer ?? '').trim();
@@ -656,21 +756,6 @@ export class CardsService implements OnModuleInit {
     // а разбор уйдёт в фон (страховка ниже).
     const grade = isProduction && answer ? await this.gradeQuietly(card, lexeme, answer) : null;
 
-    const scheduler = await this.schedulerPromise;
-    const srsCard = deserializeSrsCard(card.srsJson, card.createdAt, scheduler);
-    const previousReviewAt = isUsableDate(srsCard.lastReviewAt) ? srsCard.lastReviewAt : card.createdAt;
-    const elapsedDays = Math.max(
-      0,
-      Math.floor((now.getTime() - previousReviewAt.getTime()) / MS_PER_DAY),
-    );
-
-    const result = scheduler.review({
-      card: srsCard,
-      grade: RATING_TO_GRADE[dto.rating],
-      now,
-    });
-    const nextState = stateName(result.card.state);
-
     // Предложение модели: клиент присылает его только при переоценке, иначе
     // пишем то, что предложил градер (`null`, если модель не ответила). В режимах
     // узнавания колонка всегда `null`: модели там не было.
@@ -678,28 +763,34 @@ export class CardsService implements OnModuleInit {
       ? (dto.llmRating ?? grade?.suggestedRating ?? null)
       : null;
 
-    const review = await this.cardsRepo.manager.transaction(async (manager) => {
-      const saved = await manager.getRepository(ReviewEntity).save(
-        manager.getRepository(ReviewEntity).create({
-          cardId: card.id,
-          lexemeId: card.lexemeId,
-          direction: card.direction,
-          mode: dto.mode ?? 'self',
-          rating: dto.rating,
-          llmRating,
-          reviewedAt: now,
-          elapsedDays,
-        }),
+    let written: { review: ReviewEntity; state: string; dueAt: Date };
+    try {
+      written = await this.cardsRepo.manager.transaction((manager) =>
+        this.writeReview(
+          manager,
+          card,
+          {
+            rating: dto.rating,
+            mode: dto.mode ?? 'self',
+            llmRating,
+            clientEventId: dto.clientEventId ?? null,
+          },
+          now,
+        ),
       );
+    } catch (e) {
+      // Гонка двух отправок одного и того же события: уникальный индекс не дал
+      // вставить вторую строку. Для клиента это не ошибка — событие уже есть.
+      if (dto.clientEventId && isUniqueViolation(e)) {
+        const known = await this.reviewsRepo.findOne({
+          where: { clientEventId: dto.clientEventId },
+        });
+        if (known) return this.duplicateResult(card, known, now, newPerDay, productionPerDay);
+      }
+      throw e;
+    }
 
-      await manager.getRepository(CardEntity).update(card.id, {
-        srsJson: serializeSrsCard(result.card),
-        dueAt: result.card.dueAt,
-        state: nextState,
-      });
-
-      return saved;
-    });
+    const review = written.review;
 
     if (isProduction && answer) {
       // Ошибки — сразу в журнал: дубли с будущим разбором схлопнет уникальный
@@ -722,11 +813,170 @@ export class CardsService implements OnModuleInit {
       card: {
         id: card.id,
         direction: card.direction as CardDirection,
-        state: nextState,
-        dueAt: result.card.dueAt.toISOString(),
+        state: written.state,
+        dueAt: written.dueAt.toISOString(),
       },
       review: this.toReview(review),
       duplicate: false,
+      counters: await this.counters(now, newPerDay, productionPerDay),
+    };
+  }
+
+  /**
+   * Пачка офлайн-оценок из outbox (D23).
+   *
+   * Одно событие — одна строка `reviews`. Применяем **по порядку** и в одной
+   * транзакции:
+   *  - порядок важен для FSRS: две оценки одной карточки подряд (`again`, затем
+   *    `good`) дают другое расписание, чем наоборот;
+   *  - транзакция — чтобы полупачка не оставила карточку «оценка есть, расписание
+   *    не сдвинуто». Обрыв — откат целиком, клиент повторит (события не теряются).
+   *
+   * Ничего не «падает» из-за одного плохого события: повтор уже применённого
+   * `clientEventId` и ссылка на неизвестную (или удалённую) карточку уходят в
+   * `skipped` — иначе пачка ретраилась бы вечно и держала чужие оценки в outbox.
+   *
+   * `counters` в ответе — итоговые за пачку (один SQL после транзакции), а не
+   * снимок на каждое событие: экрану нужны числа «после отправки», а не история.
+   */
+  async applyBatch(events: ReviewBatchEventDto[]): Promise<ReviewBatchResult> {
+    const now = new Date();
+    const { newPerDay, productionPerDay } = await this.settingsService.getCards();
+
+    const written: Array<Omit<BatchAppliedEvent, 'counters'>> = [];
+    const skipped: BatchSkippedEvent[] = [];
+
+    await this.cardsRepo.manager.transaction(async (manager) => {
+      const reviews = manager.getRepository(ReviewEntity);
+      const cards = manager.getRepository(CardEntity);
+      const lexemes = manager.getRepository(LexemeEntity);
+
+      for (const event of events) {
+        // Повтор уже применённого события: не ошибка и не вторая запись.
+        if (await reviews.findOne({ where: { clientEventId: event.clientEventId } })) {
+          skipped.push({ clientEventId: event.clientEventId, reason: 'duplicate' });
+          continue;
+        }
+
+        // Карточка перечитывается на каждом шаге: предыдущее событие пачки могло
+        // сдвинуть её расписание, и FSRS должен считать от нового состояния.
+        const card = await cards.findOne({ where: { id: event.cardId } });
+        const lexeme = card ? await lexemes.findOne({ where: { id: card.lexemeId } }) : null;
+        if (!card || !lexeme) {
+          skipped.push({ clientEventId: event.clientEventId, reason: 'card_not_found' });
+          continue;
+        }
+
+        const result = await this.writeReview(
+          manager,
+          card,
+          {
+            rating: event.rating,
+            mode: event.mode ?? 'self',
+            // В узнавании модели нет: колонка всегда `NULL` (D26).
+            llmRating: null,
+            clientEventId: event.clientEventId,
+          },
+          reviewMoment(event.answeredAt, now),
+        );
+
+        written.push({
+          clientEventId: event.clientEventId,
+          reviewId: result.review.id,
+          card: {
+            id: card.id,
+            direction: card.direction as CardDirection,
+            state: result.state,
+            dueAt: result.dueAt.toISOString(),
+          },
+        });
+      }
+    });
+
+    const counters = await this.counters(now, newPerDay, productionPerDay);
+
+    return {
+      applied: written.map((item) => ({ ...item, counters })),
+      skipped,
+    };
+  }
+
+  /**
+   * Записывает одну оценку: FSRS + строка `reviews` + проекция состояния в `cards`.
+   *
+   * Вынесено из `createReview()`, потому что тем же самым занимается разбор
+   * офлайн-пачки (`applyBatch`) — по каждому событию, по порядку, в одной
+   * транзакции. Момент оценки (`at`) — параметр: у офлайн-события это
+   * `answeredAt` из outbox, у онлайна — «сейчас».
+   */
+  private async writeReview(
+    manager: EntityManager,
+    card: CardEntity,
+    input: {
+      rating: ReviewRating;
+      mode: string;
+      llmRating: ReviewRating | null;
+      clientEventId: string | null;
+    },
+    at: Date,
+  ): Promise<{ review: ReviewEntity; state: string; dueAt: Date }> {
+    const scheduler = await this.schedulerPromise;
+    const srsCard = deserializeSrsCard(card.srsJson, card.createdAt, scheduler);
+    const previousReviewAt = isUsableDate(srsCard.lastReviewAt)
+      ? srsCard.lastReviewAt
+      : card.createdAt;
+
+    // Момент оценки не может быть раньше предыдущей: иначе `elapsedDays` и
+    // интервалы уедут в прошлое (кривые часы устройства, старая пачка из outbox).
+    const now = at.getTime() < previousReviewAt.getTime() ? previousReviewAt : at;
+    const elapsedDays = Math.max(
+      0,
+      Math.floor((now.getTime() - previousReviewAt.getTime()) / MS_PER_DAY),
+    );
+
+    const result = scheduler.review({
+      card: srsCard,
+      grade: RATING_TO_GRADE[input.rating],
+      now,
+    });
+    const state = stateName(result.card.state);
+
+    const reviews = manager.getRepository(ReviewEntity);
+    const review = await reviews.save(
+      reviews.create({
+        cardId: card.id,
+        lexemeId: card.lexemeId,
+        direction: card.direction,
+        mode: input.mode,
+        rating: input.rating,
+        llmRating: input.llmRating,
+        reviewedAt: now,
+        elapsedDays,
+        clientEventId: input.clientEventId,
+      }),
+    );
+
+    await manager.getRepository(CardEntity).update(card.id, {
+      srsJson: serializeSrsCard(result.card),
+      dueAt: result.card.dueAt,
+      state,
+    });
+
+    return { review, state, dueAt: result.card.dueAt };
+  }
+
+  /** Ответ «оценка уже есть»: прежняя запись, FSRS не трогали. */
+  private async duplicateResult(
+    card: CardEntity,
+    review: ReviewEntity,
+    now: Date,
+    newPerDay: number,
+    productionPerDay: number,
+  ): Promise<ReviewResult> {
+    return {
+      card: this.toCardState(card),
+      review: this.toReview(review),
+      duplicate: true,
       counters: await this.counters(now, newPerDay, productionPerDay),
     };
   }
@@ -950,6 +1200,39 @@ function productionLlmError(code: string, details: string): HttpException {
 /** Дата пригодна для арифметики (не `null` и не `Invalid Date`). */
 function isUsableDate(value: Date | null | undefined): value is Date {
   return Boolean(value) && !Number.isNaN((value as Date).getTime());
+}
+
+/**
+ * Момент офлайн-ответа из outbox (`answeredAt`).
+ *
+ * Оценка, сделанная вчера в метро, не должна считаться сегодняшней — иначе
+ * дневные счётчики (`done`, `introducedToday`) врут. Мусор и будущее время
+ * (часы устройства врут) заменяем на «сейчас»: офлайн-событие не должно
+ * опережать сервер.
+ */
+function reviewMoment(value: string | undefined, now: Date): Date {
+  if (!value) return now;
+
+  const moment = new Date(value);
+  if (Number.isNaN(moment.getTime()) || moment.getTime() > now.getTime()) return now;
+
+  return moment;
+}
+
+/**
+ * Ошибка уникального индекса (SQLite или Postgres).
+ *
+ * Нужна ровно в одном месте: два одновременных запроса с одним и тем же
+ * `clientEventId` (`createReview`). Второй не должен отвечать 500 — событие
+ * уже записано, и клиент должен получить прежнюю оценку.
+ */
+function isUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof QueryFailedError)) return false;
+
+  const driver = error.driverError as { code?: string; message?: string } | undefined;
+  const text = `${driver?.code ?? ''} ${driver?.message ?? error.message}`.toUpperCase();
+
+  return text.includes('UNIQUE') || text.includes('SQLITE_CONSTRAINT') || text.includes('23505');
 }
 
 /** Перемешивание (Фишер–Йетс): правильный ответ не должен стоять на месте. */
