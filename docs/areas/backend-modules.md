@@ -44,6 +44,7 @@
 ### LexemesModule
 
 - `lexemes.service.ts` — `create()` (книжное слово / ручное, идемпотентно: 201/200, «оживление» мягко удалённой строки, гонка отдаёт первую запись), `list()` (один `LEFT JOIN cards` + `GROUP BY`: прогресс, статус, `min(due_at)`; поиск `LIKE ... ESCAPE` по `text`/`translation`, фильтры `status`/`source`, сортировка `created|alpha|due`; `counts` — отдельный агрегат по всему словарю), `getItem()`, `update()` (перевод и контекст, `text` неизменяем), `remove()` (мягкое удаление слова **и** его карточек через `CardsService.removeForLexeme`)
+- `lexeme-candidates.service.ts` — `LexemeCandidatesService` — **общее** извлечение лексики из текста: `extract({ source: 'session' \| 'essay', text, sentences, label })`, мягкая Zod-схема ответа (`items`/`words`/`candidates`), пост-обработка (пределы, дубли, контекст — только реальное предложение источника), отметки `exists`/`deleted` по ручным словам (`withDeleted`), `dialogueSentences()`; экспортируется модулем — его читают `ChatModule` (`ChatLexemeExtractionService`) и `EssaysModule`
 - `lexemes.controller.ts` — `GET/POST/PATCH/DELETE /api/lexemes` (JWT); **201** — создали, **200** — уже было (`existing: true` в теле)
 - `dto/` — `CreateLexemeDto` (общий, книжный `text` ≤ 255; пределы ручного ввода — в сервисе: `text` ≤ 120, `translation` ≤ 400 обязателен, `context` ≤ 400), `UpdateLexemeDto` (`translation`/`context`, `text` запрещён), `ListLexemesQueryDto` (`query`, `status`, `source`, `sort`, `limit`, `offset`)
 - `entities/lexeme.entity.ts` — таблица `lexemes` (+ `UQ_lexemes_source`; `source_book_id` nullable — ручные слова)
@@ -83,17 +84,28 @@
 
 ### ErrorsModule
 
-- `distill.service.ts` — `enqueue()`/`enqueueEssay()` (идемпотентно по `(source, sourceId)`, `wordCount` считается сразу), `recordErrors()` (запись событий **сразу**, без очереди — так продукция D26 кладёт ошибки в журнал до фонового разбора), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), ретраи 1→3 → `failed`, `requeueFailed()` на старте; в логах нет текстов владельца
+- `distill.service.ts` — `enqueue()`/`enqueueEssay()`/`reenqueueEssay()` (идемпотентно по `(source, sourceId)`; повтор сочинения снимает прежнюю задачу), `recordErrors()` (запись событий **сразу**, без очереди — так продукция D26 кладёт ошибки в журнал до фонового разбора), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), `applyEssayOutcome()` (статус и `feedback` сочинения), ретраи 1→3 → `failed`, `requeueFailed()` на старте (не воскрешает задачи удалённых сочинений), `resetFailedEssays()`; в логах нет текстов владельца
 - `error-topics.service.ts` — идемпотентный сид 12 тем с рецептами отработок (`ON CONFLICT(code) DO UPDATE`, `drill_recipe_json` не затирается), `active()`/`weights()`/`labels()`
 - `progress.service.ts` — SQL-агрегаты (тема × день) + затухание в JS (`0.5^(age/30)`), нормировка по `distill_jobs.word_count`, тренд 7 vs 7, недели (8 точек), спарклайн, статусы тем (`buildTopics`), снапшоты только дописываются, `closedTopics()` — правило «закрыто» (последняя попытка без ошибок и ни одного события после неё)
 - `level.service.ts` — `signalFromErrorRate()`, `combineLevelSignals()`, гистерезис 3 подряд, `stepLevel()` по `CEFR_LADDER`, `skillScores()` 0..100
 - `drill-recipe.ts` — `DRILL_TASKS_MAX` = 5, `DRILL_SUCCESS_RATE` = 0.8, `parseDrillRecipe()`, `normalizeAnswer()`/`isAnswerCorrect()` (регистр, пробелы, финальная пунктуация + `accept[]`), `shuffle()`
 - `drills.service.ts` — `tasks()` (пул 40 событий → дубли схлопнуты → перемешать → 5, добор шаблонами из `drill_recipe_json`), `attempt()` (идемпотентность по `(topic, startedAt)`, проверка, события `source='drill'`, `closed`, `settings.markDrillDone`), `today()`; в логах — только `topic`/числа
-- `progress.controller.ts` — `/api/progress*` (JWT); `POST /api/progress/essay` отвечает `202` без `await` модели
+- `progress.controller.ts` — `/api/progress*` (JWT); `POST /api/progress/essay` — легаси: отвечает `202` без `await` модели, но создаёт строку в `essays` (новый экран — `EssaysModule`/`docs/areas/essays.md`)
 - `drills.controller.ts` — `/api/drills*` (JWT), `GET` намеренно без `correction` в ответе
 - `dto/progress.dto.ts` — `ListErrorsQueryDto` (topic/`sinceDays`/limit/offset), `CreateEssayDistillDto` (`text` ≤8000)
 - `dto/drill.dto.ts` — `DrillTasksQueryDto`, `AttemptDrillDto` (`answers[]` по `eventId` **или** `templateIndex`, `answer` ≤ 300)
 - Миграции: `migrations/1796600000000-AddErrorTracking.ts` (4 таблицы + `learner_profile.level_signals_json`), `migrations/1796700000000-AddDrillAttempts.ts` (`drill_attempts` + уникальный ключ `(topic_code, started_at)`)
+
+### EssaysModule
+
+- `essays.service.ts` — `topic()` (профиль + `ProgressService.focus()` + последние 5 тем → `LlmService.json`, схема Zod, один повтор на дефолтной модели при `llm_model_unavailable`), `list()` (два агрегата на страницу), `create()`/`update()` (текст считается в `wordCount`, правка только `draft`), `submit()` (порог 30 слов, идемпотентность `pending`, `409` на `reviewed`, `force`), `detail()` (статус из задачи, ошибки с подписями тем, `failure`, `canRetry`), `remove()` (физическое удаление со задачей и событиями), `lexemeCandidates()` (общий `LexemeCandidatesService`, `source: 'essay'`)
+- `essays.controller.ts` — `POST /api/essays/topic`, `GET/POST /api/essays`, `GET/PATCH/DELETE /api/essays/:id`, `POST /api/essays/:id/submit`, `POST /api/essays/:id/lexeme-candidates` (JWT на контроллере)
+- `prompts/topic.prompt.ts` — сообщения темы (строгий JSON: `topic`/`hint`/`target_words`), `TOPIC_MAX_TOKENS` = 500, `TOPIC_TEMPERATURE` = 0.8, `trimHint()`, `normalizeTargetWords()`
+- `essay.limits.ts` — пределы в одном месте (`ESSAY_TEXT_MAX` = 8000 = `DISTILL_TEXT_MAX`, `ESSAY_TOPIC_MAX` 200, `ESSAY_HINT_MAX` 400, `ESSAY_MIN_WORDS` 30, 80–150 для `targetWords`, `ESSAY_RECENT_TOPICS` 5)
+- `dto/essay.dto.ts` — `CreateEssayDto`, `UpdateEssayDto`, `SubmitEssayDto` (`force`), `ListEssaysQueryDto` (limit 1..100, дефолт 30)
+- `entities/essay.entity.ts` — таблица `essays`; миграция `migrations/1797200000000-AddEssays.ts` (таблица + перенос легаси-сочинений из `distill_jobs` с сохранением `id = source_id`)
+- Импорты: `ErrorsModule` (очередь, фокус, подписи тем), `LexemesModule` (кандидаты), `LlmModule`/`ProfileModule`/`SettingsModule` (модель — `settings.llm.brain`); обратной зависимости нет (статус пишет `DistillService` напрямую в таблицу)
+- Детали — `docs/areas/essays.md`
 
 ### ThemeProfilesModule
 

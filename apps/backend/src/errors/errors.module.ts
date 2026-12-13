@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { EssayEntity } from '../essays/entities/essay.entity';
 import { LlmModule } from '../llm/llm.module';
 import { LearnerProfileEntity } from '../profile/entities/learner-profile.entity';
 import { ProfileModule } from '../profile/profile.module';
@@ -40,6 +41,9 @@ import { ProgressService } from './progress.service';
       ProgressSnapshotEntity,
       DistillJobEntity,
       DrillAttemptEntity,
+      // Сочинение — источник разбора: статус и отзыв дистилляция пишет прямо в
+      // `essays` (кэш для списка), поэтому сущность нужна здесь.
+      EssayEntity,
       // Уровень пишет `LevelService` — читает профиль через `ProfileService`,
       // а сигналы и историю обновляет точечно, не перезаписывая остальные поля.
       LearnerProfileEntity,

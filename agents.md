@@ -53,7 +53,7 @@ layout: admin на общий шелл».
 | Что | Зачем |
 |---|---|
 | `docs/tutor/README.md` → `docs/tutor/90-state.md` | **Где мы сейчас.** Читать первым, обновлять в конце сессии |
-| `docs/tutor/10-decisions.md` | Решения D1–D29. Не противоречить; менять — только новым решением |
+| `docs/tutor/10-decisions.md` | Решения D1–D31. Не противоречить; менять — только новым решением |
 | `DESIGN.md` | Правила интерфейса (токены, роли, состояния, проверки) |
 | `docs/areas/` | Устройство конкретной области кода (см. таблицу ниже) |
 | `docs/context-index.md` | Полная карта документации |
@@ -86,6 +86,7 @@ DESIGN.md              правила интерфейса
 | Офлайн-повторения (D23): снимок due-карточек, outbox, `POST /api/reviews/batch`, IndexedDB, service worker | `docs/areas/cards-offline.md` |
 | Шлюз к LLM: `LlmClient` (прокси, ретраи, таймауты, SSE, Zod), `llm_calls`, дневной лимит, `/api/llm/health`, фейковый провайдер в e2e | `docs/areas/llm.md` |
 | Учёт ошибок, прогресс и отработки (D29): `error_topics`/`error_events`, фоновая дистилляция и синхронная запись (`recordErrors`), `GET /api/progress*`, `GET/POST /api/drills*`, статусы тем, гистерезис | `docs/areas/errors.md` |
+| Сочинения (этап 6): тема от репетитора, черновик, фоновый разбор, `error_events`, слова из сочинения → карточки, экраны `/essays` и `/essays/:id` | `docs/areas/essays.md` |
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |

@@ -170,8 +170,13 @@ export async function lookupWord(raw: string): Promise<DictLookupResult> {
  * Статья словаря — это 400–5000 символов HTML с английскими толкованиями: в
  * словаре слов нужен перевод, а не статья целиком. 300 символов — это 2–3
  * строки в поповере и по-прежнему несколько значений для многозначного слова.
+ *
+ * Имя с префиксом `DICT_`: в `utils/translation.ts` живёт свой
+ * `TRANSLATION_MAX_CHARS` (4000 — лимит абзаца для модели). Одинаковые
+ * экспорты из двух `utils/*` давали неоднозначный автоимпорт Nuxt и
+ * предупреждение в консоли dev-сборки (какой из двух попадёт в код — лотерея).
  */
-export const TRANSLATION_MAX_CHARS = 300;
+export const DICT_TRANSLATION_MAX_CHARS = 300;
 
 /** Именованные сущности, которыми размечает текст StarDict (плюс числовые). */
 const NAMED_ENTITIES: Record<string, string> = {
@@ -257,7 +262,7 @@ function truncateAtWords(text: string, limit: number): string {
  * подрезаем по границам слов. Функция работает со строкой, без DOM: одинаково
  * считается в браузере и в проверках.
  */
-export function compactDictTranslation(html: string, limit = TRANSLATION_MAX_CHARS): string {
+export function compactDictTranslation(html: string, limit = DICT_TRANSLATION_MAX_CHARS): string {
   if (!html) return '';
 
   const translations: string[] = [];

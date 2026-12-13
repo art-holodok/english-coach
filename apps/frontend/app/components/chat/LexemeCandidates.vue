@@ -12,9 +12,9 @@ import {
 } from '~/utils/dictionary';
 
 /**
- * Предпросмотр лексики из занятия — только вид и поля.
+ * Предпросмотр лексики из текста — только вид и поля.
  *
- * Диалог (`ChatLexemeExtractionDialog`) владеет данными: он зовёт сервер, считает
+ * Диалог (`LexemesExtractionDialog`) владеет данными: он зовёт сервер, считает
  * итоги и сохраняет. Здесь — список с чекбоксами и правимые перевод/контекст;
  * правки идут **по месту** в объекте строки (массив принадлежит диалогу), иначе
  * каждый символ проходил бы через `emit` и поле теряло бы курсор.
@@ -26,11 +26,18 @@ import {
  *    не создаст (`POST /api/lexemes` вернёт `existing`).
  *
  * Компонент презентационный, поэтому живёт и в диалоге, и на витрине `/design`.
+ *
+ * Источник приходит пропсом `source`: у занятия и сочинения контракт один, а
+ * слова вокруг разные («в занятии нет реплик» против «в сочинении нет текста»,
+ * «предложение из занятия» против «предложение из сочинения»). Копия разметки на
+ * второй источник разошлась бы молча.
  */
 const props = withDefaults(
   defineProps<{
     /** Строки предпросмотра (с сервера + признак выбора). */
     candidates?: LexemeCandidateDraft[];
+    /** Откуда лексика: подписи пустого состояния и плейсхолдер контекста. */
+    source?: 'chat' | 'essay';
     /** Идёт запрос к модели. */
     loading?: boolean;
     /** Текст ошибки извлечения (уже по-русски). */
@@ -44,6 +51,7 @@ const props = withDefaults(
   }>(),
   {
     candidates: () => [],
+    source: 'chat',
     loading: false,
     errorText: null,
     emptyReason: null,
@@ -69,15 +77,33 @@ const canSave = computed(
     !props.loading,
 );
 
-const emptyTitle = computed(() =>
-  props.emptyReason === 'no_messages' ? 'В занятии пока нет реплик' : 'Ничего нового не нашлось',
+/**
+ * «занятия» / «сочинения» — родительный падеж для подписей ниже
+ * (не «из сочинении»: подпись читает владелец, а не только e2e-тест).
+ */
+const sourceFrom = computed(() => (props.source === 'essay' ? 'сочинения' : 'занятия'));
+
+/** Что подставить в текстовое поле контекста. */
+const contextPlaceholder = computed(() => `Предложение из ${sourceFrom.value}`);
+
+/** Строка «смотрим…» на время запроса: источник называется своим словом. */
+const loadingText = computed(() =>
+  props.source === 'essay' ? 'Смотрим сочинение…' : 'Смотрим занятие…',
 );
 
-const emptyText = computed(() =>
-  props.emptyReason === 'no_messages'
-    ? 'Напишите репетитору пару фраз — после этого из занятия будет что взять.'
-    : 'Модель не нашла слов, которых ещё нет в словаре. Попробуйте повторить позже или добавьте слово вручную.',
-);
+const emptyTitle = computed(() => {
+  if (props.emptyReason !== 'no_messages') return 'Ничего нового не нашлось';
+  return props.source === 'essay' ? 'В сочинении пока нет текста' : 'В занятии пока нет реплик';
+});
+
+const emptyText = computed(() => {
+  if (props.emptyReason !== 'no_messages') {
+    return 'Модель не нашла слов, которых ещё нет в словаре. Попробуйте повторить позже или добавьте слово вручную.';
+  }
+  return props.source === 'essay'
+    ? 'Напишите текст сочинения — после этого из него будет что взять.'
+    : 'Напишите репетитору пару фраз — после этого из занятия будет что взять.';
+});
 
 /** Перевод выбранной строки пуст — подсвечиваем поле и объясняем, что не так. */
 function translationInvalid(candidate: LexemeCandidateDraft): boolean {
@@ -98,7 +124,7 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
   >
     <!-- Загрузка: скелетоны той же формы, что и строки (DESIGN.md §5) -->
     <div v-if="loading" class="space-y-2">
-      <p class="text-sm text-muted">Смотрим занятие…</p>
+      <p class="text-sm text-muted">{{ loadingText }}</p>
       <div v-for="index in 3" :key="index" class="surface-row space-y-2 p-3">
         <USkeleton class="h-5 w-1/3" />
         <USkeleton class="h-9 w-full" />
@@ -235,8 +261,8 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
               autoresize
               size="lg"
               class="w-full"
-              placeholder="Предложение из занятия"
-              :aria-label="`Предложение из занятия: ${candidate.text}`"
+              :placeholder="contextPlaceholder"
+              :aria-label="`${contextPlaceholder}: ${candidate.text}`"
               :maxlength="LEXEME_CONTEXT_MAX"
               :disabled="saving"
             />

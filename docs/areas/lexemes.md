@@ -19,10 +19,9 @@
 
 Раздел «Словарь» (`/dictionary`, задача `cards_intake_and_list`) — вторая дверь
 в тот же словарь: список слов и чанков со счётчиками, поиском, фильтрами,
-раскрытием строки, ручным добавлением, правкой перевода и удалением. Третья
-дверь — кнопка «Лексика из занятия» на экране занятия (см. ниже). Все три пишут
-в одну таблицу `lexemes`, карточки по словам создаются автоматически —
-`docs/areas/cards.md`.
+раскрытием строки, ручным добавлением, правкой перевода и удалением. Третья дверь —
+«Лексика из занятия», четвёртая — «Слова из сочинения» (`/essays/:id`,
+`docs/areas/essays.md`). Все пишут в одну `lexemes`, карточки создаются сами (D20).
 
 ## Ключевые файлы
 
@@ -41,7 +40,7 @@
 | `apps/frontend/app/pages/dictionary/index.vue` | Экран «Словарь»: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление |
 | `apps/frontend/app/components/dictionary/` | `StatusBadge`, `LexemeRow`, `LexemeDetail`, `LexemeForm`, `FormDialog` (UDrawer/UModal) |
 | `apps/frontend/app/utils/dictionary.ts` | Подписи статусов и источников, пределы формы, пункты фильтров/сортировки |
-| `apps/backend/src/lexemes/` | `controller`, `service`, `dto/`, `entities/lexeme.entity.ts`, `extraction.prompt.ts` (промпт и пределы извлечения лексики из занятия — ручка живёт в `chat/`) |
+| `apps/backend/src/lexemes/` | `controller`, `service`, `dto/`, `entities/lexeme.entity.ts`, `extraction.prompt.ts` (промпт и пределы извлечения) и `lexeme-candidates.service.ts` — **общее** извлечение лексики (`source: 'session' \| 'essay'`): промпт, модель, пост-обработка, отметки `exists`/`deleted`; ручки — в `chat/` и `essays/` |
 | `apps/backend/src/migrations/1796290802339-AddLexemes.ts` | Таблица `lexemes` + уникальный ключ источника |
 | `apps/backend/src/migrations/1796400000000-AddLexemeManualSource.ts` | `source_book_id` nullable + частичный уникальный индекс `LOWER(text)` для ручных слов |
 | `docker/Dockerfile.frontend` | Вызывает `node scripts/fetch-dict.mjs` перед `nuxi build` |
@@ -234,7 +233,8 @@ text)` уникальны в БД; ручное — `LOWER(text)` среди с�
 ## Третий вход: лексика из занятия
 
 Кнопка «Лексика из занятия» в шапке `/chat/:id` → `POST /api/sessions/:id/lexeme-candidates`
-→ диалог предпросмотра → по одному `POST /api/lexemes`. Ручка живёт в модуле чата — `docs/areas/chat.md`.
+→ диалог предпросмотра → по одному `POST /api/lexemes`. Механика — в **общем**
+`lexeme-candidates.service.ts` (туда же ходит сочинение, `source: 'essay'`).
 
 - **Предпросмотр ничего не пишет.** Кандидаты (до 10, слова и чанки 2–4 слова) —
   `{ text, translation, context, exists, deleted }`; дальше — тот же путь, что у
@@ -242,10 +242,10 @@ text)` уникальны в БД; ручное — `LOWER(text)` среди с�
 - **`exists`/`deleted` — серверные отметки** и только по ручным словам
   (`source_book_id IS NULL`): именно по ним дедуплицирует `POST /api/lexemes`.
   Мягко удалённое — «было удалено, вернуть» (`restore`, как при ручном повторе).
-- **`context` — реальное предложение из диалога**, не пример модели: его находит
-  сервер (вхождение без регистра), иначе кандидат отбрасывается. Пределы полей — как
-  у ручного ввода (`text` ≤120, `translation`/`context` ≤400); пусто — не ошибка
-  (`200` + `emptyReason`), отказ модели — `503`/`429`/`502` (`docs/areas/llm.md`).
+- **`context` — реальное предложение источника** (диалога или сочинения), не пример
+  модели: ищет сервер, иначе кандидат отбрасывается. Пределы — как у ручного ввода;
+  пусто — не ошибка (`200` + `emptyReason`), отказ модели — `503`/`429`/`502`
+  (`docs/areas/llm.md`).
 
 ## Данные
 

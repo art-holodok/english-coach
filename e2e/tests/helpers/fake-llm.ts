@@ -30,6 +30,17 @@ import type { AddressInfo } from 'node:net';
  *
  * Если backend не направлен сюда (очередь пуста, стенд с живым ключом или без
  * него), тесты семантики честно пропускаются — см. `FAKE_LLM_SETUP_HINT`.
+ *
+ * Сочинения (`tasks/todo/05_essays_full_cycle.md`, спека `e2e/tests/essays.spec.ts`)
+ * ходят в **те же** три ручки модели, поэтому фейк отвечает и на них:
+ *  - `POST /api/essays/topic` — готовая тема с подсказкой и объёмом (`essay-topic`);
+ *  - `POST /api/essays/:id/lexeme-candidates` — слова и чанки из текста
+ *    (`extraction`): слово-маркер `zzq-…` фейк находит прямо в промпте (текст
+ *    сочинения уходит в модель целиком) и возвращает кандидатом, а выдуманное
+ *    слово возвращает всегда — сервер обязан его отбросить, потому что контекст
+ *    берётся только из реальных предложений текста;
+ *  - дистилляция сочинения (`essay-distill`) — с общим отзывом `feedback`,
+ *    который промпт просит **только** у сочинения (у чата и повторений — нет).
  */
 
 /** Порт фейка по умолчанию: должен совпадать с `LLM_BASE_URL` стенда. */
@@ -45,6 +56,15 @@ export const FAKE_MARKERS = {
   unknownRating: 'zzq-badrating',
   /** Ответ с ошибкой + две «фантазии» модели (чужая тема, фраза не из ответа). */
   errors: 'zzq-errors',
+  /**
+   * Префикс слова-маркера в тексте владельца (спека сочинений).
+   *
+   * Текст сочинения уходит в промпт извлечения лексики целиком, поэтому фейк
+   * находит этот токен в запросе и возвращает его кандидатом в словарь — слово
+   * уникально в каждом прогоне, а контекст сервер ищет сам, в реальном
+   * предложении текста (см. `extractionReply`).
+   */
+  lexemePrefix: 'zzq-',
 } as const;
 
 /**
@@ -67,7 +87,13 @@ export type FakeScenario =
   | 'unknown-rating'
   | 'errors'
   | 'fallback'
-  | 'distill';
+  | 'distill'
+  /** Дистилляция сочинения: кроме ошибок модель отдаёт общий отзыв (`feedback`). */
+  | 'essay-distill'
+  /** `POST /api/essays/topic`: тема, подсказка и объём задания. */
+  | 'essay-topic'
+  /** `POST /api/essays/:id/lexeme-candidates`: слова и чанки из текста. */
+  | 'extraction';
 
 /** Один вызов модели: сценарий и время (для проверок «модель реально звали»). */
 export interface FakeLlmHit {
@@ -83,7 +109,10 @@ export interface FakeLlm {
   port: number;
   /** Все вызовы по порядку. */
   hits: FakeLlmHit[];
-  /** Сколько было вызовов: конкретного сценария либо всех «продуктивных» (`production`). */
+  /**
+   * Сколько было вызовов: конкретного сценария либо всех «продуктивных»
+   * (`production`) — всего, кроме дистилляций (их тесты считают отдельно).
+   */
   count(scenario?: FakeScenario | 'production'): number;
   close(): Promise<void>;
 }
@@ -98,6 +127,51 @@ export const FAKE_LLM_SETUP_HINT =
 const DISTILL_REPLY = JSON.stringify({ errors: [], level_signal: 'same', lexicon_notes: [] });
 
 /**
+ * Разбор **сочинения**: тот же пустой список ошибок (журнал не засоряется) плюс
+ * общий отзыв — его промпт просит только у источника `essay`, и спека сочинений
+ * проверяет, что он доезжает до `GET /api/essays/:id`.
+ */
+const ESSAY_DISTILL_REPLY = JSON.stringify({
+  errors: [],
+  level_signal: 'same',
+  lexicon_notes: [],
+  feedback: 'Текст связный, структура есть. Добавьте примеров и проверьте времена глаголов.',
+});
+
+/**
+ * Ответ на `POST /api/essays/topic` — как у настоящей модели: тема по-английски,
+ * подсказка по-русски и объём в границах 80–150 слов (иначе сервер его клампит).
+ */
+const ESSAY_TOPIC_REPLY = JSON.stringify({
+  topic: 'A place I would like to live in',
+  hint: 'Опишите место, приведите два аргумента и сделайте вывод. Следите за временами и артиклями.',
+  target_words: 120,
+});
+
+/**
+ * Ответ на извлечение лексики (общий промпт занятия и сочинения).
+ *
+ * Слово-маркер владельца (`zzq-…`) фейк вытаскивает из промпта: так кандидат
+ * гарантированно **есть в тексте**, и сервер найдёт для него реальное
+ * предложение-контекст. Рядом уходит чанк из 2–4 слов и выдуманное слово — его
+ * пост-обработка обязана отбросить (придуманный контекст хуже, чем ничего).
+ */
+function extractionReply(text: string): string {
+  const marker = text.match(/\bzzq-[a-z0-9]+(?:-[a-z0-9]+)*\b/i)?.[0] ?? '';
+
+  return JSON.stringify({
+    items: [
+      ...(marker ? [{ text: marker, translation: 'маяк у моря (e2e)' }] : []),
+      { text: 'look forward to', translation: 'с нетерпением ждать' },
+      { text: 'zzq-invented-candidate', translation: 'выдуманное слово' },
+    ],
+  });
+}
+
+/** Сценарии с фиксированным ответом (всё, кроме дистилляций и ручек сочинения). */
+type FixedScenario = 'paraphrase' | 'gibberish' | 'unknown-rating' | 'errors' | 'fallback';
+
+/**
  * JSON-ответы фейка по сценарию.
  *
  * Форма — как у настоящей модели (`fsrs_rating`, `closeness`, `feedback`,
@@ -105,7 +179,7 @@ const DISTILL_REPLY = JSON.stringify({ errors: [], level_signal: 'same', lexicon
  * ошибки с чужой темой/выдуманной фразой. Именно их нормализует
  * `apps/backend/src/cards/production.prompt.ts`, и именно это проверяет спека.
  */
-const SCENARIO_REPLIES: Record<Exclude<FakeScenario, 'distill'>, string> = {
+const SCENARIO_REPLIES: Record<FixedScenario, string> = {
   paraphrase: JSON.stringify({
     fsrs_rating: 'good',
     closeness: 0.85,
@@ -169,7 +243,23 @@ interface ChatRequestBody {
 /** Сценарий и тело ответа по тексту запроса к модели. */
 function replyFor(text: string): { scenario: FakeScenario; content: string } {
   // Дистилляция просит `level_signal`/`lexicon_notes`, продукция — `fsrs_rating`.
-  if (text.includes('level_signal')) return { scenario: 'distill', content: DISTILL_REPLY };
+  if (text.includes('level_signal')) {
+    // Строка формы `"feedback": "1–2 предложения…"` появляется в промпте только
+    // у сочинения (`options.feedback`), поэтому `count('distill')` продолжает
+    // считать разбор реплик и оценок, а не сочинений.
+    if (text.includes('"feedback": "1–2 предложения')) {
+      return { scenario: 'essay-distill', content: ESSAY_DISTILL_REPLY };
+    }
+    return { scenario: 'distill', content: DISTILL_REPLY };
+  }
+  // Тема сочинения (`apps/backend/src/essays/prompts/topic.prompt.ts`).
+  if (text.includes('Придумай одно задание на письмо')) {
+    return { scenario: 'essay-topic', content: ESSAY_TOPIC_REPLY };
+  }
+  // Извлечение лексики (общий промпт занятия и сочинения).
+  if (text.includes('Выбери слова и короткие выражения')) {
+    return { scenario: 'extraction', content: extractionReply(text) };
+  }
   if (text.includes(FAKE_MARKERS.errors)) {
     return { scenario: 'errors', content: SCENARIO_REPLIES.errors };
   }
@@ -270,7 +360,11 @@ export async function startFakeLlm(port = FAKE_LLM_PORT): Promise<FakeLlm> {
     hits,
     count(scenario?: FakeScenario | 'production'): number {
       if (!scenario) return hits.length;
-      if (scenario === 'production') return hits.filter((hit) => hit.scenario !== 'distill').length;
+      if (scenario === 'production') {
+        return hits.filter(
+          (hit) => hit.scenario !== 'distill' && hit.scenario !== 'essay-distill',
+        ).length;
+      }
       return hits.filter((hit) => hit.scenario === scenario).length;
     },
     async close(): Promise<void> {

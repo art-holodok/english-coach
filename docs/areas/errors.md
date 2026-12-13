@@ -7,9 +7,11 @@
 решение — **D29** (`docs/tutor/10-decisions.md`), контракт LLM —
 `docs/tutor/30-ai-and-agents.md` §«Дистилляция ошибок и уровня».
 
-Модуль `ErrorsModule` импортируют `ChatModule` (поставить задачу разбора) и
+Модуль `ErrorsModule` импортируют `ChatModule` (поставить задачу разбора),
 `CardsModule` (то же плюс синхронная запись ошибок продукции — `recordErrors`,
-и справочник тем для промпта грейдера); обратных зависимостей нет (очередь живёт в БД).
+и справочник тем для промпта грейдера) и `EssaysModule` (разбор сочинения,
+«темы в фокусе» для темы и подписи тем в разборе); обратных зависимостей нет
+(очередь живёт в БД, `essays.status` пишется напрямую).
 Ядро учёта — `tasks/todo/error_tracking_core.md`; экран «Прогресс» и
 мини-отработки — `tasks/todo/progress_and_error_drills.md` (ручки `/api/drills*`
 и правило статуса темы живут в этом же модуле). Колонки и индексы таблиц —
@@ -26,7 +28,7 @@
 | `errors/error-topics.seed.ts` | 12 стартовых тем (код, русская подпись, вес) — **данные**, а не код |
 | `errors/error-topics.service.ts` | Идемпотентный сид при старте (`ON CONFLICT(code) DO UPDATE`; ручной `drillRecipeJson` не затирается), выборки `active()`/`weights()`/`labels()` |
 | `errors/distill.prompt.ts` | Сообщения промпта, `countWords()`, лимиты (`DISTILL_MAX_TOKENS` = 600, `EXCERPT_MAX` = 200, `CONFIDENCE_THRESHOLD` = 0.6) |
-| `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`), `recordErrors()` — запись событий в обход очереди (продукция, D26), воркер `setInterval`, пост-обработка, ретраи |
+| `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`, `reenqueueEssay`), `recordErrors()` — запись событий в обход очереди (продукция, D26), воркер `setInterval`, пост-обработка, ретраи, `applyEssayOutcome()` — статус и `feedback` сочинения |
 | `errors/progress.service.ts` | SQL-агрегаты витрины, «фокус», тренд, недели, снапшоты, статус темы и правило «закрыто» |
 | `errors/level.service.ts` | Сигналы уровня, гистерезис, оценки навыков 0..100 |
 | `errors/progress.controller.ts` | `/api/progress*` под `JwtAuthGuard` |
@@ -57,7 +59,7 @@
 |---|---|---|---|
 | `chat` | `chat.service.ts` после сохранения ответа ассистента | id реплики **ученика** | её `content` |
 | `review` | `cards.service.ts` после записи `reviews` при `mode = 'production'` | id записи `reviews` | `answer` из DTO оценки (поле добавлено в `CreateReviewDto`, ≤2000) |
-| `essay` | `POST /api/progress/essay` | выдаёт сам журнал задач | `text` из тела |
+| `essay` | `POST /api/essays/:id/submit` (`EssaysService.submit`) — основной путь; легаси `POST /api/progress/essay` | `essays.id` (из таблицы, а не из журнала задач) | текст сочинения целиком; `sourceId` ошибок = id сочинения, поэтому `GET /api/essays/:id` показывает их без отдельной связки |
 
 Отдельный путь — **сразу, без очереди**: `POST /api/reviews` в режиме
 `production` (D26) пишет в `error_events` то, что нашёл градер смысла, ещё до
@@ -71,6 +73,28 @@
 постановки только пишется в лог (`warn`). Постановка идемпотентна по
 `(source, sourceId)`: повторный хук второй строки не создаёт.
 
+### Сочинение: источник правды и кэш
+
+Сочинение живёт в своей таблице (`essays`, `docs/areas/essays.md`), поэтому id
+источника приходит снаружи: `enqueueEssay(essayId, text)` больше не выдумывает
+`MAX(source_id)+1` (тот выдавал id из пространства задач, и ошибки легаси-сочинения
+могли попасть в чужую карточку).
+
+- `reenqueueEssay()` — «Разобрать снова»/«Попробовать снова»: снимает прежнюю
+  задачу (уникальный ключ `(source, sourceId)` иначе не дал бы поставить новую) и
+  ставит новую с `attempts = 0`; ошибки журнала остаются, дубли отсекает тот же
+  `excerptHash`.
+- `applyEssayOutcome(job, 'reviewed' | 'failed', feedback?)` — итог разбора в кэш
+  `essays.status`; `feedback` пишется только при успехе (у `failed` отзыва нет).
+  Прямая запись в таблицу, а не вызов `EssaysService`: `EssaysModule` уже
+  импортирует `ErrorsModule`, обратная зависимость дала бы цикл.
+- Статус на чтении всегда считается из задачи (`pending → submitted`,
+  `done → reviewed`, `failed → failed`): ошибка записи кэша экран не обманет.
+- `requeueFailed()` на старте **не воскрешает** задачи сочинений, которых нет в
+  `essays` (удалённые и легаси-задачи): разбирать нечего, а каждый рестарт тратил
+  бы на них три попытки. `resetFailedEssays()` возвращает `failed → submitted`
+  тем, чьи задачи вернулись в `pending`.
+
 ### Воркер
 
 - `setInterval` 15 с + первый проход через ~2.5 с после старта; in-process, без
@@ -79,7 +103,9 @@
   где `model` — `settings.llm.brain` («мозг программы», только модели с `supportsJson`).
   Если модель снята (404 → `llm_model_unavailable`) — один повтор на дефолтной
   модели каталога с `warn`, без `attempts + 1` (см. `docs/areas/llm.md`).
-  Схема мягкая по форме (free-модели отвечают частично): `{ errors[], level_signal?, lexicon_notes? }`.
+  Схема мягкая по форме (free-модели отвечают частично): `{ errors[], level_signal?, lexicon_notes?, feedback? }`.
+  Общий отзыв (`feedback`) просит только источник `essay` (`DistillService.process`
+  передаёт `{ feedback: true }`), предел — `DISTILL_FEEDBACK_MAX` = 600.
 - Пост-обработка (чистая функция `postProcessDistillation`):
   неизвестный `topic` → отбросить; пустой `excerpt` → отбросить; дубли по
   нормализованному `excerpt` схлопнуть (оставить более уверенный);
@@ -103,7 +129,7 @@
 | GET | `/api/progress/focus` | `[{ code, labelRu, per100Words, trend: 'up'\|'down'\|'flat', events, lastSeen }]` (≤2) |
 | GET | `/api/progress/errors?topic=&sinceDays=&limit=&offset=` | `{ items: [{ id, topic, topicLabelRu, excerpt, correction, confidence, source, sourceId, createdAt }], total, limit, offset }` (`sinceDays` 1..365, `limit` 1..100 дефолт 20, `offset` ≥ 0) |
 | GET | `/api/progress/topics` | `[{ code, labelRu, weight, active }]` — справочник для фильтров |
-| POST | `/api/progress/essay` | `{ text }` → **202** `{ ok, source, sourceId }`; пустой/длинный текст → 400 |
+| POST | `/api/progress/essay` | `{ text }` → **202** `{ ok, source, sourceId }`; пустой/длинный текст → 400. **Легаси:** теперь создаёт строку в `essays` (`topic = 'Сочинение без темы'`), новый экран — `docs/areas/essays.md` |
 | GET | `/api/drills?topic=<code>` | `{ topic: { code, labelRu }, tasks: [{ eventId, templateIndex, excerpt, source: 'event'\|'template' }] }` — до 5 заданий, **без** `correction`; пустой `topic` → 400, неизвестная/неактивная тема → 404 |
 | POST | `/api/drills/attempt` | `{ topic, startedAt, answers: [{ eventId?, templateIndex?, answer }] }` → `{ topic, results: [{ eventId, templateIndex, excerpt, correct, expected, yourAnswer }], score, correct, total, percent, success, closed }` |
 | GET | `/api/drills/today` | `{ topic: { code, labelRu } \| null, date, lastDrillDate, drilledToday }` — тема для отработки на сегодня и отметка дня |
@@ -211,8 +237,11 @@
 - Мини-отработка — самостоятельный сценарий, не общий движок упражнений с
   рецептами (этап 7): рецепт здесь — набор фраз с `accept[]`, без шагов,
   подсказок и типов заданий.
-- Сочинения как сущность (`essays`) нет — `source = 'essay'` работает от
-  `POST /api/progress/essay`, `sourceId` выдаёт `distill_jobs`.
+- Сочинение — это своя сущность (`essays`, этап 6): `source = 'essay'` работает от
+  `POST /api/essays/:id/submit` (и легаси `POST /api/progress/essay`), `sourceId` =
+  `essays.id`; `essays.status` — кэш разбора, а отзыв модели — колонка `feedback`
+  (см. `docs/areas/essays.md`). Общее извлечение лексики живёт в
+  `lexemes/lexeme-candidates.service.ts` (источник `session` | `essay`).
 - Ручного закрытия темы нет: «закрыто» — всегда следствие успешной отработки.
 
 ## Проверка

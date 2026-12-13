@@ -1,6 +1,52 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-13** — **офлайн-повторения** (`04_offline_review_snapshot_outbox`, этап 5, D23).
+> Обновлён: **2026-12-14** — **цикл сочинений** (`05_essays_full_cycle`, этап 6: таблица
+> `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
+> Модель: новая таблица `essays` (миграция `1797200000000-AddEssays`) — тема (`topic ≤200`,
+> `topic_source` `llm|manual`), текст целиком (`text ≤8000`, `word_count`), кэш статуса
+> (`draft|submitted|reviewed|failed`), ссылка на задачу разбора `distill_job_id`,
+> контекст задания (`hint`, `target_words` 80–150) и `feedback` модели. Миграция переносит
+> легаси-сочинения из `distill_jobs` с сохранением `id = source_id` (иначе ошибки старого
+> сочинения попали бы в чужую карточку), в postgres двигает последовательность.
+> Новый модуль `apps/backend/src/essays/`: `POST /api/essays/topic` (профиль + «темы в
+> фокусе» + последние темы, `LlmService.json` + Zod, `purpose: 'essay_topic'`, повтор на
+> дефолтной модели при 404; без модели — честная деградация `503`/`429`/`502`), `POST
+> /api/essays`, `PATCH /api/essays/:id` (только `draft`, иначе `409 essay_not_draft`),
+> `POST /api/essays/:id/submit` (<30 слов → `400 essay_too_short`, `reviewed` без `force` →
+> `409 essay_already_reviewed`, `{ force: true }` — новый разбор, `failed` — повтор,
+> `pending` идемпотентен), `GET /api/essays` (список с `errorCount` и листанием), `GET
+> /api/essays/:id` (текст, ошибки `error_events` `source='essay'` с подписями тем,
+> `feedback`, `failure` русским текстом, `canRetry`), `DELETE` (физическое — уносит задачу
+> и события), `POST /api/essays/:id/lexeme-candidates`. Статус на чтении считается из
+> `distill_jobs` (истина), колонка — кэш; `DistillService.enqueueEssay`/`reenqueueEssay`,
+> `applyEssayOutcome()` (статус + `feedback`), `resetFailedEssays()` на старте;
+> `POST /api/progress/essay` остаётся для совместимости и теперь тоже пишет в `essays`.
+> Извлечение лексики вынесено в общий `lexemes/lexeme-candidates.service.ts`
+> (`source: 'session' | 'essay'`) — промпты не дублируются.
+> Фронт: `/essays` (список, статусы, пустое состояние) и `/essays/:id` (тема + подсказка +
+> `targetWords`, `UTextarea` ≤8000 со счётчиком, автосохранение черновика debounce 1,5 с
+> только для `draft`, «Отправить на разбор» + `Cmd/Ctrl+Enter` + подтверждение <30 слов,
+> опрос статуса раз в 4 с до `reviewed`/`failed` со стопом при уходе и лимитом 30 попыток,
+> блок «тема · было → надо» + `feedback`, `failed` → «Попробовать снова», `reviewed` →
+> «Разобрать снова» с `force`, удаление с подтверждением); общий диалог лексики
+> `components/lexemes/ExtractionDialog.vue` (занятие — тонкая обёртка, источник в
+> `ChatLexemeCandidates`); пункт «Сочинения» в рейле сразу после «Занятий»
+> (`app/utils/app-nav.ts`). Исправлен SSR-баг `setInterval` в immediate-вотчере статуса
+> (таймеры — только при `import.meta.client`).
+> e2e: новая `essays.spec.ts` (14 кейсов: 11 API + 3 UI; 2 модельных скипаются без фейкового
+> LLM), `helpers/fake-llm.ts` расширен сценариями `essay-topic`, `extraction`,
+> `essay-distill`. Грабли — в `testing.md`: `waitForLoadState('networkidle')` в dev не
+> наступает никогда из-за HMR-websocket Vite — ждать `waitForHydration`; `page.route` видит
+> только клиентские запросы, поэтому список открывается `goto`, а сочинение — кликом по строке.
+> Доки: новый `areas/essays.md`; `areas/{backend-api-structure,backend-modules,errors,lexemes,llm,
+> database-structure,database-entities-learning,frontend-structure,chat}.md`, `testing.md`,
+> `context-index.md`, `agents.md`, `tutor/10-decisions.md` (D29), `DESIGN.md` не менялся.
+> Код: `essays/{essays.controller,essays.service,essays.module}.ts`, `essays/{dto,prompts,entities}/`,
+> `essay.limits.ts`, `lexemes/lexeme-candidates.service.ts`, `errors/{distill.service,progress.controller}.ts`,
+> миграция; `app/pages/essays/{index,[id]}.vue`, `app/components/essays/*`,
+> `app/components/lexemes/ExtractionDialog.vue`, `app/utils/{essays,app-nav}.ts`.
+>
+> До этого, 2026-12-13 — **офлайн-повторения** (`04_offline_review_snapshot_outbox`, этап 5, D23).
 > Снимок due-карточек: `GET /api/cards/snapshot` (JWT) — `{ generatedAt, newPerDay, cards: [{ id,
 > direction, front, back, choices? }] }`, только узнавание, ≤ `QUEUE_LIMIT`, строится из `queue()`
 > без `srsJson`/`state`/`options`. Идемпотентность: колонка `reviews.client_event_id` (nullable,
@@ -31,68 +77,11 @@
 > `app/composables/{useReviewOutbox,useOnline}.ts`, `app/plugins/{online,pwa}.client.ts`,
 > `app/pages/cards/index.vue`, `app/utils/cards.ts`, `public/sw.js`, `server/routes/manifest.webmanifest.ts`.
 >
-> До этого, 2026-12-13 — **продуктивное повторение, экран** (`03_cards_production_review_ui`, D26).
-> Третий режим `production` в `composables/useCardsMode.ts` (cookie `cards-mode`, SSR без прыжка);
-> `CARDS_MODE_OPTIONS` — один источник подписей для сегмента и витрины `/design`. Переключатель
-> режима на `/cards` — сегмент из трёх кнопок-пилюль (`role="group"`, `aria-pressed`, `size="lg"`)
-> вместо свитча: два свитча на один взаимоисключающий выбор могли бы включиться вместе — правило
-> записано в `DESIGN.md` §5, старый эталон «компактный свитч на `/cards`» убран.
-> Ход повторения — `components/cards/ProductionAnswer.vue`: `UTextarea` «Ваше определение своими
-> словами» (≤2000, счётчик), `Enter` — «Проверить», `Shift+Enter` — перенос; `ReviewCard` получил
-> `contextOnFront` (слово + контекст, оборот скрыт). Разбор: близость **словами**
-> (`closenessLabel`: «по смыслу верно» / «частично верно» / «не про то»), `feedback`, ошибки
-> строкой «тема · как было → как надо» (подписи — `GET /api/progress/topics`, без справочника — код).
-> `CardsRatingButtons` показывает предложение модели предвыбранной кнопкой «Подтвердить: X» и три
-> остальные оценки; итог — `POST /api/reviews` с `mode='production'`, `answer` и `llmRating` только
-> при расхождении. Лимит: `productionRemaining === 0` → «Продуктивных повторов на сегодня не
-> осталось — N из N» и кнопки переключения режима; `429 production_limit` перехватывается отдельно
-> (не «ошибка сервера»). Деградация `503`/`llm_unavailable` — алерт «Репетитор сейчас недоступен»,
-> текст ответа сохраняется, отправка повторяется. `answer`/`grade` живут на странице и сбрасываются
-> при смене карточки; правка текста после проверки даёт подсказку «Ответ изменился» (хвостовые
-> пробелы разбор не устаревают).
-> e2e: новая `cards-production-ui.spec.ts` (4 кейса на `page.route`-стабах: ответ → разбор →
-> подтверждение, переоценка, лимит, деградация; клавиатура поля — в первом), UI-часть
-> `cards-srs.spec.ts` приведена к сегменту.
-> Доки: `areas/{cards,frontend-structure}.md`, `DESIGN.md` §5, `testing.md`, `context-index.md`,
-> `tutor/10-decisions.md` (D26).
-> Код: `pages/cards/index.vue`, `components/cards/{ProductionAnswer,RatingButtons,ReviewCard}.vue`,
-> `composables/useCardsMode.ts`, `utils/{cards,progress}.ts`, `pages/design.vue`.
->
-> До этого, 2026-12-13 — **продуктивное повторение, бэкенд** (`02_cards_production_grading`, D26).
-> Новая ручка `POST /api/reviews/production` (JWT) `{ cardId, answer }` → `200`
-> `{ suggestedRating, closeness 0..1, feedback, errors[{ topicCode, excerpt, correction, confidence }] }` —
-> только **предложение** модели: в FSRS и `reviews` ничего не пишет (решение за владельцем).
-> Контракт с моделью целиком — `apps/backend/src/cards/production.prompt.ts`: промпт «смысл
-> важнее формы» (синоним/парафраз → `good`/`easy`, опечатка → не `again`), мягкая Zod-схема
-> и пост-обработка (неизвестный `fsrs_rating` → `again`, `closeness` зажимается, `feedback` ≤300,
-> ≤3 ошибки, `topicCode` только из `error_topics`, `excerpt` вырезается **из ответа владельца**,
-> `correction` ≤200, дубли схлопываются). Модель — `settings.llm.brain`, `temperature: 0`,
-> `maxTokens: 400`, `purpose: 'review_production'`; заготовка разбора живёт в памяти 2 ч (≤200 шт.),
-> чтобы «проверить» и «поставить оценку» обошлись одним вызовом.
-> Право переоценки: `POST /api/reviews` с `mode='production'` пишет итоговую оценку владельца и
-> `reviews.llm_rating` (новая nullable-колонка, миграция `1797000000000-AddReviewLlmRating` +
-> индекс `(mode, reviewed_at)`), FSRS применяется один раз. Ошибки продукции уходят в
-> `error_events` сразу (`DistillService.recordErrors`, `source='review'`, `sourceId`=id оценки),
-> фоновый `enqueue` остаётся страховкой — дублей не даёт тот же `excerptHash`. Дневной лимит
-> `settings.cards.productionPerDay` (дефолт 5, 0..50, `0` = выключено, битое → дефолт):
-> `GET /api/cards/queue` отдаёт `productionPerDay`/`productionRemaining` (одним SQL),
-> при исчерпании **обе** ручки — `429 production_limit`. Без модели — `503` с русским текстом,
-> узнавание не затронуто.
-> e2e: новая спека `cards-production.spec.ts` (9 API-кейсов; 3 модельных требуют фейкового
-> провайдера — `e2e/tests/helpers/fake-llm.ts` + `LLM_BASE_URL=http://127.0.0.1:4010/v1`),
-> в `cards-srs.spec.ts` — `hideDevOverlay()` (dev-бейдж Nuxt перехватывал клик по «Далее»).
-> Доки: `areas/{cards,backend-api-structure,backend-modules,errors,llm,database-entities,database-entities-learning,database-structure,env-vars}.md`,
-> `testing.md`, `tutor/{10-decisions,30-ai-and-agents}.md`.
-> Код: `cards/{cards.service,cards.controller,cards.module,production.prompt}.ts`, `cards/dto/*`,
-> `cards/entities/review.entity.ts`, `errors/distill.service.ts`, `settings/*`, миграция.
-> **Экран продукции тогда ещё не был сделан** — его сделала `03_cards_production_review_ui` (см. блок выше).
->
->
->
-> Старые записи «До этого» (2026-12-03…2026-12-13: приёмка этапа 2, перевод
+> Старые записи «До этого» (2026-12-11…2026-12-13: приёмка этапа 2, перевод
 > фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
 > оболочка и заголовки, пример частой ошибки без примера, контраст плейсхолдеров
-> и два `Esc`, выкладка на прод) вынесены в `91-history.md` — чтобы этот файл оставался коротким.
+> и два `Esc`, выкладка на прод, продукция и офлайн-повторения) вынесены в `91-history.md`,
+> более ранние (2026-12-03…2026-12-11) — в `92-history-earlier.md` — чтобы этот файл оставался коротким.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
 > Факты стенда, процедуры и траблшутинг — `70-runbook.md`. История сессий — журнал в `50-risks-and-questions.md`.
@@ -129,10 +118,12 @@
 | Этап 3 «Лексика → карточки» — лексика из занятия | ✅ 2026-12-11 (`chat_lexeme_extraction`): `POST /api/sessions/:id/lexeme-candidates` (JWT, 404/400, коды шлюза → 503/429/502, `emptyReason`), промпт `lexemes/extraction.prompt.ts` (слова и чанки 2–4 слова, ≤10, усечение входа 12 000 символов), пост-обработка (пределы, дедуп, контекст — только реальное предложение из диалога), `exists`/`deleted` по ручным словам через `withDeleted`; кнопка на `/chat/:id`, диалог предпросмотра с чекбоксами и правкой, сохранение по одному `POST /api/lexemes`, тост «Добавлено N, уже было M», витрина `/design`; e2e `chat-lexeme-extraction` (6 кейсов). **Принято живьём 2026-12-11:** 6 кандидатов с реальными предложениями из диалога |
 | Читалка, часть 3 — перевод предложения/абзаца (D31) | ✅ 2026-12-11 (`reader_sentence_paragraph_translation`): модуль `translation` + `POST /api/translate` (200, JWT), кэш `translations` (миграция `AddTranslations`, `sha256(kind + text + model)`, `cached: true` без токенов), модель `settings.llm.chat` с повтором на дефолтной при 404, промпт с защитой от инъекций; UI — «Перевести предложение» в поповере и «Перевести абзац» у абзаца + клиентский кэш сессии; e2e `reader-translation` (4 кейса), `reader-word-lookup` обновлена. **Принято живьём 2026-12-11:** 5,0 с свежий перевод, 77 мс `cached: true` на повторе |
 | Этап 3 «Лексика → карточки» — устойчивость моделей LLM | ✅ 2026-12-11 (`llm_chat_model_resilience`): дефолт общения = проверенный `nvidia/nemotron-3.5-super-vl:free`, из каталога убран `meta/muse-ember-1.1:free` (несовместим с `reasoning: false`) — вместо него `nvidia/nemotron-3.5-lightning:free`; в шлюзе `429` — один короткий повтор → следующая модель, кулдаун модели 60 с с перебором по полному списку при полном кулдауне; `GET /api/llm/health` — секция `catalog` (модели каталога, `inModels`/`cooling`) с точным пингом; e2e `llm-catalog-resilience` (2 кейса), пакет 20 тестов зелёный. Кулдаун проверяется живьём, не e2e |
-| Этапы 4–9 | ⬜ не начаты |
+| Этап 6 «Сочинения» — цикл сочинений (D21/D26/D29) | ✅ 2026-12-14 (`05_essays_full_cycle`): таблица `essays` + миграция `AddEssays` (перенос легаси-сочинений с сохранением `id = source_id`), модуль `essays` (`POST /api/essays/topic` — LLM + Zod, CRUD черновика, `submit` с порогом 30 слов и `force`, список/деталь с `errorCount` и подписями тем, физическое удаление, `lexeme-candidates`), статус считается из `distill_jobs` (колонка — кэш), общий `LexemeCandidatesService`, экраны `/essays` и `/essays/:id`, пункт «Сочинения» в рейле; e2e `essays` (14 кейсов) |
+| Этапы 4–9 | ⬜ не начаты (кроме этапа 6 — сделан выше)
 
-Кроме оболочки есть четыре рабочих раздела продукта — **«Чтение»** (`/reading`),
-**«Карточки»** (`/cards`), **«Словарь»** (`/dictionary`) и **«Занятия»** (`/chat`).
+Кроме оболочки есть **пять** рабочих разделов продукта — **«Чтение»** (`/reading`),
+**«Карточки»** (`/cards`), **«Словарь»** (`/dictionary`), **«Занятия»** (`/chat`) и
+**«Сочинения»** (`/essays`).
 Чтение: загрузка EPUB/FB2, разбор на главы на сервере, чтение с настройками
 типографики и синхроном прогресса между устройствами, тап по слову → перевод из
 локального офлайн-словаря → «В словарь» (`lexemes` с контекстом-предложением),
@@ -151,7 +142,12 @@ a по действию — перевод предложения или абз�
 системный промпт собирается из постоянного профиля ученика (уровень, цели,
 частые ошибки, методика) — новый чат не начинается с нуля. Кнопка «Лексика из
 занятия» превращает диалог в словарь: предпросмотр слов и чанков с переводом и
-предложением-контекстом, сохранение — теми же ручными словами. Учёт ошибок и
+предложением-контекстом, сохранение — теми же ручными словами. Сочинения:
+репетитор предлагает тему по уровню и слабым темам (подсказка и объём в придачу),
+текст сохраняется целиком и правится до отправки, разбор идёт фоном и возвращается
+блоком «тема · было → надо» плюс общий отзыв; текст можно разобрать заново, а
+при неудаче — попробовать снова (текст цел). Кнопка «Слова из сочинения» ведёт в
+тот же словарь тем же предпросмотром. Учёт ошибок и
 уровень (D29) работает целиком: после ответа чата, продуктивной оценки и
 сочинения фоновый воркер разбирает текст модели, собирает журнал `error_events`,
 считает «темы в фокусе» и сдвигает уровень после 3 совпадающих сигналов. Экран
@@ -169,28 +165,24 @@ a по действию — перевод предложения или абз�
 сводку текущего вида с входом в штатную панель вида; текст экрана — не мельче
 14px, заголовки блоков — 16px (`DESIGN.md` §3, проверка — `settings.spec.ts`). Детали —
 `docs/areas/books.md`, `docs/areas/lexemes.md`, **`docs/areas/cards.md`**,
-**`docs/areas/chat.md`** и **`docs/areas/errors.md`**; данные —
+**`docs/areas/chat.md`**, **`docs/areas/errors.md`** и **`docs/areas/essays.md`**; данные —
 `docs/areas/database-entities.md`/`docs/areas/database-entities-learning.md`, эндпоинты — `docs/areas/backend-api-structure.md`. Остальные разделы
-(«Упражнения», «Сочинения», «План») показаны неактивными с бейджем «скоро» —
-наполняются этапами 3+.
+(«Упражнения», «План») показаны неактивными с бейджем «скоро» —
+наполняются этапами 7–8.
 
 ## Следующий шаг
 
 1. **Этап 2 закрыт живьём (2026-12-11)**, все правки 12–13 декабря выложены на прод
    (2026-12-13): занятия отвечают за ~1,4 с, модель общения на проде — `nemotron-3.5-super-vl`.
-2. **Очередь задач (2026-12-13, `tasks/index.md` → Todo):**
-   `01_placeholders_contrast_and_esc` — код и доки готовы (контраст плейсхолдеров ≥ 4.5:1
-   в обеих темах, «два `Esc`» в подсказках тем; e2e `settings` + `chat-sessions-profile`), файл
-   задачи ждёт переноса в `done/`,
-   `02_cards_production_grading` — бэкенд продукции готов (см. блок «Обновлён»; файл задачи тоже
-   ждёт переноса в `done/`),
-   `03_cards_production_review_ui` — экран продукции готов (сегмент режима, `ProductionAnswer`,
-   право переоценки; см. блок «Обновлён»; файл задачи ждёт переноса в `done/`),
-   `04_offline_review_snapshot_outbox` — офлайн-повторения готовы (снимок, outbox, `reviews/batch`,
-   сервис-воркер; см. блок «Обновлён»; файл задачи ждёт переноса в `done/`), `05_essays_full_cycle` —
-   **следующая** (этап 6: таблица `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
-   03 шло сразу после 02 (общий контракт), 04 и 05 независимы.
-   Стоит прогнать `cards-offline` и `cards-srs` (регресс) на живом стенде (`docs/testing.md`).
+2. **Очередь задач (2026-12-14, `tasks/index.md` → Todo):**
+   `01_placeholders_contrast_and_esc`, `02_cards_production_grading`,
+   `03_cards_production_review_ui`, `04_offline_review_snapshot_outbox` и
+   `05_essays_full_cycle` — готовы (см. блоки «Обновлён»/«До этого»); файлы задач ждут
+   переноса в `done/`. `05` закрывает этап 6: таблица `essays`, тема от репетитора, разбор,
+   слова из сочинения → карточки — цикл «тема → сочинение → разбор → карточки» без единого
+   ручного действия (`docs/areas/essays.md`).
+   Перед закрытием стоит прогнать `essays` и регресс `cards-offline`/`cards-srs` на живом стенде
+   (`docs/testing.md`).
 3. **Следующие этапы (задачами ещё не заведены):** 7 «Упражнения (чанки)» — 2–3 типа на
    примитивах (D22, каркас data-driven), 8 «Планировщик» — план занятий, `streak`, дни без
    занятий, счётчик открытий владельцу.

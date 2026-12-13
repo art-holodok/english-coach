@@ -14,6 +14,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 `/chat` (список занятий) и `/chat/:id` (чат с репетитором, стриминг ответа,
 панель профиля: уровень в ней — только для чтения, D29, правится цели/ошибки/методика;
 в частых ошибках достаточно темы, а поле «Тема» — autocomplete с подсказками из журнала) — `docs/areas/chat.md`.
+Раздел «Сочинения»: `/essays` (список) и `/essays/:id` (текст, автосохранение, отправка
+на разбор, разбор и слова из сочинения) — `docs/areas/essays.md`.
 Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, сводка вида
 + вход в панель вида) —
 без отдельного doc-файла: данные и API — `docs/areas/cards.md`/`chat.md`/`llm.md`, на этой
@@ -52,6 +54,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat/
 │   │   │   ├── index.vue       # Занятия: список, «Новое занятие», пустое состояние, настройки профиля
 │   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить»
+│   │   ├── essays/
+│   │   │   ├── index.vue       # Сочинения: список (тема, дата, статус, ошибки), пустое состояние, «Новое сочинение»
+│   │   │   └── [id].vue        # Сочинение: тема/подсказка/объём, автосохранение черновика, отправка, опрос разбора, удаление
 │   │   ├── progress/
 │   │   │   ├── index.vue       # «Прогресс»: сводка навыков, неделя, счётчики, список тем, деталь темы
 │   │   │   └── drill/
@@ -73,7 +78,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   │   ├── cards/              # ReviewCard (в т.ч. contextOnFront), RatingButtons (предложение модели), ChoiceOptions, ProductionAnswer (поле и разбор), SettingsPanel
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
-│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeExtractionDialog, LexemeCandidates
+│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
+│   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
+│   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
 │   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
 │   ├── composables/
@@ -98,13 +105,14 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX, `emptyCardsQueue`
 │   │   ├── offline-cards.ts    # Офлайн (D23): снимок и outbox в IndexedDB без библиотек, `newClientEventId`, `snapshotToQueue`, `awaitingSyncLabel`
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
+│   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
-│   │   └── app-nav.ts          # Разделы оболочки (8 пунктов; активны «Дашборд», «Чтение», «Занятия», «Карточки», «Словарь») + типы палитры команд
+│   │   └── app-nav.ts          # Разделы оболочки (8 пунктов; активны «Дашборд», «Чтение», «Занятия», «Сочинения», «Карточки», «Словарь») + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
 │   │   ├── shell.ts            # /, /design, /reading: вошедшему — оболочка (app), гостю — прежний вид
@@ -324,6 +332,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/dictionary` | `app/pages/dictionary/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat` | `app/pages/chat/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat/:id` | `app/pages/chat/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/essays` | `app/pages/essays/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/essays/:id` | `app/pages/essays/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress` | `app/pages/progress/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress/drill/:topic` | `app/pages/progress/drill/[topic].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/settings` | `app/pages/settings.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
@@ -354,7 +364,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры; меню профиля (`accountLinks`) — «Прогресс» и «Настройки» (`i-lucide-settings` → `/settings`): их название и описание автоматически попадают в шапку и палитру `Cmd+K` |
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
-| `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись |
+| `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Сочинения`, `Карточки`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись. «Сочинения» стоят **сразу после «Занятий»**: это второй способ поработать с репетитором (сначала разговор, потом письменный текст) |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) и там **гибкий по высоте**: корень `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1` с полом 96px (`week_activity_panel_scale`, подробности — ниже) |
 | `components/today/*` | Экран «Дашборд» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
@@ -439,7 +449,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   (полагаться на `!important` или на порядок классов в атрибуте) не нужно.
 - **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Дашборд» (`/`,
   «Чтение» (`/reading`, иконка `i-lucide-book-open`), «Занятия» (`/chat`,
-  `i-lucide-message-circle`, между «Чтением» и «Карточками»), «Карточки» (`/cards`,
+  `i-lucide-message-circle`, между «Чтением» и «Сочинениями»), «Сочинения» (`/essays`,
+  `i-lucide-feather`, сразу после «Занятий»), «Карточки» (`/cards`,
   `i-lucide-layers`) и «Словарь» (`/dictionary`, `i-lucide-library-big`, сразу после
   «Карточек»); остальные выключены и помечены «скоро». Когда появляется
   раздел — в `utils/app-nav.ts` у пункта снимается `soon` и добавляется `to`;
@@ -518,6 +529,23 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   предложением; текст ответа и разбор живут на странице, при `503`/лимите экран
   деградирует, а не теряет написанное. API, модель и состояния экрана —
   `docs/areas/cards.md`.
+- **Раздел «Сочинения»:** `/essays` (список) и `/essays/:id` (текст и разбор),
+  компоненты — `components/essays/`, типы/пределы/подписи — `utils/essays.ts`, API и
+  модель — `docs/areas/essays.md`. Список: строка целиком — ссылка (`Row.vue`),
+  статус — бейдж со словом и иконкой (`StatusBadge.vue`, цвет и подпись из
+  `utils/essays.ts`), число ошибок — только когда они есть; создание — диалог
+  «Новое сочинение» (`TopicDialog.vue`: тема от репетитора или своя, без модели
+  остаётся ручной ввод). Экран сочинения: автосохранение черновика (debounce
+  `ESSAY_DRAFT_SAVE_DEBOUNCE_MS` = 1,5 с, только `draft`, досылка перед уходом),
+  `UTextarea` ≤8000 со счётчиком (`countEssayWords` — те же правила, что `countWords()`
+  на сервере), «Отправить на разбор» с `Cmd/Ctrl+Enter` и подтверждением <30 слов,
+  опрос статуса раз в `ESSAY_POLL_INTERVAL_MS` = 4 с до `reviewed`/`failed`
+  (останавливается при уходе и после `ESSAY_POLL_MAX_ATTEMPTS` = 30 → «идёт дольше
+  обычного» + «Проверить»), блок разбора `ReviewBlock.vue` («тема · было → надо»,
+  `feedback`, `failed` → «Попробовать снова», `reviewed` → «Разобрать снова» с
+  `force: true`), удаление с подтверждением. Опрос статуса запускает
+  `immediate`-вотчер **только** при `import.meta.client`: `setInterval` в SSR
+  запрещён (Nuxt ругается на глобальные таймеры).
 - **Раздел «Словарь»:** `/dictionary` — счётчики (всего/новые/в повторении/освоенные),
   поиск с debounce 250 мс, фильтры по статусу и источнику, сортировка; состояние —
   в query-параметрах URL (`q`, `status`, `source`, `sort`), данные — один
@@ -860,3 +888,6 @@ URL backend (без правок кода).
     сработал `fallbackToApi` (внешний запрос); путь эндпоинта не должен попадать в `/api/**`.
 12. **Значения на сервере и в браузере разошлись** — даты форматируй через
     `utils/datetime.ts`, таблицы с async-данными держи в `<ClientOnly>`.
+13. **`setInterval` упал при SSR** — таймеры только при `import.meta.client`: Nuxt
+    ругается на глобальные таймеры на сервере. Пример — опрос статуса разбора в
+    `/essays/:id` (`immediate`-вотчер статуса с проверкой `import.meta.client`).

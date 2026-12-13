@@ -15,6 +15,7 @@ import { LlmModule } from './llm/llm.module';
 import { ProfileModule } from './profile/profile.module';
 import { ChatModule } from './chat/chat.module';
 import { ErrorsModule } from './errors/errors.module';
+import { EssaysModule } from './essays/essays.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
 import { UsersService } from './users/users.service';
@@ -37,6 +38,9 @@ import { UsersService } from './users/users.service';
     ProfileModule,
     ChatModule,
     ErrorsModule,
+    // Сочинения (этап 6): тема, черновик, разбор через `distill_jobs`, лексика
+    // из текста. Импортирует `ErrorsModule`, обратной зависимости нет.
+    EssaysModule,
     ThemeProfilesModule,
     TranslationModule,
   ],

@@ -114,7 +114,7 @@ apps/backend/src/
 | `lexemes` | id, text, context, source (session_id / manual), status, created_at | **первичный объект** (D20) |
 | `cards` | id, lexeme_id, deck, front, back, srs_json, due_at, state | производная; методика генерации версионируется |
 | `reviews` | id, lexeme_id, mode (`self`/`choice`/`production`), rating, llm_rating, reviewed_at, elapsed_days | привязка к lexeme → переживает перегенерацию; `llm_rating` — предложение модели, `rating` — итог владельца (D26) |
-| `essays` | id, topic, text, review_json | сочинение + разбор |
+| `essays` | id, topic, topic_source (llm/manual), text, word_count, status (draft/submitted/reviewed/failed), distill_job_id, hint, target_words, feedback | сочинение: текст — данные владельца; разбор — события `error_events` (`source='essay'`), `status` — кэш задачи; `feedback` — общий отзыв модели (`docs/areas/essays.md`) |
 | `error_topics` | code, label_ru, weight, drill_recipe_json | **справочник-данные**; закрытый список тем (D29) |
 | `error_events` | id, topic, excerpt, correction, confidence, source, source_id, created_at | append-only журнал ошибок; источник — chat / review / essay / drill (D29) |
 | `progress_snapshots` | period_start, level_json, errors_json | недельные агрегаты: частота на 100 слов, тренд, уровень по навыкам (D29) |

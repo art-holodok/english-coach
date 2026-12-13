@@ -215,7 +215,7 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
   только название раздела и дату, см. `docs/areas/frontend-structure.md`.)
   Рядом — кнопка «Лексика из занятия» (та же 36px, иконочная до `sm`, неактивна
   без реплик);
-  диалог — `ChatLexemeExtractionDialog`: `UDrawer` снизу на телефоне / `UModal` на
+  диалог — `ChatLexemeExtractionDialog` (тонкая обёртка над общим `components/lexemes/ExtractionDialog.vue`: сама механика одна для занятия и сочинения, обёртка задаёт ручку и подписи): `UDrawer` снизу на телефоне / `UModal` на
   десктопе, строки `ChatLexemeCandidates` на `.surface-row` с чекбоксом (зона
   ≥36×36; новые включены, `exists` выключены и помечены, `deleted` — «было
   удалено, вернуть»), правимыми переводом и контекстом (`UTextarea size="lg"`),

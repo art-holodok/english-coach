@@ -51,11 +51,13 @@ export class ListErrorsQueryDto {
 }
 
 /**
- * Тело `POST /api/progress/essay` — поставить разбор сочинения.
+ * Тело `POST /api/progress/essay` — поставить разбор сочинения (легаси).
  *
- * Отдельного экрана и таблицы сочинений ещё нет (`progress_and_error_drills`),
- * но контракт источника `essay` уже работает: текст попадает в `distill_jobs`,
- * воркер разбирает его фоном, ошибки — в журнал и статистику.
+ * Новый экран ходит через `POST /api/essays` + `/api/essays/:id/submit` (текст
+ * теперь хранится в `essays`). Этот контракт оставлен для старых клиентов и
+ * работает как раньше: текст попадает в `distill_jobs`, воркер разбирает его
+ * фоном, ошибки — в журнал и статистику. Отличие одно: создаётся строка
+ * `essays` с темой «Сочинение без темы» (`progress.controller.ts`).
  */
 export class CreateEssayDistillDto {
   @Transform(trim)

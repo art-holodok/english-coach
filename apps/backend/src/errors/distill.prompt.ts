@@ -28,6 +28,26 @@ export const CONFIDENCE_THRESHOLD = 0.6;
 /** Предельная длина `excerpt`/`correction` (колонки `error_events`). */
 export const EXCERPT_MAX = 200;
 
+/**
+ * Предельная длина общего отзыва о тексте (`essays.feedback`).
+ *
+ * Отзыв просим только у источника `essay`: владельцу нужно одно-два
+ * предложения «что получилось и что улучшить», а журнал ошибок уже хранит
+ * разбор по пунктам. В чате и повторениях отзыв не нужен — лишние токены.
+ */
+export const DISTILL_FEEDBACK_MAX = 600;
+
+/**
+ * Что дополнительно просим у модели.
+ *
+ * `feedback: true` — добавить в JSON общий отзыв о тексте (сочинение).
+ * Остальные источники (`chat`, `review`, `drill`) получают тот же промпт без
+ * этого поля: у них разбор идёт по одной реплике/ответу, отзыв был бы шумом.
+ */
+export interface DistillPromptOptions {
+  feedback?: boolean;
+}
+
 /** Профиль, каким он нужен промпту (только то, что реально помогает разбору). */
 export interface DistillProfile {
   level: string | null;
@@ -64,8 +84,10 @@ export function buildDistillMessages(
   profile: DistillProfile,
   topics: ErrorTopic[],
   text: string,
+  options: DistillPromptOptions = {},
 ): LlmMessage[] {
   const codes = topics.map((topic) => `${topic.code} — ${topic.labelRu}`).join('\n');
+  const wantFeedback = Boolean(options.feedback);
 
   const system = [
     'Ты — репетитор английского. Разбери письменный текст русскоязычного ученика и найди',
@@ -81,7 +103,9 @@ export function buildDistillMessages(
     '      "correction": "как надо", "confidence": 0.9 }',
     '  ],',
     '  "level_signal": "lower" | "same" | "higher",',
-    '  "lexicon_notes": [ { "lexeme": "слово", "verdict": "using" | "shaky" | "new" } ]',
+    '  "lexicon_notes": [ { "lexeme": "слово", "verdict": "using" | "shaky" | "new" } ]' +
+      (wantFeedback ? ',' : ''),
+    ...(wantFeedback ? ['  "feedback": "1–2 предложения по-русски о тексте целиком"'] : []),
     '}',
     '',
     'Правила:',
@@ -92,7 +116,13 @@ export function buildDistillMessages(
     '5. Не придумывай ошибок там, где их нет: пустой массив — нормальный ответ.',
     '6. level_signal — как текст выглядит на фоне указанного уровня: lower / same / higher.',
     '7. lexicon_notes — не больше 5 слов; если сказать нечего — пустой массив.',
-    '8. Никакого текста вокруг JSON, только сам JSON.',
+    ...(wantFeedback
+      ? [
+          '8. feedback — 1–2 предложения по-русски: что в тексте получилось и что улучшить.',
+          '   Без разбора по пунктам (он уже в errors) и без готового переписанного текста.',
+          '9. Никакого текста вокруг JSON, только сам JSON.',
+        ]
+      : ['8. Никакого текста вокруг JSON, только сам JSON.']),
   ].join('\n');
 
   const user = [

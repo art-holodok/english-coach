@@ -1,6 +1,11 @@
 import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { LEGACY_ESSAY_TOPIC } from '../essays/essay.limits';
+import { EssayEntity } from '../essays/entities/essay.entity';
 import { DistillService } from './distill.service';
+import { DISTILL_TEXT_MAX, countWords } from './distill.prompt';
 import { ProgressService } from './progress.service';
 import { CreateEssayDistillDto, ListErrorsQueryDto } from './dto/progress.dto';
 
@@ -14,12 +19,20 @@ import { CreateEssayDistillDto, ListErrorsQueryDto } from './dto/progress.dto';
  *   GET  /api/progress/focus               только «темы в фокусе» (чат и «Сегодня»)
  *   GET  /api/progress/errors?topic&limit&offset   события с примерами
  *   GET  /api/progress/topics              справочник тем с подписями
- *   POST /api/progress/essay               поставить разбор сочинения (source=essay)
+ *   POST /api/progress/essay               легаси: поставить разбор сочинения (source=essay)
  *
  * Статистика — производная величина: ничего не редактируется руками, всё
  * считается из `error_events` (`progress.service.ts`). Ручка сочинения отвечает
  * сразу (202): разбор идёт фоном, `await` дистилляции в HTTP-хендлере запрещён —
  * иначе ответ ждал бы бесплатную модель.
+ *
+ * **Легаси-ручка сочинения** (`POST /api/progress/essay`) остаётся для старых
+ * клиентов и работает как раньше: текст уходит в разбор, ошибки — в прогресс.
+ * Отличие одно: теперь текст сохраняется в `essays` (раньше он жил только в
+ * задаче разбора и терялся), поэтому у легаси-сочинения появляется строка с
+ * темой «Сочинение без темы» и его можно открыть на новом экране. `sourceId` в
+ * ответе — id этой строки: старый клиент его не использует, а id больше не
+ * выдаётся «на глаз» из журнала задач.
  */
 @Controller('progress')
 @UseGuards(JwtAuthGuard)
@@ -27,6 +40,8 @@ export class ProgressController {
   constructor(
     private readonly progress: ProgressService,
     private readonly distill: DistillService,
+    @InjectRepository(EssayEntity)
+    private readonly essays: Repository<EssayEntity>,
   ) {}
 
   /** Витрина прогресса: уровень, темы в фокусе, недельный график и итоги. */
@@ -54,15 +69,32 @@ export class ProgressController {
   }
 
   /**
-   * Постановка разбора сочинения (`source = 'essay'`).
+   * Постановка разбора сочинения (`source = 'essay'`) — совместимость.
    *
-   * Таблицы сочинений ещё нет — id выдаёт журнал задач. Ответ — 202 и id
-   * источника: экран не ждёт модель, ошибки появятся в прогрессе сами.
+   * Тема не приходит (старый контракт — только текст), поэтому строка создаётся
+   * с подписью «Сочинение без темы». Ответ — 202 и id источника: экран не ждёт
+   * модель, ошибки появятся в прогрессе сами.
    */
   @Post('essay')
   @HttpCode(202)
   async essay(@Body() dto: CreateEssayDistillDto) {
-    const queued = await this.distill.enqueueEssay(dto.text);
-    return { ok: Boolean(queued), source: 'essay', sourceId: queued?.sourceId ?? null };
+    const text = String(dto.text ?? '').trim().slice(0, DISTILL_TEXT_MAX);
+
+    const essay = await this.essays.save(
+      this.essays.create({
+        topic: LEGACY_ESSAY_TOPIC,
+        topicSource: 'manual',
+        text,
+        wordCount: countWords(text),
+        status: 'submitted',
+      }),
+    );
+
+    const queued = await this.distill.enqueueEssay(essay.id, text);
+    if (queued.jobId) {
+      await this.essays.update(essay.id, { distillJobId: queued.jobId, updatedAt: new Date() });
+    }
+
+    return { ok: queued.created, source: 'essay', sourceId: essay.id };
   }
 }

@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`), профили вида — ThemeProfile (кастомизация темы, D30 — `docs/areas/backend-api-structure.md` §Theme Profiles).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`), сочинения — Essay (тема, текст, статус-кэш, `feedback`; семантика — `docs/areas/essays.md`), профили вида — ThemeProfile (кастомизация темы, D30 — `docs/areas/backend-api-structure.md` §Theme Profiles).
 
 ## Ключевые файлы
 
@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`, `AddEssays`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -32,6 +32,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/profile/entities/learner-profile.entity.ts` | LearnerProfile entity (одна строка: уровень, история, сигналы уровня, цели, частые ошибки, методика) |
 | `apps/backend/src/chat/entities/` | Session / SessionMessage entity (занятия и реплики диалога) |
 | `apps/backend/src/errors/entities/` | ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob entity (учёт ошибок и очередь разбора, D29) |
+| `apps/backend/src/essays/entities/essay.entity.ts` | Essay entity (сочинения: тема/`topic_source`, текст, `word_count`, `status` — кэш разбора, `distill_job_id`, `hint`/`target_words`, `feedback`) |
 | `apps/backend/src/theme-profiles/entities/theme-profile.entity.ts` | ThemeProfile entity (профили вида: `user_id`, `name`, `settings_json`; ≤ 3 на пользователя) |
 
 ## Сущности
@@ -86,6 +87,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796800000000-AddThemeProfiles.ts` — `theme_profiles` (`id`, `user_id` FK → `user` `ON DELETE CASCADE`, `name` varchar(40), `settings_json` text default `'{}'`, `created_at`/`updated_at`; индекс `IDX_theme_profiles_user_id`) — профили вида (D30). Один файл, диалект-агностик (SQLite/Postgres ветки), `down` снимает индекс и таблицу. Колонки — `database-entities-learning.md` §ThemeProfile.
 - `1797000000000-AddReviewLlmRating.ts` — `reviews.llm_rating` varchar(16) nullable (предложение модели в продукции, D26) + `IDX_reviews_mode_reviewed_at` (`mode`, `reviewed_at`) для дневного лимита `cards.productionPerDay`. Диалект-агностик (`ALTER TABLE ADD COLUMN` в обеих ветках).
 - `1797100000000-AddReviewClientEventId.ts` — `reviews.client_event_id` varchar(64) nullable + уникальный индекс `UQ_reviews_client_event_id` (идемпотентность офлайн-пачек, D23). SQLite не умеет `UNIQUE` в `ADD COLUMN`, поэтому уникальность — отдельным индексом.
+- `1797200000000-AddEssays.ts` — таблица `essays` (+ `IDX_essays_created_at`, `IDX_essays_status`) — сочинения (этап 6). Колонки — `database-entities-learning.md` §Essay, семантика — `docs/areas/essays.md`. В `up` есть **данные**: легаси-сочинения из `distill_jobs` (`source = 'essay'`) переносятся с сохранением `id = source_id` (иначе ошибки старого сочинения попали бы в чужую карточку); в postgres после переноса двигается последовательность (`setval`), в SQLite `AUTOINCREMENT` учитывает явные вставки сам. `down` снимает индексы и таблицу (перенесённые строки не возвращаются в `distill_jobs`).
 
 ## Seeding
 

@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -23,6 +23,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/profile/` | Профиль ученика (`learner_profile`, одна строка): `GET/PATCH /api/profile`, история уровней дописывается при смене уровня (JWT) |
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля, `ChatLexemeExtractionService` — кандидаты в словарь из занятия (`POST /api/sessions/:id/lexeme-candidates`, читает `LexemeEntity` только для отметок «уже есть»/«было удалено») (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
+| `apps/backend/src/essays/` | Сочинения (этап 6): `essays` (тема, текст, статус-кэш, `distill_job_id`, `hint`/`target_words`, `feedback`), `POST /api/essays/topic` (LLM + Zod, `purpose: 'essay_topic'`), CRUD черновика, `submit` (фоном через `DistillService.enqueueEssay`), `lexeme-candidates` (общий `LexemeCandidatesService`). Детали — `docs/areas/essays.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/translation/` | Перевод предложения/абзаца в читалке (D31): `POST /api/translate` под JWT, кэш `translations` (`sha256(kind + text + model)`), модель — `settings.llm.chat`, `purpose: 'translate'`. Детали — `docs/areas/llm.md` §«Перевод фрагмента» |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
@@ -291,15 +292,34 @@ feedback, errors: [{ topicCode, excerpt, correction, confidence }] }`. В FSRS �
 | GET | `/api/progress/focus` | JWT | «Темы в фокусе» (≤2) — то же подмножество, что в витрине |
 | GET | `/api/progress/errors?topic&sinceDays&limit&offset` | JWT | Журнал: примеры «как было → как надо», источник, дата (`sinceDays` 1..365, `limit` 1..100, дефолт 20) |
 | GET | `/api/progress/topics` | JWT | Справочник тем: `{ code, labelRu, weight, active }` |
-| POST | `/api/progress/essay` | JWT | `{ text }` → **202** `{ ok, source, sourceId }`: разбор сочинения фоном |
+| POST | `/api/progress/essay` | JWT | `{ text }` → **202** `{ ok, source, sourceId }`: легаси-постановка разбора сочинения (создаёт строку в `essays`); новый экран — `docs/areas/essays.md` |
 | GET | `/api/drills?topic=<code>` | JWT | До 5 заданий темы **без** правильных ответов (`eventId` или `templateIndex`); пустой `topic` — 400, неизвестная — 404 |
 | POST | `/api/drills/attempt` | JWT | Проверка попытки `{ topic, startedAt, answers[] }` → `{ results[], score, correct, total, percent, success, closed }`; идемпотентна по `(topic, startedAt)` |
 | GET | `/api/drills/today` | JWT | Тема для отработки на сегодня: `{ topic, date, lastDrillDate, drilledToday }` |
 
 Фоновый воркер (`setInterval` 15 с, in-process) разбирает `distill_jobs` через
 `LlmService.json({ purpose: 'distill' })`; хуки постановки — после ответа чата,
-после продуктивной оценки и из `POST /api/progress/essay`. Нигде нет `await`
-дистилляции в HTTP-хендлере.
+после продуктивной оценки, из `POST /api/essays/:id/submit` и легаси
+`POST /api/progress/essay`. Нигде нет `await` дистилляции в HTTP-хендлере.
+
+### Essays
+
+Сочинения (этап 6). Все ручки под JWT: текст сочинения — личные данные. Детали
+(модель, статусы, разбор, лексика, грабли) — **`docs/areas/essays.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/essays/topic` | JWT | `{ topic, hint, targetWords }` — задание от репетитора по профилю, «темам в фокусе» и последним темам; без модели — `503`/`429`/`502` (экран оставляет ручной ввод) |
+| GET | `/api/essays?limit&offset` | JWT | Список: `{ items: [{ id, topic, topicSource, status, wordCount, errorCount, createdAt, updatedAt }], total, limit, offset }` |
+| POST | `/api/essays` | JWT | Новый черновик `{ topic, text?, topicSource?, hint?, targetWords? }` → `EssayDetail` |
+| GET | `/api/essays/:id` | JWT | Сочинение + разбор: `text`, `hint`, `targetWords`, `feedback`, `errors[]` с `topicLabelRu`, `failure` (русский текст), `canRetry` |
+| PATCH | `/api/essays/:id` | JWT | Правка черновика; после отправки — `409 essay_not_draft` |
+| POST | `/api/essays/:id/submit` | JWT | `{ force? }` → `EssayDetail`; `<30` слов — `400 essay_too_short`, `reviewed` — `409 essay_already_reviewed`, `force` — новая задача разбора |
+| POST | `/api/essays/:id/lexeme-candidates` | JWT | `{ candidates, emptyReason }` — тот же контракт, что у занятия, источник `essay` |
+| DELETE | `/api/essays/:id` | JWT | Физическое удаление вместе с задачей разбора и событиями журнала |
+
+`status` (`draft`/`submitted`/`reviewed`/`failed`) на чтении вычисляется из
+`distill_jobs` (истина), колонка `essays.status` — кэш для списка.
 
 ### Theme Profiles
 

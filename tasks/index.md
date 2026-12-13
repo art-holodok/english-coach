@@ -4,18 +4,9 @@
 
 ## Todo
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
-<!-- Порядок 2026-12-13 (этапы 4–6 по `docs/tutor/40-scope.md`): продуктивное повторение (02 → 03) и офлайн-повторения (04) закрыты; остался этап 6 — цикл сочинений. -->
-
-1. [05_essays_full_cycle.md](todo/05_essays_full_cycle.md) — этап 6: таблица `essays` и модуль, тема от репетитора по профилю, отправка на разбор, экран `/essays`, слова из сочинения в карточки
+<!-- Очередь пуста: этапы 4–6 по `docs/tutor/40-scope.md` закрыты (продуктивное повторение 02 → 03, офлайн-повторения 04, цикл сочинений 05). -->
 
 <!-- Следующие этапы (не заведены задачами): 7 «Упражнения (чанки)» — 2–3 типа на примитивах (D22), 8 «Планировщик» (план, streak, дни без занятий). -->
-
-
-<!-- Переход на дизайн макета `/preview` (решение владельца 2026-12-05): три части по порядку. -->
-<!-- home_fit_viewport поднят выше week_activity_panel_scale: документированная зависимость геометрии главной (приветствие → цепочка высот → гибкий график). -->
-
-
-<!-- Зависимости: home_greeting_metrics → home_fit_viewport → week_activity_panel_scale (геометрия главной); weak_spots_top3 добавляет третью строку в правую колонку; greeting_remove_section_label/rename_today_dashboard и theme_profile_isolation/theme_panel_save_overlap/remove_theme_bg_mode — соседние правки, см. файлы. -->
 
 
 ## NeedInfo
@@ -28,6 +19,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [05_essays_full_cycle.md](done/05_essays_full_cycle.md) — этап 6: таблица `essays` и модуль `/api/essays`, тема от репетитора по профилю, разбор через дистилляцию, экран `/essays`, слова из сочинения в карточки (2026-12-13)
 - [04_offline_review_snapshot_outbox.md](done/04_offline_review_snapshot_outbox.md) — офлайн-повторения (D23): `GET /api/cards/snapshot`, IndexedDB-снимок и outbox, `POST /api/reviews/batch` с `clientEventId`, сервис-воркер (2026-12-13)
 - [03_cards_production_review_ui.md](done/03_cards_production_review_ui.md) — продуктивное повторение, фронтенд: режим «Своими словами» на `/cards`, разбор модели, право переоценки, лимит дня, деградация (2026-12-13)
 - [02_cards_production_grading.md](done/02_cards_production_grading.md) — продуктивное повторение, бэкенд: `POST /api/reviews/production` (LLM по смыслу), `reviews.llm_rating`, ошибки письма сразу в `error_events`, лимит `productionPerDay` (2026-12-13)

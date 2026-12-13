@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { LlmModule } from '../llm/llm.module';
-import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { ProfileModule } from '../profile/profile.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ErrorsModule } from '../errors/errors.module';
+import { LexemesModule } from '../lexemes/lexemes.module';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ChatLexemeExtractionService } from './lexeme-extraction.service';
@@ -23,17 +23,18 @@ import { SessionEntity } from './entities/session.entity';
  * `SettingsModule` — тумблер `chat.coaching` (и модель «мозга» для извлечения
  * лексики).
  *
- * `LexemeEntity` — только на чтение и только для отметок «уже есть»/«было
- * удалено» в предпросмотре лексики: извлечение **ничего не пишет** в словарь,
- * поэтому сервис лексем здесь не нужен (та же логика, что у `CardsModule`).
+ * `LexemesModule` даёт `LexemeCandidatesService` — общий разбор лексики для
+ * занятия и сочинения: сервису передаётся готовый текст диалога и его
+ * предложения, сам он в `lexemes` не пишет (та же логика у `EssaysModule`).
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SessionEntity, SessionMessageEntity, LexemeEntity]),
+    TypeOrmModule.forFeature([SessionEntity, SessionMessageEntity]),
     LlmModule,
     ProfileModule,
     SettingsModule,
     ErrorsModule,
+    LexemesModule,
   ],
   controllers: [ChatController],
   providers: [ChatService, PromptService, ChatLexemeExtractionService],

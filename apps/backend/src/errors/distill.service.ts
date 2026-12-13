@@ -1,8 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'node:crypto';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { z } from 'zod';
+import { EssayEntity } from '../essays/entities/essay.entity';
 import { LlmService } from '../llm/llm.service';
 import { fallbackModel } from '../llm/llm-catalog';
 import { ProfileService } from '../profile/profile.service';
@@ -13,6 +14,7 @@ import { ErrorTopicsService } from './error-topics.service';
 import {
   CONFIDENCE_THRESHOLD,
   DISTILL_ERRORS_MAX,
+  DISTILL_FEEDBACK_MAX,
   DISTILL_MAX_TOKENS,
   DISTILL_TEXT_MAX,
   EXCERPT_MAX,
@@ -65,6 +67,12 @@ const distillResponseSchema = z.object({
   lexicon_notes: z
     .array(z.object({ lexeme: z.string(), verdict: z.enum(['using', 'shaky', 'new']) }))
     .optional(),
+  /**
+   * Общий отзыв о тексте — просим только у сочинения (`options.feedback`),
+   * но принимаем и молча игнорируем у остальных источников: скупой ответ
+   * модели не должен пропадать из-за лишнего поля.
+   */
+  feedback: z.string().optional(),
 });
 
 type DistillResponse = z.infer<typeof distillResponseSchema>;
@@ -82,6 +90,8 @@ export interface CleanError {
 export interface CleanDistillation {
   errors: CleanError[];
   levelSignal?: LevelSignal;
+  /** Общий отзыв модели о тексте (есть только у сочинений); пустой — `undefined`. */
+  feedback?: string;
   /** Сколько ошибок отброшено (неизвестная тема, дубль, пустая фраза) — для лога. */
   dropped: number;
 }
@@ -174,9 +184,14 @@ export function postProcessDistillation(
     .sort((a, b) => b.confidence - a.confidence)
     .slice(0, Math.max(1, limit));
 
+  // Отзыв — одна короткая фраза: пустой или «нечего сказать» отбрасываем,
+  // иначе на экране сочинения появится пустой блок.
+  const feedback = truncateText(String(response?.feedback ?? ''), DISTILL_FEEDBACK_MAX);
+
   return {
     errors,
     levelSignal: response?.level_signal,
+    ...(feedback ? { feedback } : {}),
     dropped,
   };
 }
@@ -209,6 +224,10 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
     private readonly jobs: Repository<DistillJobEntity>,
     @InjectRepository(ErrorEventEntity)
     private readonly events: Repository<ErrorEventEntity>,
+    // Сочинения — только для статуса и отзыва: текст живёт в `EssaysService`,
+    // здесь он не редактируется и повторно не читается.
+    @InjectRepository(EssayEntity)
+    private readonly essays: Repository<EssayEntity>,
     private readonly topics: ErrorTopicsService,
     private readonly llm: LlmService,
     private readonly profile: ProfileService,
@@ -286,43 +305,53 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Разбор сочинения: `source = 'essay'`.
+   * Поставить разбор сочинения: `source = 'essay'`, `sourceId = essay.id`.
    *
-   * Отдельной таблицы сочинений ещё нет (она появится вместе с экраном), поэтому
-   * id выдаёт сам журнал задач — одной атомарной вставкой, чтобы два подряд
-   * сочинения не получили один `sourceId`.
+   * Сочинение теперь живёт в своей таблице (`essays`), поэтому id источника
+   * приходит снаружи. Прежний «MAX(source_id)+1» убран: он выдавал id из
+   * пространства задач, и ошибки легаси-сочинения могли совпасть с id настоящего
+   * сочинения (уникальный ключ журнала схлопнул бы разные ошибки в одну строку).
+   *
+   * Возвращает id задачи: `essays.distillJobId` — ссылка на очередь, а
+   * `GET /api/essays/:id` читает по ней настоящий статус разбора.
    */
-  async enqueueEssay(text: string): Promise<{ sourceId: number } | null> {
-    const clean = String(text ?? '').trim().slice(0, DISTILL_TEXT_MAX);
-    if (!clean) return null;
+  async enqueueEssay(
+    essayId: number,
+    text: string,
+  ): Promise<{ created: boolean; jobId: number | null }> {
+    const sourceId = Number(essayId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) return { created: false, jobId: null };
+
+    const queued = await this.enqueue({ source: 'essay', sourceId, text });
+    const job = await this.jobs.findOne({ where: { source: 'essay', sourceId } });
+
+    return { created: queued.created, jobId: job?.id ?? null };
+  }
+
+  /**
+   * Заново поставить разбор сочинения («Разобрать снова», «Попробовать снова»).
+   *
+   * Уникальный индекс `(source, sourceId)` не даёт второй задачи на тот же
+   * источник, поэтому явный повтор — снятие прежней строки и новая постановка:
+   * так `attempts` снова 0, а журнал ошибок защищён своим уникальным ключом
+   * (повторный разбор не плодит дублей: `excerptHash` считается той же функцией).
+   */
+  async reenqueueEssay(
+    essayId: number,
+    text: string,
+  ): Promise<{ created: boolean; jobId: number | null }> {
+    const sourceId = Number(essayId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) return { created: false, jobId: null };
 
     try {
-      return await this.jobs.manager.transaction(async (manager) => {
-        const rows: Array<{ next: number | string }> = await manager.query(
-          `
-            SELECT COALESCE(MAX("source_id"), 0) + 1 AS next
-            FROM "distill_jobs"
-            WHERE "source" = 'essay'
-          `,
-        );
-        const sourceId = Number(rows?.[0]?.next ?? 1);
-
-        await manager.query(
-          `
-            INSERT INTO "distill_jobs" (
-              "source", "source_id", "status", "attempts", "last_error", "word_count", "text", "updated_at"
-            )
-            VALUES ('essay', ?, 'pending', 0, NULL, ?, ?, datetime('now'))
-          `,
-          [sourceId, countWords(clean), clean],
-        );
-
-        return { sourceId };
-      });
+      await this.jobs.delete({ source: 'essay', sourceId });
     } catch (e) {
-      this.logger.warn(`Дистилляция essay: не поставлена в очередь (${this.message(e)})`);
-      return null;
+      this.logger.warn(
+        `Дистилляция essay#${sourceId}: прежнюю задачу снять не удалось (${this.message(e)})`,
+      );
     }
+
+    return this.enqueueEssay(sourceId, text);
   }
 
   // ---------------------------------------------------------------------------
@@ -360,8 +389,12 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
 
   /** Вернуть `failed`-задачи в работу — «повтор при следующем запуске сервера». */
   async requeueFailed(): Promise<number> {
+    // Сочинения без строки в `essays` (легаси-задачи, удалённые сочинения) не
+    // воскрешаем: разбирать нечего, а каждый рестарт тратил бы на них три попытки.
+    const alive = `("source" <> 'essay' OR EXISTS (SELECT 1 FROM "essays" e WHERE e."id" = "distill_jobs"."source_id"))`;
+
     const rows: Array<{ total: number | string }> = await this.jobs.query(
-      `SELECT COUNT(*) AS total FROM "distill_jobs" WHERE "status" = 'failed'`,
+      `SELECT COUNT(*) AS total FROM "distill_jobs" WHERE "status" = 'failed' AND ${alive}`,
     );
     const count = Number(rows?.[0]?.total ?? 0);
     if (count === 0) return 0;
@@ -370,12 +403,39 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       `
         UPDATE "distill_jobs"
         SET "status" = 'pending', "attempts" = 0, "last_error" = NULL, "updated_at" = datetime('now')
-        WHERE "status" = 'failed'
+        WHERE "status" = 'failed' AND ${alive}
       `,
     );
 
+    // Сочинения возвращаются в «отправлено»: `failed` был правдой только пока
+    // задача стояла на месте, а после рестарта разбор снова в очереди.
+    await this.resetFailedEssays();
+
     this.logger.log(`Дистилляция: возвращено в работу ${count} задач после рестарта`);
     return count;
+  }
+
+  /**
+   * Снять `failed` с сочинений, чьи задачи вернулись в работу.
+   *
+   * Ошибка записи не пробрасывается: `GET /api/essays/:id` вычисляет статус из
+   * задачи, и даже устаревшая колонка не покажет «разбор упал» на живой задаче.
+   */
+  private async resetFailedEssays(): Promise<void> {
+    try {
+      const rows: Array<{ id: number | string }> = await this.jobs.query(
+        `SELECT DISTINCT "source_id" AS id FROM "distill_jobs" WHERE "source" = 'essay' AND "status" = 'pending'`,
+      );
+      const ids = rows.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+      if (ids.length === 0) return;
+
+      await this.essays.update(
+        { id: In(ids), status: 'failed' },
+        { status: 'submitted', updatedAt: new Date() },
+      );
+    } catch (e) {
+      this.logger.warn(`Дистилляция: статусы сочинений не обновились (${this.message(e)})`);
+    }
   }
 
   /** Разбор одной задачи. Ошибки не пробрасываются — задача просто остаётся pending. */
@@ -394,6 +454,9 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       { level: profile.level, goals: profile.goals, methodNotes: profile.method?.notes },
       topics,
       job.text,
+      // Общий отзыв просим только у сочинения: владельцу нужнее «что улучшить»
+      // в целом, а чат и повторения живут отдельными репликами (лишние токены).
+      { feedback: job.source === 'essay' },
     );
 
     const result = await this.distill(job, tag, messages);
@@ -407,6 +470,10 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       clean.errors,
     );
     await this.markDone(job);
+
+    // Итог разбора — в кэш статуса сочинения (список `/essays`): правду о
+    // разборе всё равно знает задача, но колонке без этого не обойтись.
+    await this.applyEssayOutcome(job, 'reviewed', clean.feedback);
 
     await this.applyLevelSignal(job, tag, clean.levelSignal, clean.errors, job.wordCount);
 
@@ -533,6 +600,36 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Итог разбора → статус сочинения (`essays.status` — кэш для списка).
+   *
+   * Прямая запись в таблицу сочинений, а не вызов `EssaysService`: `EssaysModule`
+   * уже импортирует этот модуль (ставит задачи разбора), обратная зависимость
+   * дала бы цикл модулей. Ошибка записи не пробрасывается — журнал уже
+   * заполнен, а `GET /api/essays/:id` вычисляет статус из задачи и покажет правду.
+   *
+   * `feedback` — общий отзыв модели (1–2 фразы по-русски); пишется только при
+   * успешном разборе: у `failed` отзыва нет, а старый не заменяется пустотой.
+   */
+  private async applyEssayOutcome(
+    job: DistillJobEntity,
+    status: 'reviewed' | 'failed',
+    feedback?: string,
+  ): Promise<void> {
+    if (job.source !== 'essay') return;
+
+    try {
+      const patch: Partial<EssayEntity> = { status, updatedAt: new Date() };
+      if (status === 'reviewed') patch.feedback = feedback ?? null;
+
+      await this.essays.update({ id: job.sourceId }, patch);
+    } catch (e) {
+      this.logger.warn(
+        `Дистилляция essay#${job.sourceId}: статус сочинения не обновлён (${this.message(e)})`,
+      );
+    }
+  }
+
+  /**
    * Ошибка разбора: `attempts + 1`, после 3 попыток — `failed`.
    *
    * В лог уходит только код шлюза и счётчик: текст владельца и тело ответа
@@ -558,6 +655,10 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         `Дистилляция ${tag}: status=failed attempts=${attempts} code=${code} (повтор при следующем запуске)`,
       );
+
+      // Экран сочинения покажет «разбор не удался» и кнопку «Попробовать снова»:
+      // без этого статус остался бы `submitted` и опрос шёл бы вечно.
+      await this.applyEssayOutcome(job, 'failed');
       return;
     }
 

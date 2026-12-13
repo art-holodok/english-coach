@@ -89,7 +89,9 @@
 - **Журнал.** Строка в `llm_calls` пишется на каждый вызов, включая неуспешный
   (429/5xx и невалидный JSON тоже расходуют квоту); в стриме — ровно одна
   строка, на `done` или `error`. `purpose` — `chat` | `distill` | `extract`
-  (извлечение лексики из занятия — `POST /api/sessions/:id/lexeme-candidates`),
+  (извлечение лексики — `POST /api/sessions/:id/lexeme-candidates` и
+  `POST /api/essays/:id/lexeme-candidates`), `essay_topic` (тема сочинения —
+  `POST /api/essays/topic`, `docs/areas/essays.md`),
   `translate` (перевод предложения/абзаца в читалке — `POST /api/translate`),
   `review_production` (оценка смысла в продуктивном повторении —
   `POST /api/reviews/production`, `docs/areas/cards.md`).
@@ -166,9 +168,10 @@
   дефолтом каталога — ручная правка БД занятие не ломает.
 - **Потребители.** `ChatService` вызывает `settings.llm.chat` (`purpose: 'chat'`),
   `TranslationService` — тоже `chat` (`purpose: 'translate'`: перевод — это текст,
-  JSON не нужен, нужна скорость), `DistillService` и
-  `ChatLexemeExtractionService` (лексика из занятия) —
-  `settings.llm.brain` (`purpose: 'distill'` / `'extract'`).
+  JSON не нужен, нужна скорость), `DistillService`,
+  `ChatLexemeExtractionService` (лексика из занятия), `EssaysService`
+  (тема и лексика сочинения) и общий `LexemeCandidatesService` —
+  `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'`).
 - **Повтор при 404.** Если выбранную модель сняли с производства, все потребители
   пишут `logger.warn` и делают **один** повтор на дефолтной модели каталога
   (`fallbackModel(role, failed)`; для `brain` — обязательно с JSON). Это не

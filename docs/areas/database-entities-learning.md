@@ -213,6 +213,40 @@
 | text | text | default '' — текст владельца для разбора (обрезан при постановке, ≤8000) |
 | created_at / updated_at | datetime | `created_at` ставит БД (UTC), `updated_at` — приложение |
 
+## Essay
+
+Таблица `essays` — сочинения (этап 6). Текст владельца **хранится целиком** (это
+его история), а разбор остаётся производной: ошибки живут в append-only
+`error_events` (`source = 'essay'`, `source_id = essays.id`), поэтому прогресс и
+«темы в фокусе» видят сочинение без отдельной связки. Семантика, ручки и статусы —
+`docs/areas/essays.md`; миграция `1797200000000-AddEssays.ts` (переносит легаси-
+сочинения из `distill_jobs` с сохранением `id = source_id`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| topic | varchar(200) | default `''` — тема; пустая — только у легаси-сочинений (`POST /api/progress/essay` темы не передавал) |
+| topic_source | varchar(16) | default `manual`; `llm` \| `manual` — тему придумал репетитор или вписал владелец |
+| text | text | default `''` — текст целиком, ≤8000 символов (столько же уходит в разбор) |
+| word_count | integer | default 0 — слова: счётчик экрана и порог «≥30 слов» |
+| status | varchar(16) | default `draft`; `draft` \| `submitted` \| `reviewed` \| `failed` — **кэш** разбора (истина — в `distill_jobs`); индекс `IDX_essays_status` |
+| distill_job_id | integer | nullable — id задачи разбора; `null` — сочинение ещё не отправляли |
+| hint | varchar(400) | nullable — подсказка репетитора к теме (контекст задания, модель её не разбирает) |
+| target_words | integer | nullable — объём задания 80–150; `null` — тема была ручной |
+| feedback | text | nullable — общий отзыв модели (≤600), только у успешного разбора; отдельная колонка, а не строка журнала |
+| created_at / updated_at | datetime | `created_at` — вставка, `updated_at` — правка/отправка/итог разбора; индекс `IDX_essays_created_at` (список свежих сверху) |
+
+Ограничения и правила:
+
+- `status` — **кэш**: `GET /api/essays/:id` вычисляет его из `distill_jobs` по
+  `distill_job_id`, а колонку обновляет `DistillService` по итогу; расхождение
+  возможно только коротко (после сбоя записи), и экран покажет правду;
+- задача «своя» только если её id равен `distill_job_id`: у легаси-сочинений id
+  пересекаются с пространством `distill_jobs`;
+- уникального ключа по теме нет: сочинений может быть сколько угодно;
+- удаление **физическое** (`DELETE /api/essays/:id`) вместе с задачей и событиями
+  журнала: `excerpt` — дословные фрагменты удалённого текста.
+
 ## ThemeProfile
 
 Таблица `theme_profiles` — профили вида (кастомизация темы, D30). На сервере лежат
