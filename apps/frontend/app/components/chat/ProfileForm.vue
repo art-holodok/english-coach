@@ -207,6 +207,25 @@ function onRowOpenChange(row: ErrorRow, open: boolean): void {
 }
 
 /**
+ * `Esc` при открытом списке подсказок закрывает **только список**.
+ *
+ * Панель профиля закрывается шорткатом страницы (`/chat/:id`, `defineShortcuts`
+ * с `usingInput: true`) — он слушает `keydown` на `window`, то есть видит любое
+ * `Esc` из поля. Без перехвата одно нажатие закрывало и список, и панель.
+ * Поэтому, пока список этой строки открыт, `Esc` ловим на самом поле: гасим
+ * всплытие (событие не доходит ни до страницы, ни до слоя `reka-ui`, который
+ * тоже слушает `window`) и закрываем список своей ручкой `openRowKey`. Фокус
+ * остаётся в поле «Тема», повторный `Esc` (список уже закрыт) уходит дальше и
+ * закрывает панель как раньше.
+ */
+function onRowEscape(row: ErrorRow, event: KeyboardEvent): void {
+  if (openRowKey.value !== row.key) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openRowKey.value = null;
+}
+
+/**
  * Ввод темы: значение из autocomplete-поля (или выбор пункта) пишется в строку.
  *
  * Обрезаем по пределу сразу: `maxlength` у `UInputMenu` нет (это не нативный
@@ -298,7 +317,9 @@ function submit(): void {
             Тема — autocomplete: по фокусу/клику показываем темы из журнала
             (те, что репетитор уже заметил), но вписать свою можно всегда.
             `open` держим сами (`onRowOpenChange`): без подсказок список не
-            открывается совсем. Стрелки/Enter/Escape обрабатывает reka-ui.
+            открывается совсем. Стрелки/`Enter` обрабатывает reka-ui, `Esc` при
+            открытом списке гасим здесь (`onRowEscape`), чтобы страница его не
+            увидела и панель не закрылась первым нажатием.
           -->
           <UInputMenu
             :model-value="row.kind"
@@ -315,6 +336,7 @@ function submit(): void {
             :aria-label="kindAriaLabel(row)"
             @update:model-value="(value: unknown) => setRowKind(row, value)"
             @update:open="(value: boolean) => onRowOpenChange(row, value)"
+            @keydown.escape="(event: KeyboardEvent) => onRowEscape(row, event)"
           />
           <UButton
             color="neutral"

@@ -49,6 +49,14 @@ import { fileURLToPath } from 'url';
 //      профиля в чипе — его имя (а не «Чистые темы») и его настройки (акцент,
 //      плотность, узор, шрифт), а «Вернуть чистые темы» возвращает чипы к дефолтам;
 //      «Отменить правки» снимает бейдж «черновик» и возвращает прежние значения.
+//   8. Контраст плейсхолдеров (`tasks/todo/01_placeholders_contrast_and_esc.md`):
+//      подсказки в полях (`UInput`/`USelect`/`UInputMenu`) измерены через
+//      `getComputedStyle(el, '::placeholder')` и формулу WCAG и не опускаются ниже
+//      4.5:1 ни в светлой, ни в тёмной теме — на самом экране настроек (поле
+//      палитры команд) и на витрине `/design`; при этом подсказка остаётся
+//      приглушённее значения в поле, а `text-muted`-текст — AA, то есть правка
+//      роли не «осветлила всё». Подробности — в блоке «контраст плейсхолдеров»
+//      в конце файла.
 //
 // ПОЧЕМУ так:
 //   * живой LLM-провайдер не нужен ни одному кейсу: проверяются настройки и их
@@ -1480,5 +1488,249 @@ uiDescribe('Настройки: типографика (UI)', () => {
       tooSmall,
       'в контенте /settings нет текста мельче 14px — нижняя граница шкалы `DESIGN.md` §3',
     ).toEqual([]);
+  });
+});
+
+/* ══════════════════ UI: контраст плейсхолдеров ══════════════════ */
+
+// Задача `tasks/todo/01_placeholders_contrast_and_esc.md`: подсказки-плейсхолдеры
+// во всех полях (`UInput`/`USelect`/`UInputMenu`) давали 2.63:1 в светлой теме и
+// 3.74:1 в тёмной при норме `DESIGN.md` §2 «не ниже 4.5:1». Дефект жил незамеченным,
+// потому что `axe` плейсхолдеры не проверяет вовсе — значит, проверять их должен
+// e2e, и замером, а не «на глаз».
+//
+// ПОЧЕМУ так:
+//   * цвет берём из `getComputedStyle(el, '::placeholder')`: плейсхолдер — не узел
+//     DOM (это псевдоэлемент), локатором до него не достать, а `color` самого поля
+//     отвечает про значение, а не про подсказку;
+//   * отношение считаем по формуле WCAG 2.1 (относительная яркость sRGB →
+//     `(L1 + 0.05) / (L2 + 0.05)`). Именно эти числа (2.63 и 3.74 в задаче,
+//     4.5 в норме) сопоставимы между собой; `toHaveCSS` цвета такого не даёт;
+//   * фон под полем собираем композитом по цепочке предков (`source-over` от
+//     `<html>` вниз): и строка ввода (`--surface-row-alpha`), и панель
+//     (`color-mix` от `--surface-fill`) полупрозрачные, поэтому сравнение цвета
+//     текста с `backgroundColor` самого инпута показало бы «контраст с
+//     прозрачностью». Композит повторяет то, как красит браузер; узор/градиенты
+//     (`background-image`, `backdrop-filter`) не учитываются — они меняют
+//     подложку слабее, чем порог 4.5:1, а цвет подложки берётся из тех же токенов;
+//   * цвета разбираем через canvas (`fillRect` + `getImageData`), а не регуляркой
+//     по строке: палитра Tailwind 4 отдаёт `oklch()`, Nuxt UI — `color-mix()`, и
+//     самодельный парсер сломался бы на первом же новом формате. Canvas всегда
+//     отдаёт sRGB-байты — ровно то, что видит глаз;
+//   * тему переключаем cookie `nuxt-color-mode` — тот же ключ, что читает
+//     `useThemeMode()`; после загрузки проверяем класс `dark` на `<html>`, иначе
+//     обе половины кейса мерили бы одну и ту же тему;
+//   * плейсхолдер обязан остаться приглушённым: его контраст строго ниже контраста
+//     значения в том же поле (иначе «пустое поле / заполненное» перестанут
+//     различаться), а вторичный текст (`text-muted`, описание блока) обязан
+//     остаться AA — то есть правка не «осветлила всё»;
+//   * поля берём те, где плейсхолдер реально виден (пустое поле): ввод палитры
+//     команд — единственное поле с подсказкой на самом `/settings` (у паролей и
+//     селектов моделей плейсхолдеров нет), и поле витрины `/design` в состоянии
+//     ошибки («не заполнено»). Витрина — контракт всех состояний полей, и по
+//     задаче её тоже надо проверить; та же роль, но другая поверхность.
+
+/** Порог `DESIGN.md` §2: любой текст, включая подсказки в полях, — не ниже 4.5:1. */
+const MIN_CONTRAST = 4.5;
+
+/** Замер контраста элемента (или его псевдоэлемента) — то, что вернул браузер. */
+interface ContrastProbe {
+  /** Цвет, чей контраст считаем: плейсхолдер при `::placeholder`, иначе текст. */
+  color: string;
+  /** Цвет значения в поле — «настоящий текст» для сравнения «приглушённости». */
+  textColor: string;
+  /** Эффективный фон под элементом (композит предков) в записи браузера. */
+  background: string;
+  /** Контраст `color` к фону по WCAG. */
+  ratio: number;
+  /** Контраст значения поля к тому же фону. */
+  textRatio: number;
+}
+
+/**
+ * Контраст элемента к его эффективному фону — считается в браузере.
+ *
+ * `pseudo` — `'::placeholder'` для подсказки в поле; `null` — цвет самого текста
+ * (нужен для проверки, что вторичный текст остался AA).
+ */
+function contrastProbe(target: Locator, pseudo: string | null = null): Promise<ContrastProbe> {
+  return target.evaluate((el, pseudoSelector) => {
+    interface Rgba {
+      r: number;
+      g: number;
+      b: number;
+      a: number;
+    }
+
+    /**
+     * Любая запись цвета (`rgb`, `oklch`, `color(srgb …)`) → sRGB-байты + альфа.
+     *
+     * Разбор отдан canvas: он принимает все форматы CSS-цветов и возвращает
+     * именно те байты, которыми красится пиксель. Числа — не премультиплицированные,
+     * поэтому альфу потом накладываем сами.
+     */
+    const rgbaOf = (color: string): Rgba => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return { r: r!, g: g!, b: b!, a: a! / 255 };
+    };
+
+    /** Наложить слой `top` на уже собранный фон `bottom` (`source-over`). */
+    const over = (top: Rgba, bottom: Rgba): Rgba => {
+      const alpha = top.a + bottom.a * (1 - top.a);
+      // Пустая сумма — деление на ноль: слоёв без альфы не бывает, но страховка честная.
+      const mix = (channelTop: number, channelBottom: number) =>
+        alpha === 0 ? 0 : (channelTop * top.a + channelBottom * bottom.a * (1 - top.a)) / alpha;
+      return {
+        r: mix(top.r, bottom.r),
+        g: mix(top.g, bottom.g),
+        b: mix(top.b, bottom.b),
+        a: alpha,
+      };
+    };
+
+    /** Относительная яркость sRGB — WCAG 2.1, «relative luminance». */
+    const luminance = ({ r, g, b }: Rgba): number => {
+      const channel = (value: number) => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+
+    /** Отношение контраста двух непрозрачных цветов — WCAG 2.1, «contrast ratio». */
+    const contrast = (first: Rgba, second: Rgba): number => {
+      const a = luminance(first);
+      const b = luminance(second);
+      const light = Math.max(a, b);
+      const dark = Math.min(a, b);
+      return (light + 0.05) / (dark + 0.05);
+    };
+
+    // Фон под элементом: от `<html>` вниз по предкам. База — белый холст браузера
+    // (первый непрозрачный предок всё равно перекрывает его целиком).
+    const layers: Rgba[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      layers.push(rgbaOf(getComputedStyle(node).backgroundColor));
+    }
+    let background: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+    for (const layer of layers.reverse()) background = over(layer, background);
+
+    const style = getComputedStyle(el);
+    const color = pseudoSelector ? getComputedStyle(el, pseudoSelector).color : style.color;
+
+    // Псевдоэлемент, который браузер не разрешил, вернёт пустую строку. Без этой
+    // проверки `rgbaOf('')` молча оставил бы чёрный цвет — и тест «позеленел» бы
+    // на пустом месте. Громко падаем — значит, надо искать поле с видимым
+    // плейсхолдером, а не верить зелёному.
+    if (!color) {
+      throw new Error(
+        `getComputedStyle не вернул цвет для ${pseudoSelector ?? 'текста'} — элемент или псевдоэлемент не отрисован`,
+      );
+    }
+
+    return {
+      color,
+      textColor: style.color,
+      background: `rgb(${Math.round(background.r)}, ${Math.round(background.g)}, ${Math.round(background.b)})`,
+      ratio: contrast(over(rgbaOf(color), background), background),
+      textRatio: contrast(over(rgbaOf(style.color), background), background),
+    };
+  }, pseudo);
+}
+
+/** Замер в записи «6.78:1 (rgb(...) на rgb(...))» — падение теста называет числа. */
+function formatProbe(probe: ContrastProbe): string {
+  return `${probe.ratio.toFixed(2)}:1 (${probe.color} на ${probe.background})`;
+}
+
+uiDescribe('Настройки: контраст плейсхолдеров (UI)', () => {
+  test('плейсхолдеры полей ≥4.5:1 в светлой и тёмной теме, значение в поле и вторичный текст читаются лучше', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+
+    for (const theme of ['light', 'dark'] as const) {
+      const themeName = theme === 'dark' ? 'тёмной' : 'светлой';
+
+      await page.context().addCookies([{ name: 'nuxt-color-mode', value: theme, url: BASE_URL }]);
+      await page.goto(`${BASE_URL}/settings`);
+      await waitForHydration(page);
+
+      // Тема действительно применилась: иначе обе половины проверили бы одну.
+      // `expect.poll`: класс на `<html>` ставит клиент (Nuxt color mode) — без
+      // ожидания можно замерить ещё не переключённую тему.
+      await expect
+        .poll(
+          () => page.evaluate(() => document.documentElement.classList.contains('dark')),
+          { timeout: 10_000, message: `тема «${theme}» применилась к <html>` },
+        )
+        .toBe(theme === 'dark');
+
+      // ── 1. Плейсхолдер поля в палитре команд (модальное окно оболочки) ──
+      await shellHeader(page).getByRole('button', { name: 'Найти', exact: true }).click();
+      const paletteInput = page.getByPlaceholder('Раздел или действие');
+      await expect(paletteInput, 'поле палитры команд открыто').toBeVisible({ timeout: 20_000 });
+      await expect(paletteInput, 'плейсхолдер палитры виден: поле пустое').toHaveValue('');
+
+      const palette = await contrastProbe(paletteInput, '::placeholder');
+      expect(
+        Number.isFinite(palette.ratio),
+        `контраст плейсхолдера — число (${JSON.stringify(palette)})`,
+      ).toBe(true);
+      expect(
+        palette.ratio,
+        `плейсхолдер «Раздел или действие» в ${themeName} теме — не ниже ${MIN_CONTRAST}:1 (сейчас ${formatProbe(palette)})`,
+      ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+      expect(
+        palette.textRatio,
+        `значение в поле палитры (${palette.textColor}) читается лучше плейсхолдера — подсказка осталась приглушённой`,
+      ).toBeGreaterThan(palette.ratio);
+
+      await page.keyboard.press('Escape');
+      await expect(
+        page.getByRole('dialog', { name: 'Команды приложения' }),
+        'палитра закрыта перед следующей проверкой',
+      ).toBeHidden({ timeout: 10_000 });
+
+      // ── 2. Вторичный текст (`text-muted`) остался AA: «осветлили всё» не случилось ──
+      const description = page.locator('#settings-cards-title + p');
+      await expect(description, 'описание блока «Повторение»').toBeVisible({ timeout: 20_000 });
+      const muted = await contrastProbe(description);
+      expect(
+        muted.ratio,
+        `вторичный текст (описание блока «Повторение») в ${themeName} теме — не ниже ${MIN_CONTRAST}:1 (сейчас ${formatProbe(muted)})`,
+      ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+
+      // ── 3. Витрина `/design`: пустое поле в состоянии ошибки ──
+      // Та же роль (`--ui-text-dimmed`), но другая поверхность — витрина
+      // показывает все состояния полей продукта.
+      await page.goto(`${BASE_URL}/design`);
+      await waitForHydration(page);
+
+      const showcaseInput = page.getByPlaceholder('не заполнено');
+      await expect(showcaseInput, 'поле витрины «не заполнено»').toBeVisible({ timeout: 20_000 });
+      await expect(showcaseInput, 'плейсхолдер витрины виден: поле пустое').toHaveValue('');
+
+      const showcase = await contrastProbe(showcaseInput, '::placeholder');
+      expect(
+        showcase.ratio,
+        `плейсхолдер поля витрины в ${themeName} теме — не ниже ${MIN_CONTRAST}:1 (сейчас ${formatProbe(showcase)})`,
+      ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+      expect(
+        showcase.textRatio,
+        'на витрине значение поля тоже читается лучше плейсхолдера',
+      ).toBeGreaterThan(showcase.ratio);
+    }
   });
 });

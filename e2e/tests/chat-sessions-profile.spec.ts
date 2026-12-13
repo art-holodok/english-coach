@@ -24,7 +24,10 @@ import axios from 'axios';
 //     «Пример» подписано необязательным. Ответы `/api/profile` и `/api/progress`
 //     для этой проверки подменены через `page.route`: подсказки зависят от
 //     содержимого журнала, а стенд может быть пустым — тест не должен
-//     скипаться от данных конкретной машины.
+//     скипаться от данных конкретной машины;
+//     отдельный кейс — `Esc` при открытом списке тем (`tasks/todo/01_placeholders_contrast_and_esc.md`):
+//     первое нажатие закрывает только список (панель и фокус на месте), второе —
+//     панель профиля, как раньше.
 //
 // ПОЧЕМУ НЕ ждём живого ответа модели: на локальном стенде `OPENROUTER_API_KEY`
 // и `LLM_PROXY_URL` пусты, поэтому поток штатно заканчивается событием
@@ -1448,5 +1451,86 @@ uiDescribe('Настройки профиля: подсказки тем (UI)', 
 
     await panel.getByRole('button', { name: 'Отмена' }).click();
     await expect(panel).toBeHidden({ timeout: 10_000 });
+  });
+
+  // Задача `tasks/todo/01_placeholders_contrast_and_esc.md`: при открытом списке
+  // тем `Esc` закрывал сразу и список, и панель профиля. Причина — `Esc` панели
+  // объявлен шорткатом **страницы** (`/chat/:id`, `defineShortcuts` с
+  // `usingInput: true`), он слушает `window` и видел то же нажатие, что и поле.
+  // Теперь `ProfileForm.onRowEscape` гасит первое нажатие, пока список открыт.
+  //
+  // ПОЧЕМУ на `/chat/:id`, а не на списке занятий (как кейсы выше): шорткат `Esc`
+  // объявлен именно в занятии, на `/chat` панель закрывается только кнопкой —
+  // проверять «два Esc» надо там, где ломалось. Занятие создаём через API и
+  // убираем в `finally`: на стенде лежат настоящие занятия владельца.
+  //
+  // Фокус после первого `Esc` проверяем намеренно: критерий задачи — «фокус
+  // остаётся в поле «Тема»», то есть человек продолжает вводить тему, а не
+  // начинает путь к полю заново.
+  test('первый Esc закрывает только список тем, второй — панель профиля', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(150_000);
+
+    const page = connectedPage;
+    const token = await getAdminToken();
+    const created: number[] = [];
+
+    try {
+      // Пустое занятие: для панели профиля и списка тем содержимое ленты не важно.
+      const session = await createSession(token, { title: `${MARK} два Esc` });
+      expect(session.status, 'POST /sessions для кейса с Esc').toBe(201);
+      const sessionId = session.data.id as number;
+      created.push(sessionId);
+
+      // Подсказки тем берутся из журнала: подменяем профиль и прогресс, иначе на
+      // пустом стенде список не откроется вовсе (`ProfileForm.onRowOpenChange`).
+      await stubProfilePanelData(page);
+
+      await loginInBrowser(page);
+      await page.goto(`${BASE_URL}/chat/${sessionId}`);
+      await waitForHydration(page);
+
+      await page.getByRole('button', { name: 'Настройки профиля' }).click();
+      const panel = page.getByRole('dialog', { name: 'Настройки профиля' });
+      await expect(panel, 'панель профиля открылась поверх занятия').toBeVisible({
+        timeout: 20_000,
+      });
+      // Форма создаётся после `GET /api/profile` — ждём, пока догрузится.
+      await expect(panel.getByText('Частые ошибки', { exact: true })).toBeVisible({
+        timeout: 20_000,
+      });
+
+      await panel.getByRole('button', { name: 'Добавить' }).click();
+      const topicField = panel.getByLabel(/^Тема ошибки/).first();
+      await expect(topicField, 'поле «Тема» новой строки ошибки').toBeVisible({
+        timeout: 20_000,
+      });
+
+      // ── Список тем открыт ──
+      await topicField.click();
+      const listbox = page.getByRole('listbox');
+      await expect(listbox, 'клик по «Теме» открывает список тем').toBeVisible({
+        timeout: 20_000,
+      });
+
+      // ── Первый Esc: закрыт только список ──
+      await page.keyboard.press('Escape');
+      await expect(listbox, 'первый Esc закрывает список тем').toBeHidden({
+        timeout: 10_000,
+      });
+      await expect(panel, 'первый Esc не закрывает панель профиля').toBeVisible();
+      await expect(topicField, 'фокус остаётся в поле «Тема»').toBeFocused();
+
+      // ── Второй Esc: список уже закрыт — панель закрывается как раньше ──
+      await page.keyboard.press('Escape');
+      await expect(panel, 'второй Esc закрывает панель').toBeHidden({ timeout: 10_000 });
+      await expect(
+        page.getByRole('heading', { level: 1, name: `${MARK} два Esc` }),
+        'панель закрылась, а занятие под ней на месте',
+      ).toBeVisible({ timeout: 10_000 });
+    } finally {
+      await cleanupSessions(token, created);
+    }
   });
 });

@@ -62,3 +62,15 @@
 - `npm run test:e2e -- e2e/tests/settings.spec.ts e2e/tests/chat-sessions-profile.spec.ts`.
 - Ручной сценарий: `/chat/:id` → «Настройки профиля» → «Добавить» ошибку → клик в «Тема» →
   `Esc` (список закрыт, панель на месте) → `Esc` (панель закрыта).
+
+---
+
+## Реализация (batch, 2026-12-13)
+
+- **Что сделано**: токен роли `--ui-text-dimmed` поднят в `main.css` (светлая `slate-600` → 7.58:1, тёмная `slate-400` → 6.79:1 на фоне поля, минимум 5.52:1 на `surface-row`; наборы `fill-pine`/`fill-plum` → `slate-300`); основной текст и `--ui-text-muted` не тронуты, плейсхолдер остаётся приглушённым (7.58 против 17.83). В `ProfileForm.vue` добавлена Esc-ловушка: при открытом списке тем `Esc` гасит событие до страничного `defineShortcuts` — первое нажатие закрывает только список, второе — панель; стрелки/`Enter`/мышь не затронуты.
+- **Файлы**: `apps/frontend/app/assets/css/main.css`, `apps/frontend/app/components/chat/ProfileForm.vue`, `e2e/tests/settings.spec.ts`, `e2e/tests/chat-sessions-profile.spec.ts`, `DESIGN.md`, `docs/areas/{chat,errors,frontend-structure}.md`, `docs/testing.md`, `docs/tutor/90-state.md`, `docs/context-index.md`.
+- **Вид**: PASS по всем критериям (средний уровень, 20 конфигураций design-check, 4 снимка, axe 0 critical/serious); единственная находка — отсутствие строки в docs, закрыта `docs-maintainer`.
+- **E2E**: `e2e/tests/settings.spec.ts`, `e2e/tests/chat-sessions-profile.spec.ts` — 22 теста зелёно.
+- **Docs**: обновлены (`DESIGN.md` §2/§3/§6.1/§8, `docs/areas/*`, `docs/testing.md`, `docs/tutor/90-state.md`).
+- **Коммит**: `6a6d67f`.
+- **Проверка**: `vue-tsc --noEmit` — 0 ошибок; e2e — 22 passed.
