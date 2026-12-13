@@ -9,10 +9,17 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
  * оценки лексемы без карточки в будущих сценариях (например, продукция с LLM).
  *
  * `mode` различает сценарий ответа (`self` — сам себя оценил, `choice` — выбрал
- * из вариантов), `rating` — оценка FSRS (`again|hard|good|easy`).
+ * из вариантов, `production` — написал определение своими словами), `rating` —
+ * оценка FSRS (`again|hard|good|easy`).
  *
  * `elapsed_days` — сколько целых суток прошло от предыдущей оценки (или от
  * создания карточки) до этой: по нему видно, выдержан ли интервал.
+ *
+ * `llm_rating` — что предложила модель в продуктивном режиме (D26, `nullable`):
+ * `rating` остаётся **итоговой** оценкой владельца, а здесь видно расхождение
+ * «модель сказала hard, владелец — good». Оценки не редактируются (D23), поэтому
+ * это отдельная колонка, а не правка `rating`. У узнавания и подтверждённого
+ * предложения она совпадает с `rating`, у ответа без модели — `NULL`.
  *
  * `reviewed_at` пишется приложением (`new Date()`), а не БД: одна и та же метка
  * нужна и в ответе API, и в JSON-состоянии карточки. SQLite-колонки `datetime`
@@ -22,6 +29,8 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
 @Entity('reviews')
 @Index('IDX_reviews_reviewed_at', ['reviewedAt'])
 @Index('IDX_reviews_card_id', ['cardId'])
+// Дневной лимит продукции: счётчик оценок `mode = 'production'` за сегодня.
+@Index('IDX_reviews_mode_reviewed_at', ['mode', 'reviewedAt'])
 export class ReviewEntity {
   @PrimaryGeneratedColumn()
   id: number;
@@ -39,7 +48,7 @@ export class ReviewEntity {
   @Column({ type: 'varchar', length: 16 })
   direction: string;
 
-  /** Сценарий ответа: `self` | `choice`. */
+  /** Сценарий ответа: `self` | `choice` | `production`. */
   @Column({ type: 'varchar', length: 16 })
   mode: string;
 
@@ -54,4 +63,11 @@ export class ReviewEntity {
   /** Целых суток с предыдущей оценки (для новой карточки — с её создания). */
   @Column({ name: 'elapsed_days', type: 'integer', default: 0 })
   elapsedDays: number;
+
+  /**
+   * Предложение модели в продуктивном режиме (`again|hard|good|easy`), `NULL` —
+   * модель не участвовала или была недоступна. Итоговая оценка — в `rating`.
+   */
+  @Column({ name: 'llm_rating', type: 'varchar', length: 16, nullable: true })
+  llmRating: string | null;
 }

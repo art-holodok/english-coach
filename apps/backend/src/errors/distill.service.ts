@@ -402,7 +402,10 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
     const knownTopics = new Set(topics.map((topic) => topic.code));
     const clean = postProcessDistillation(result, knownTopics);
 
-    const inserted = await this.saveEvents(job, clean.errors);
+    const inserted = await this.saveEvents(
+      { source: job.source, sourceId: job.sourceId },
+      clean.errors,
+    );
     await this.markDone(job);
 
     await this.applyLevelSignal(job, tag, clean.levelSignal, clean.errors, job.wordCount);
@@ -458,11 +461,36 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
     return null;
   }
 
-  /** Записать события: дубли по уникальному ключу игнорируются (`orIgnore`). */
-  private async saveEvents(job: DistillJobEntity, errors: CleanError[]): Promise<number> {
-    if (errors.length === 0) return 0;
+  /**
+   * Записать события ошибок в журнал **сразу** — без очереди разбора.
+   *
+   * Так продуктивное повторение (D26) кладёт в `error_events` то, что модель
+   * нашла в ответе владельца, не дожидаясь фоновой дистилляции: ошибки видны в
+   * прогрессе и отработках сразу после повторения. Дедупликация та же — уникальный
+   * индекс `(sourceId, source, topicCode, excerptHash)`; когда позже тот же ответ
+   * разберёт дистиллятор (страховка), дублей не появится, потому что `excerptHash`
+   * считается той же функцией (`distill.service.ts`).
+   *
+   * Ошибки записи не пробрасываются: журнал — побочный результат, оценка уже
+   * записана и не должна из-за него откатываться.
+   */
+  async recordErrors(input: {
+    source: DistillSource;
+    sourceId: number;
+    errors: CleanError[];
+  }): Promise<number> {
+    return this.saveEvents(
+      { source: input.source, sourceId: input.sourceId },
+      Array.isArray(input.errors) ? input.errors : [],
+    );
+  }
 
-    const where = { source: job.source, sourceId: job.sourceId };
+  /** Записать события: дубли по уникальному ключу игнорируются (`orIgnore`). */
+  private async saveEvents(
+    where: { source: string; sourceId: number },
+    errors: CleanError[],
+  ): Promise<number> {
+    if (errors.length === 0) return 0;
 
     try {
       const before = await this.events.count({ where });
@@ -477,8 +505,8 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
             excerpt: error.excerpt,
             correction: error.correction,
             confidence: error.confidence,
-            source: job.source,
-            sourceId: job.sourceId,
+            source: where.source,
+            sourceId: where.sourceId,
             excerptHash: error.excerptHash,
           })),
         )
@@ -488,7 +516,9 @@ export class DistillService implements OnModuleInit, OnModuleDestroy {
       const after = await this.events.count({ where });
       return Math.max(0, after - before);
     } catch (e) {
-      this.logger.warn(`Дистилляция ${job.source}#${job.sourceId}: события не записались (${this.message(e)})`);
+      this.logger.warn(
+        `Дистилляция ${where.source}#${where.sourceId}: события не записались (${this.message(e)})`,
+      );
       return 0;
     }
   }

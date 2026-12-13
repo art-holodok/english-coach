@@ -16,6 +16,15 @@ import { UpdateSettingsDto } from './dto/update-settings.dto';
 export interface CardsSettings {
   /** Сколько новых карточек можно взять за календарный день. */
   newPerDay: number;
+  /**
+   * Сколько продуктивных карточек («своими словами», D26) можно оценить за
+   * календарный день сервера. `0` — продукция выключена.
+   *
+   * Зачем лимит: каждый продуктивный ответ — это вызов модели, а бесплатная
+   * модель одна на весь день (включая занятия и разбор ошибок). Лимит держит
+   * сессию повторения короткой и не даёт одному вечеру съесть дневную квоту.
+   */
+  productionPerDay: number;
 }
 
 /**
@@ -82,12 +91,24 @@ export const NEW_PER_DAY_MIN = 1;
 export const NEW_PER_DAY_MAX = 200;
 
 /**
- * Значения по умолчанию: 10 новых карточек в день, разбор в чате включён,
+ * Границы дневного лимита продуктивных карточек: 0..50.
+ *
+ * Ноль здесь осмыслен (в отличие от `newPerDay`): это «продукцию выключить» —
+ * режим без модели, когда владелец экономит квоту или модель недоступна. Больше
+ * 50 продуктивных ответов за день — уже не сессия повторения, а бесконечный
+ * грейдинг на бесплатной модели.
+ */
+export const PRODUCTION_PER_DAY_MIN = 0;
+export const PRODUCTION_PER_DAY_MAX = 50;
+
+/**
+ * Значения по умолчанию: 10 новых карточек в день, 5 продуктивных повторов
+ * (с запасом на бесплатную квоту), разбор в чате включён,
  * «мозг» и общение — Nemotron 3.5 Super: единственная модель, проверенная
  * с отключёнными рассуждениями и быстрым ответом (см. `llm-catalog.ts`).
  */
 export const DEFAULT_SETTINGS: AppSettings = {
-  cards: { newPerDay: 10 },
+  cards: { newPerDay: 10, productionPerDay: 5 },
   chat: { coaching: true },
   drills: { last: {} },
   llm: { brain: DEFAULT_BRAIN_MODEL, chat: DEFAULT_CHAT_MODEL },
@@ -109,8 +130,8 @@ export function todayDate(now: Date = new Date()): string {
 /**
  * Пользовательские настройки (`settings`).
  *
- * Хранятся как пары «раздел → JSON»: `cards` → `{ newPerDay }`, `chat` →
- * `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`. Чтение всегда
+ * Хранятся как пары «раздел → JSON»: `cards` → `{ newPerDay, productionPerDay }`,
+ * `chat` → `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`. Чтение всегда
  * возвращает полный корректный объект: неизвестные разделы игнорируются, битое
  * или выходящее за границы значение заменяется дефолтом. Так ручная правка БД
  * не может «сломать» ни экран повторения, ни занятие — она просто вернёт
@@ -222,6 +243,9 @@ export class SettingsService {
   private pickCards(dto: UpdateSettingsDto): Partial<CardsSettings> {
     const patch: Partial<CardsSettings> = {};
     if (dto.cards?.newPerDay !== undefined) patch.newPerDay = dto.cards.newPerDay;
+    if (dto.cards?.productionPerDay !== undefined) {
+      patch.productionPerDay = dto.cards.productionPerDay;
+    }
     return patch;
   }
 
@@ -303,9 +327,7 @@ export class SettingsService {
     const byKey = new Map(rows.map((row) => [row.key, row]));
 
     return {
-      cards: {
-        newPerDay: this.readNewPerDay(byKey.get('cards')),
-      },
+      cards: this.readCards(byKey.get('cards')),
       chat: {
         coaching: this.readCoaching(byKey.get('chat')),
       },
@@ -385,22 +407,47 @@ export class SettingsService {
     }
   }
 
-  /** `newPerDay` из строки настроек: целое в границах, иначе дефолт. */
-  private readNewPerDay(row: SettingEntity | undefined): number {
-    if (!row) return DEFAULT_SETTINGS.cards.newPerDay;
+  /**
+   * Раздел `cards`: оба дневных лимита из одной строки настроек.
+   *
+   * Битое значение (не JSON, не целое, вне границ) читается дефолтом — ручная
+   * правка БД не должна «ломать» ни экран повторения, ни лимит продукции.
+   */
+  private readCards(row: SettingEntity | undefined): CardsSettings {
+    const fallback: CardsSettings = { ...DEFAULT_SETTINGS.cards };
+    if (!row) return fallback;
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.valueJson);
-    } catch {
-      this.logger.warn('Настройка cards содержит не JSON — беру значение по умолчанию');
-      return DEFAULT_SETTINGS.cards.newPerDay;
-    }
+    const parsed = this.parseSection(row, 'cards');
+    if (parsed === undefined) return fallback;
 
-    const value = Number((parsed as Partial<CardsSettings> | null)?.newPerDay);
-    if (!Number.isInteger(value) || value < NEW_PER_DAY_MIN || value > NEW_PER_DAY_MAX) {
-      return DEFAULT_SETTINGS.cards.newPerDay;
-    }
-    return value;
+    const section = (parsed ?? {}) as Partial<CardsSettings>;
+    return {
+      newPerDay: readInt(section.newPerDay, NEW_PER_DAY_MIN, NEW_PER_DAY_MAX, fallback.newPerDay),
+      productionPerDay: readInt(
+        section.productionPerDay,
+        PRODUCTION_PER_DAY_MIN,
+        PRODUCTION_PER_DAY_MAX,
+        fallback.productionPerDay,
+      ),
+    };
   }
+}
+
+/**
+ * Целое из значения настройки в границах `[min, max]`; иначе — `fallback`.
+ *
+ * Не `Number(value)` напрямую: `Number(null)` и `Number('')` дают `0`, и битая
+ * настройка молча превращалась бы в «ноль в день» вместо дефолта. Принимаем
+ * только числа и непустые строки с числом.
+ */
+function readInt(value: unknown, min: number, max: number, fallback: number): number {
+  const usable =
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' && value.trim() !== '');
+
+  if (!usable) return fallback;
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return fallback;
+  return parsed;
 }

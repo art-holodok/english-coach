@@ -180,8 +180,9 @@ FSRS-детали, счётчики дня, идемпотентность и э
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/cards/queue` | JWT | Очередь на сегодня → `{ due, newTotal, newRemaining, done, newPerDay, nextDueAt, cards }` |
-| POST | `/api/reviews` | JWT | Оценка карточки → **201**; повтор в окне 5 с → **200** `duplicate: true` |
+| GET | `/api/cards/queue` | JWT | Очередь на сегодня → `{ due, newTotal, newRemaining, done, newPerDay, productionPerDay, productionRemaining, nextDueAt, cards }` |
+| POST | `/api/reviews` | JWT | Оценка карточки → **201**; повтор в окне 5 с → **200** `duplicate: true`; в `mode='production'` при исчерпанном лимите → **429** `production_limit` |
+| POST | `/api/reviews/production` | JWT | Оценка смысла продуктивного ответа → **200** `{ suggestedRating, closeness, feedback, errors }` (в FSRS ничего не пишет); **429** `production_limit`, **503** — модель недоступна |
 
 **Queue**: до 50 карточек — сначала просроченные (`dueAt <= now`, по `dueAt`),
 затем новые (по `createdAt`) в пределах `newPerDay` за локальный день. Карточка:
@@ -190,25 +191,37 @@ FSRS-детали, счётчики дня, идемпотентность и э
 `scheduledDays`; `choices` — правильный перевод + 3 дистрактора (или `null`, если
 дистракторов не хватило).
 
-**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' | 'production', answer?: string }`
-**Response**: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode, reviewedAt, elapsedDays }, duplicate, counters }`.
+**Create review request**: `{ cardId, rating: 'again' | 'hard' | 'good' | 'easy', mode?: 'self' | 'choice' | 'production', answer?: string, llmRating?: 'again' | 'hard' | 'good' | 'easy' }`
+**Response**: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode, reviewedAt, elapsedDays, llmRating }, duplicate, counters }`.
 
-`answer` (≤2000) — письменный ответ в `mode = 'production'`; после записи оценки он
-уходит в фоновый разбор ошибок (`source = 'review'`, D29) — `void enqueue(...)`,
-ответ экрана модель не ждёт. См. `docs/areas/errors.md`.
+`answer` (≤2000) — письменный ответ в `mode = 'production'`; ошибки, найденные
+градером смысла, пишутся в журнал **сразу** (`source = 'review'`, D29), а полный
+ответ дополнительно уходит в фоновый разбор (`void enqueue(...)` — страховка).
+`llmRating` — предложение модели, если владелец переоценил себя: `rating` остаётся
+итоговой оценкой (её и применяет FSRS), `llmRating` хранится в колонке
+`reviews.llm_rating`. См. `docs/areas/errors.md`, `docs/areas/cards.md`.
+
+**Production grade** (`POST /api/reviews/production`, тело `{ cardId, answer }`) —
+только предложение: `{ suggestedRating: 'again'|'hard'|'good'|'easy', closeness: 0..1,
+feedback, errors: [{ topicCode, excerpt, correction, confidence }] }`. В FSRS не
+пишет: итоговую оценку владелец ставит через `POST /api/reviews` (D26).
 
 Ошибки — `{ code, message }`: `card_not_found` (404 — нет карточки или лексема
-удалена), 400 — валидация DTO. Создавать карточки руками не нужно: они
+удалена), `production_limit` (429 — дневной лимит `cards.productionPerDay`),
+коды шлюза `llm_*` (503/502 — «репетитор недоступен»); 400 — валидация DTO
+(`cardId` ≤ 0/не число, `answer` пустой или длиннее 2000 — пустой ответ не
+оценивается как `again`). Создавать карточки руками не нужно: они
 появляются при добавлении лексемы с переводом (+ бэкфилл при старте).
 
 ### Settings
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10 }, chat: { coaching: true }, drills: { last }, llm: { brain, chat, catalog } }` — сохранённые значения поверх дефолтов; `llm.catalog` (5 моделей) — только чтение |
+| GET | `/api/settings` | JWT | `{ cards: { newPerDay: 10, productionPerDay: 5 }, chat: { coaching: true }, drills: { last }, llm: { brain, chat, catalog } }` — сохранённые значения поверх дефолтов; `llm.catalog` (5 моделей) — только чтение |
 | PATCH | `/api/settings` | JWT | Частичное обновление (`cards`, `chat`, `llm`) → полный объект настроек |
 
-`newPerDay` — целое 1..200 (вне границ — 400). `chat.coaching` — `true`/`false`
+`newPerDay` — целое 1..200 (вне границ — 400); `productionPerDay` — целое 0..50
+(`0` — продуктивные повторы выключены, дефолт 5). `chat.coaching` — `true`/`false`
 («Разбор» / «Свободный разговор», D29: во втором режиме в промпт не попадают
 темы в фокусе и правила коррекции). `llm.brain`/`llm.chat` — id моделей из
 каталога (`apps/backend/src/llm/llm-catalog.ts`): платная → 403

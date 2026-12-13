@@ -9,10 +9,11 @@ export type ReviewRating = (typeof REVIEW_RATINGS)[number];
  * Сценарий ответа: сам себя оценил (`self`), выбрал вариант (`choice`) или
  * написал определение своими словами (`production`, D26).
  *
- * `production` пока принимает оценку от клиента (как `self`), но его `answer`
- * уходит в фоновый разбор ошибок (D29) — оценка продукции моделью (Zod
- * `{ fsrs_rating, closeness, errors, feedback }`) приедет вместе с экраном
- * продуктивного повторения.
+ * У `production` две ручки: `POST /api/reviews/production` только **предлагает**
+ * оценку по смыслу (`cards/production.prompt.ts`), а эта ручка пишет итоговую
+ * оценку владельца (он вправе подтвердить предложение модели или переоценить
+ * себя). `answer` дополнительно уходит в журнал ошибок: найденное моделью
+ * пишется сразу, остальное — фоновой дистилляцией (D29).
  */
 export const REVIEW_MODES = ['self', 'choice', 'production'] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
@@ -50,4 +51,19 @@ export class CreateReviewDto {
   @IsString({ message: 'answer должен быть строкой' })
   @MaxLength(REVIEW_ANSWER_MAX, { message: `answer длиннее ${REVIEW_ANSWER_MAX} символов` })
   answer?: string;
+
+  /**
+   * Оценка, которую **предложила модель** (`POST /api/reviews/production`).
+   *
+   * Присылается, когда владелец переоценил себя: `rating` — его итоговая
+   * оценка (её и применяет FSRS), `llmRating` — предложение модели. Так видно
+   * расхождение «модель сказала hard, владелец — good» (D26). Оценки не
+   * редактируются (D23): это два разных факта в одной строке `reviews`.
+   *
+   * Если владелец подтвердил предложение, поле можно не присылать: сервер сам
+   * запишет то, что предложил градер (или ничего, если модель была недоступна).
+   */
+  @IsOptional()
+  @IsIn(REVIEW_RATINGS, { message: 'llmRating должен быть again | hard | good | easy' })
+  llmRating?: ReviewRating;
 }

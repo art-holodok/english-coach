@@ -99,3 +99,15 @@
   `/api/progress/errors` с `source='review'`.
 - Ручной сценарий: карточка → `POST /api/reviews/production` с осмысленным ответом → `suggestedRating`
   `good`/`easy` и `closeness > 0.6`; тот же вызов с «asdf» → `again`, `closeness < 0.3`.
+
+---
+
+## Реализация (batch, 2026-12-13)
+
+- **Что сделано**: ручка `POST /api/reviews/production` (JWT, `{cardId, answer}`) отдаёт `{suggestedRating, closeness, feedback, errors[]}` и ничего не пишет в FSRS; `cards/production.prompt.ts` — промпт «смысл важнее формы» + Zod-схема и пост-обработка (неизвестный `fsrs_rating` → `again`, `closeness` 0..1, `feedback` ≤300, `errors` ≤3, `topicCode` только из справочника, `excerpt` из ответа владельца, `correction` ≤200, дубли схлопываются), `llm.brain`, `temperature 0`, `maxTokens 400`, `purpose='review_production'`; `reviews.llm_rating` (nullable) + миграция `1797000000000-AddReviewLlmRating` с индексом `(mode, reviewed_at)`; `POST /api/reviews` с `mode='production'` пишет итоговую оценку один раз + `llm_rating` и сразу пишет ошибки в `error_events` через `DistillService.recordErrors` (фоновая дистилляция осталась страховкой); `settings.cards.productionPerDay` (дефолт 5, 0..50, 0 = выключено, битое → дефолт), `productionPerDay`/`productionRemaining` в `GET /api/cards/queue` одним SQL, `429 production_limit` на обеих ручках, `503` с русским текстом без модели, одна `info`-строка лога без текста ответа.
+- **Файлы**: `apps/backend/src/cards/{cards.controller,cards.service,cards.module}.ts`, `apps/backend/src/cards/dto/{create-review,grade-production}.dto.ts`, `apps/backend/src/cards/entities/review.entity.ts`, `apps/backend/src/cards/production.prompt.ts`, `apps/backend/src/errors/distill.service.ts`, `apps/backend/src/settings/{settings.service.ts,dto/update-settings.dto.ts}`, `apps/backend/src/migrations/1797000000000-AddReviewLlmRating.ts`, `e2e/tests/cards-production.spec.ts`, `e2e/tests/helpers/fake-llm.ts`, `e2e/tests/cards-srs.spec.ts`, `e2e/.env`, `agents.md`, `docs/**`.
+- **E2E**: `e2e/tests/cards-production.spec.ts` — 9 тестов (6 зелёных, 3 скипа без фейкового LLM); итоговый прогон `cards-srs + cards-production + settings + progress-drills`: 25 passed, 0 failed, 3 skipped. Падение UI `/cards` оказалось предсуществующим dev-артефактом Nuxt (бейдж «1 warning» перехватывал клик) — закрыт хелпером `hideDevOverlay()`, проверки не ослаблены.
+- **Не проверено на стенде**: модельные сценарии (парафраз → `good`/`easy`, мусор → `again`, неизвестный `fsrs_rating` → `again`, ошибки → `/api/progress/errors`) требуют запуска backend с `LLM_BASE_URL=http://127.0.0.1:4010/v1 OPENROUTER_API_KEY=sk-or-e2e-fake` (в `apps/backend/.env` ключ пуст) — команда в `docs/testing.md`; на живом провайдере приёмка не проводилась.
+- **Docs**: обновлены (`docs/areas/{cards,llm,errors,backend-api-structure,backend-modules,database-*}.md`, `docs/areas/env-vars.md`, `docs/testing.md`, `docs/tutor/*`, `agents.md`).
+- **Коммит**: `3340d98`.
+- **Проверка**: `tsc --noEmit` в `apps/backend` — 0 ошибок; миграция накатывается; e2e 25 passed.

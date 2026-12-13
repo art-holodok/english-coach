@@ -20,7 +20,7 @@
 
 | key | `value_json` | Кто правит |
 |---|---|---|
-| `cards` | `{ newPerDay: 10 }` — лимит новых карточек в день, 1..200 | владелец на `/cards` |
+| `cards` | `{ newPerDay: 10, productionPerDay: 5 }` — лимиты новых карточек (1..200) и продуктивных повторов (0..50, `0` — выключено) в день | владелец на `/cards` и `/settings` |
 | `chat` | `{ coaching: true }` — «Разбор» / «Свободный разговор»: во втором режиме промпт не получает «темы в фокусе» (D29) | владелец тумблером в занятии |
 | `drills` | `{ last: { articles: '2026-12-04' } }` — когда тему отрабатывали (`YYYY-MM-DD`, Москва) | только сервер (`POST /api/drills/attempt`) |
 | `llm` | `{ brain: 'nvidia/nemotron-3.5-super-vl:free', chat: 'nvidia/nemotron-3.5-super-vl:free' }` — id моделей из каталога (`llm-catalog.ts`); битое/чужое/без-JSON («мозг») значение читается дефолтом | владелец на `/settings` |

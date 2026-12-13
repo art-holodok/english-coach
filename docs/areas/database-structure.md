@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -84,6 +84,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1796600000000-AddErrorTracking.ts` — `error_topics`, `error_events`, `progress_snapshots`, `distill_jobs` (+ `IDX_error_topics_code`, `IDX_error_events_topic_created`, `UQ_error_events_source_topic_excerpt`, `IDX_progress_snapshots_period_start`, `UQ_distill_jobs_source`, `IDX_distill_jobs_status`) и `learner_profile.level_signals_json` — учёт ошибок, прогресс и уровень (D29).
 - `1796700000000-AddDrillAttempts.ts` — `drill_attempts` (+ уникальный ключ `(topic_code, started_at)`) — идемпотентность мини-отработок.
 - `1796800000000-AddThemeProfiles.ts` — `theme_profiles` (`id`, `user_id` FK → `user` `ON DELETE CASCADE`, `name` varchar(40), `settings_json` text default `'{}'`, `created_at`/`updated_at`; индекс `IDX_theme_profiles_user_id`) — профили вида (D30). Один файл, диалект-агностик (SQLite/Postgres ветки), `down` снимает индекс и таблицу. Колонки — `database-entities-learning.md` §ThemeProfile.
+- `1797000000000-AddReviewLlmRating.ts` — `reviews.llm_rating` varchar(16) nullable (предложение модели в продукции, D26) + `IDX_reviews_mode_reviewed_at` (`mode`, `reviewed_at`) для дневного лимита `cards.productionPerDay`. Диалект-агностик (`ALTER TABLE ADD COLUMN` в обеих ветках).
 
 ## Seeding
 

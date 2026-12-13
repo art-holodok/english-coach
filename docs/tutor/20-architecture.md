@@ -113,7 +113,7 @@ apps/backend/src/
 | `session_messages` | id, session_id, role, content, tokens_in/out | история чата |
 | `lexemes` | id, text, context, source (session_id / manual), status, created_at | **первичный объект** (D20) |
 | `cards` | id, lexeme_id, deck, front, back, srs_json, due_at, state | производная; методика генерации версионируется |
-| `reviews` | id, lexeme_id, mode (recognition/production), rating, reviewed_at, elapsed_days, grade_json | привязка к lexeme → переживает перегенерацию; grade_json — разбор LLM (D26) |
+| `reviews` | id, lexeme_id, mode (`self`/`choice`/`production`), rating, llm_rating, reviewed_at, elapsed_days | привязка к lexeme → переживает перегенерацию; `llm_rating` — предложение модели, `rating` — итог владельца (D26) |
 | `essays` | id, topic, text, review_json | сочинение + разбор |
 | `error_topics` | code, label_ru, weight, drill_recipe_json | **справочник-данные**; закрытый список тем (D29) |
 | `error_events` | id, topic, excerpt, correction, confidence, source, source_id, created_at | append-only журнал ошибок; источник — chat / review / essay / drill (D29) |
@@ -186,12 +186,14 @@ POST /api/agent/jobs { kind: "regenerate_cards", input: { deck, new_recipe } }
 
 **Продуктивное повторение (закрывает P6)**
 ```
-Онлайн-only (нужен грейдер).
-Frontend → POST /api/reviews/production { lexeme_id, answer, uuid }
+Онлайн-only (нужен грейдер). Реализовано 2026-12-13 (только бэкенд, D26) —
+подробности и точные формы — `docs/areas/cards.md`.
+Frontend → POST /api/reviews/production { cardId, answer }
   → backend: LLM-оценка ПО СМЫСЛУ (синоним/парафраз = правильно, опечатка — фиксируется, не заваливает)
-  → Zod: { fsrs_rating, closeness, errors[], feedback }
-  → rating применяется к FSRS (lexeme); ошибки письма → error_events → прогресс (D29)
-  → 200 { feedback, closeness, errors } → экран «почти! + короткий разбор»
+  → Zod: { fsrs_rating, closeness 0..1, errors[], feedback }
+  → 200 { suggestedRating, closeness, feedback, errors } → экран «проверить»
+Frontend → POST /api/reviews { cardId, rating (итог владельца), mode: 'production', answer, llmRating? }
+  → FSRS применяется один раз; ошибки письма → error_events → прогресс (D29)
 ```
 
 **Новый тип упражнения (закрывает P4)**

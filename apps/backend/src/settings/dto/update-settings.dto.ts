@@ -17,6 +17,11 @@ import {
  * `newPerDay` — сколько новых карточек можно взять за календарный день.
  * 1..200: ноль в FSRS бессмыслен (новые не появятся никогда и это выглядит как
  * поломка), а больше 200 за день владелец всё равно не пройдёт.
+ *
+ * `productionPerDay` — сколько продуктивных карточек («своими словами», D26)
+ * можно оценить за день, 0..50. Ноль здесь осмыслен: это «продукцию выключить»
+ * (экономия квоты модели). Каждый такой ответ — вызов модели, поэтому без лимита
+ * один вечер мог бы съесть дневную квоту занятий.
  */
 export class CardsSettingsDto {
   @IsOptional()
@@ -25,6 +30,13 @@ export class CardsSettingsDto {
   @Min(1, { message: 'newPerDay не может быть меньше 1' })
   @Max(200, { message: 'newPerDay не может быть больше 200' })
   newPerDay?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt({ message: 'productionPerDay должен быть целым числом' })
+  @Min(0, { message: 'productionPerDay не может быть меньше 0' })
+  @Max(50, { message: 'productionPerDay не может быть больше 50' })
+  productionPerDay?: number;
 }
 
 /** `true`/`false` из JSON или формы (`1`/`0` тоже принимаем). */

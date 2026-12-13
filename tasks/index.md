@@ -6,10 +6,9 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Порядок 2026-12-13 (этапы 4–6 по `docs/tutor/40-scope.md`): продуктивное повторение бэкенд → фронтенд (02 → 03), потом офлайн-повторения (04) и цикл сочинений (05). Задачи 02 и 03 — одна фича: 03 нельзя начинать, пока нет контракта из 02. 04 и 05 независимы друг от друга, но обе опираются на карточки/журнал ошибок. -->
 
-1. [02_cards_production_grading.md](todo/02_cards_production_grading.md) — продуктивное повторение, бэкенд: `POST /api/reviews/production` (LLM-оценка по смыслу, Zod `fsrs_rating/closeness/errors/feedback`), лимит `cards.productionPerDay`, `llm_rating` при переоценке, ошибки письма в `error_events`
-2. [03_cards_production_review_ui.md](todo/03_cards_production_review_ui.md) — продуктивное повторение, фронтенд: режим «Своими словами» на `/cards`, показ близости/обратной связи/ошибок, подтверждение или переоценка, лимит дня, деградация без модели
-3. [04_offline_review_snapshot_outbox.md](todo/04_offline_review_snapshot_outbox.md) — офлайн-повторения (D23): `GET /api/cards/snapshot` только для узнавания, IndexedDB + outbox, `POST /api/reviews/batch` с `clientEventId`, сервис-воркер для оболочки `/cards`
-4. [05_essays_full_cycle.md](todo/05_essays_full_cycle.md) — этап 6: таблица `essays` и модуль, тема от репетитора по профилю, отправка на разбор, экран `/essays`, слова из сочинения в карточки
+1. [03_cards_production_review_ui.md](todo/03_cards_production_review_ui.md) — продуктивное повторение, фронтенд: режим «Своими словами» на `/cards`, показ близости/обратной связи/ошибок, подтверждение или переоценка, лимит дня, деградация без модели
+2. [04_offline_review_snapshot_outbox.md](todo/04_offline_review_snapshot_outbox.md) — офлайн-повторения (D23): `GET /api/cards/snapshot` только для узнавания, IndexedDB + outbox, `POST /api/reviews/batch` с `clientEventId`, сервис-воркер для оболочки `/cards`
+3. [05_essays_full_cycle.md](todo/05_essays_full_cycle.md) — этап 6: таблица `essays` и модуль, тема от репетитора по профилю, отправка на разбор, экран `/essays`, слова из сочинения в карточки
 
 <!-- Следующие этапы (не заведены задачами): 7 «Упражнения (чанки)» — 2–3 типа на примитивах (D22), 8 «Планировщик» (план, streak, дни без занятий). -->
 
@@ -31,6 +30,7 @@
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
 
+- [02_cards_production_grading.md](done/02_cards_production_grading.md) — продуктивное повторение, бэкенд: `POST /api/reviews/production` (LLM по смыслу), `reviews.llm_rating`, ошибки письма сразу в `error_events`, лимит `productionPerDay` (2026-12-13)
 - [01_placeholders_contrast_and_esc.md](done/01_placeholders_contrast_and_esc.md) — контраст плейсхолдеров ≥4.5:1 в обеих темах через токен `--ui-text-dimmed`, первое `Esc` в списке тем закрывает только список (2026-12-13)
 
 - [profile_error_examples_optional.md](done/profile_error_examples_optional.md) — в частых ошибках пример необязателен, поле «Тема» подсказывает темы из журнала репетитора (`GET /api/progress`) (2026-12-12)

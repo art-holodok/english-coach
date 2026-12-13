@@ -66,13 +66,14 @@ stats:        занятий за неделю, streak, счётчик откр�
 
 ```ts
 // POST /api/reviews/production
-input:  { lexeme_id, answer }
+input:  { cardId, answer }
 output (Zod): {
   fsrs_rating: 'again' | 'hard' | 'good' | 'easy',
-  closeness:    'exact' | 'close' | 'paraphrase_ok' | 'wrong',
-  errors:       [{ kind: 'spelling' | 'grammar' | 'punctuation' | 'article' | ...,
-                   excerpt, correction }],
-  feedback:     string   // короткий разбор по-русски
+  closeness:   0..1,            // слова тоже понимаем: 'exact' | 'close' | 'paraphrase_ok' | 'wrong'
+  errors:       [{ topic,       // код из справочника error_topics (D29), не свободный kind
+                   excerpt,      // дословно из ответа владельца — не выдумывается
+                   correction, confidence }],
+  feedback:     string          // короткий разбор по-русски (≤300)
 }
 ```
 
@@ -85,6 +86,11 @@ output (Zod): {
 | Владелец может переоценить себя (переопределить fsrs_rating) | грейдер шумит; самоконтроль важнее алгоритма |
 
 Онлайн-only: грейдер на сервере; офлайн-снимок (D23) содержит только карточки узнавания.
+
+Реализовано 2026-12-13 (`02_cards_production_grading.md`, бэкенд): промпт, схема и
+пост-обработка — `apps/backend/src/cards/production.prompt.ts`, лимит —
+`settings.cards.productionPerDay`, итоговая оценка и `reviews.llm_rating` — в
+`POST /api/reviews`. Подробности и экраны — `docs/areas/cards.md`.
 
 ## Дистилляция ошибок и уровня (D29)
 

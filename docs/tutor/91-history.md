@@ -8,6 +8,53 @@
 
 ---
 
+> До этого, 2026-12-12 — **пример частой ошибки стал необязательным, тема
+> подсказывается из журнала** (`profile_error_examples_optional`): в форме профиля строка
+> «Частые ошибки» больше не требует и тему, и пример — достаточно темы (`example` пустой).
+> Бэкенд: `ProfileErrorDto.example` — `@IsOptional` + `@MaxLength(200)` без `@MinLength`
+> (`kind` по-прежнему 1..40 и обязателен), `ProfileService.update()` фильтрует строки только
+> по `kind`, `readErrors()` хранит запись с пустым примером; `PromptService` пишет тему без
+> примера строкой `• артикли (замечено 02.01.2026)` — без пустых кавычек. Фронт
+> (`components/chat/ProfileForm.vue`): поле «Тема» — `UInputMenu mode="autocomplete"` с
+> подсказками из `GET /api/progress` (один запрос на открытие формы: темы с `events > 0`
+> и не `closed`, порядок фокус → `problem` → `improving`, русские `labelRu`, до 12 пунктов,
+> занятые в других строках исключены; сбой или пустой журнал — пустой список, форма
+> работает как ручной ввод), поле «Пример (необязательно)», вместо «нужны и тема, и
+> пример» — «есть пример без темы — впишите тему» (отбор — `utils/chat.ts`,
+> `profileTopicSuggestions`).
+> e2e `chat-sessions-profile.spec.ts` — 12 кейсов (9 API + 3 UI): API-кейс темы без примера
+> (`example` нет/пустой/trim, границы 200/201, `400` без темы) и два детерминированных
+> UI-кейса подсказок через `page.route`-стабы `/api/profile`/`/api/progress` (подсказки,
+> выбор, своя тема и 390); попутно починен хелпер `waitForHydration` — он ждал
+> `#__vue_app__` до гидрации, и первый клик молча проглатывался (теперь ждёт
+> `isHydrating === false`). Прогоны: 12/12, repeat-each=2 — 24/24, `progress-drills` +
+> `error-tracking` — 13/13. Доки: `areas/{chat,errors,frontend-structure}.md`, `testing.md`. Код: `apps/backend/src/profile/{dto/update-profile.dto.ts,profile.service.ts}`,
+> `apps/backend/src/chat/prompt.service.ts`, `apps/frontend/app/components/chat/ProfileForm.vue`,
+> `apps/frontend/app/utils/chat.ts`, `e2e/tests/chat-sessions-profile.spec.ts`.
+>
+> До этого, 2026-12-12 — **название раздела в шапке крупнее**
+> (`header_section_title_size`, только фронтенд): название текущего раздела в шапке-панели
+> было `text-sm` (14px), и шапка читалась как служебная строка, а не как заголовок экрана.
+> Теперь `text-base font-medium leading-5` (16px при строке 20px) в обеих ветках рендера
+> `layouts/app.vue` (`UTooltip` с описанием раздела и без него). Межстрочный интервал
+> задан **вместе** с размером: у `text-base` по умолчанию `leading-6` (24px), и шапка
+> выросла бы до 58px — с `leading-5` строка остаётся 20px и инвариант **54px** держится
+> (название 20px + дата `text-xs` 16px = 36px контента). Дата не увеличивалась и на `<sm`
+> по-прежнему скрыта, `truncate` и `tabindex="0"` у триггера подсказки не тронуты,
+> `h1` остаётся один и в контенте. e2e `shell-rail.spec.ts`: ассерты `getComputedStyle`
+> (`font-size` ≥ 16, `line-height` ровно 20, `font-weight` ≤ 600) по всем шести разделам
+> вместо проверки по классам + хелпер «одна строка и не обрезано, внутри шапки»
+> (`Range.getClientRects` для числа строк, `scrollWidth`/`clientWidth` против многоточия,
+> прямоугольник внутри шапки) на 1440 и отдельный кейс на 390. Попутно test-fixer нашёл
+> предсуществующий артефакт стенда: dev-бейдж `nuxt-error-overlay-badge` (плагин `my-bad`)
+> добавляет ровно +1px к `documentElement.scrollHeight` на любой странице (и на `/login`
+> то есть — это стенд, не раскладка); `hideDevOverlay` теперь прячет и его, тот же фикс
+> внутри `expectPageFitsViewport` в `today-home.spec.ts`, инварианты остались строгими
+> (`scrollHeight === innerHeight`, без допуска в 1px). Прогон `shell-rail` +
+> `page-titles` + `today-home` — 25 тестов зелёные. Доки: `DESIGN.md` §«Оболочка»,
+> `testing.md`, `areas/frontend-structure.md` §«Шапка». Код — фронтенд:
+> `layouts/app.vue`, `e2e/tests/shell-rail.spec.ts`, `e2e/tests/today-home.spec.ts`.
+
 > До этого, 2026-12-11 — **сводка текущего вида в «Настройках»**
 > (`settings_appearance_summary`, только фронтенд): блок «Внешний вид» на `/settings`
 > занимал полэкрана, а внутри были только заголовок, описание и одна кнопка. Теперь

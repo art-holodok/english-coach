@@ -90,7 +90,9 @@
   (429/5xx и невалидный JSON тоже расходуют квоту); в стриме — ровно одна
   строка, на `done` или `error`. `purpose` — `chat` | `distill` | `extract`
   (извлечение лексики из занятия — `POST /api/sessions/:id/lexeme-candidates`),
-  `translate` (перевод предложения/абзаца в читалке — `POST /api/translate`).
+  `translate` (перевод предложения/абзаца в читалке — `POST /api/translate`),
+  `review_production` (оценка смысла в продуктивном повторении —
+  `POST /api/reviews/production`, `docs/areas/cards.md`).
   Ошибка записи в БД вызов не ломает.
 - **Логи.** Одна строка на вызов: `model`, `purpose`, `tokens`, `ms`, `status`.
   Тело промптов на `info` не пишется (там профиль и текст книг); `LLM_DEBUG=true`
@@ -250,7 +252,15 @@ CLI использует тот же `LlmClient` и конфиг, Nest и SQLite
 секция `catalog` health совпадает с каталогом `/api/settings`). Кулдаун и «один
 повтор при 429» требуют живого провайдера — e2e их не проверяет. Перевод
 фрагмента — `e2e/tests/reader-translation.spec.ts` (без живого ключа штатно `503`).
-Детали запуска — `docs/testing.md`.
+
+**Фейковый провайдер вместо живого.** Задача `cards_production_grading` проверяет
+семантику оценки: детерминированного ответа от бесплатной модели не дождаться, поэтому
+`e2e/tests/cards-production.spec.ts` поднимает OpenAI-совместимый фейк в процессе теста
+(`e2e/tests/helpers/fake-llm.ts`) и направляет на него `LLM_BASE_URL` стенда:
+`LLM_BASE_URL=http://127.0.0.1:4010/v1 OPENROUTER_API_KEY=sk-or-e2e-fake` (порт —
+`E2E_FAKE_LLM_PORT`). Шлюз знает только про `LLM_BASE_URL` — никакого «тестового режима»
+в `llm/` нет; без перенаправленного стенда модельные кейсы пропускаются. Подробности —
+`docs/testing.md` §«Фейковый провайдер (продукция)». Остальные детали запуска — там же.
 
 ## Чего здесь нет (осознанно)
 

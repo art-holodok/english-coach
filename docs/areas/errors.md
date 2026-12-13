@@ -7,8 +7,9 @@
 решение — **D29** (`docs/tutor/10-decisions.md`), контракт LLM —
 `docs/tutor/30-ai-and-agents.md` §«Дистилляция ошибок и уровня».
 
-Модуль `ErrorsModule` импортируют `ChatModule` и `CardsModule` — только чтобы
-поставить задачу разбора; обратных зависимостей нет (очередь живёт в БД).
+Модуль `ErrorsModule` импортируют `ChatModule` (поставить задачу разбора) и
+`CardsModule` (то же плюс синхронная запись ошибок продукции — `recordErrors`,
+и справочник тем для промпта грейдера); обратных зависимостей нет (очередь живёт в БД).
 Ядро учёта — `tasks/todo/error_tracking_core.md`; экран «Прогресс» и
 мини-отработки — `tasks/todo/progress_and_error_drills.md` (ручки `/api/drills*`
 и правило статуса темы живут в этом же модуле). Колонки и индексы таблиц —
@@ -25,7 +26,7 @@
 | `errors/error-topics.seed.ts` | 12 стартовых тем (код, русская подпись, вес) — **данные**, а не код |
 | `errors/error-topics.service.ts` | Идемпотентный сид при старте (`ON CONFLICT(code) DO UPDATE`; ручной `drillRecipeJson` не затирается), выборки `active()`/`weights()`/`labels()` |
 | `errors/distill.prompt.ts` | Сообщения промпта, `countWords()`, лимиты (`DISTILL_MAX_TOKENS` = 600, `EXCERPT_MAX` = 200, `CONFIDENCE_THRESHOLD` = 0.6) |
-| `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`), воркер `setInterval`, пост-обработка, ретраи |
+| `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`), `recordErrors()` — запись событий в обход очереди (продукция, D26), воркер `setInterval`, пост-обработка, ретраи |
 | `errors/progress.service.ts` | SQL-агрегаты витрины, «фокус», тренд, недели, снапшоты, статус темы и правило «закрыто» |
 | `errors/level.service.ts` | Сигналы уровня, гистерезис, оценки навыков 0..100 |
 | `errors/progress.controller.ts` | `/api/progress*` под `JwtAuthGuard` |
@@ -57,6 +58,14 @@
 | `chat` | `chat.service.ts` после сохранения ответа ассистента | id реплики **ученика** | её `content` |
 | `review` | `cards.service.ts` после записи `reviews` при `mode = 'production'` | id записи `reviews` | `answer` из DTO оценки (поле добавлено в `CreateReviewDto`, ≤2000) |
 | `essay` | `POST /api/progress/essay` | выдаёт сам журнал задач | `text` из тела |
+
+Отдельный путь — **сразу, без очереди**: `POST /api/reviews` в режиме
+`production` (D26) пишет в `error_events` то, что нашёл градер смысла, ещё до
+ответа экрану — `DistillService.recordErrors({ source: 'review', sourceId, errors })`.
+`sourceId` тот же (id записи `reviews`), `excerptHash` считается той же функцией,
+поэтому последующий фоновый разбор того же ответа (`void enqueue(...)` остаётся
+страховкой) дублей не создаст — их держит уникальный индекс
+`(sourceId, source, topicCode, excerptHash)`.
 
 Везде `void enqueue(...)` — ответ пользователю никогда не ждёт модель; ошибка
 постановки только пишется в лог (`warn`). Постановка идемпотентна по

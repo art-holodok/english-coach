@@ -54,20 +54,23 @@
 
 ### CardsModule
 
-- `cards.service.ts` — `ensureForLexeme()` (идемпотентное создание двух карточек, зовётся из `LexemesService`), `backfill()` (`OnModuleInit`, пачками по 200), `queue()` (due + новые в пределах лимита, максимум 50), `createReview()` (FSRS в транзакции, `elapsedDays`, окно идемпотентности 5 с), `counters()` (один SQL-агрегат), дистракторы для режима выбора
-- `cards.controller.ts` — `GET /api/cards/queue` и `POST /api/reviews` (JWT); оценка живёт здесь же — она относится к карточке
+- `cards.service.ts` — `ensureForLexeme()` (идемпотентное создание двух карточек, зовётся из `LexemesService`), `backfill()` (`OnModuleInit`, пачками по 200), `queue()` (due + новые в пределах лимита, максимум 50), `createReview()` (FSRS в транзакции, `elapsedDays`, окно идемпотентности 5 с, `llm_rating`, лимит продукции → `429`), `gradeProduction()` / `gradeAnswer()` (D26: оценка смысла через `LlmService.json`, заготовка в памяти на 2 ч / ≤200 записей), `counters()` (один SQL-агрегат, включая `productionToday`), `productionRemaining()`, дистракторы для режима выбора
+- `cards.controller.ts` — `GET /api/cards/queue`, `POST /api/reviews`, `POST /api/reviews/production` (JWT); оценка живёт здесь же — она относится к карточке
+- `production.prompt.ts` — весь контракт продукции (D26): промпт «смысл важнее формы» (синоним → `good`/`easy`, опечатка → не `again`), `productionResponseSchema` (Zod, мягкая по форме: все поля необязательные, числа принимаются строкой), `postProcessProduction()` (неизвестный `fsrs_rating` → `again`, `closeness` 0..1, `feedback` ≤300, ≤3 ошибки, `topic` только из справочника, `excerpt` вырезается из ответа владельца, `correction` ≤200, дубли схлопнуты), `productionGradeView()`, `PRODUCTION_MAX_TOKENS` = 400
 - `srs.ts` — обёртка над `ts-fsrs@6.0.1`: `DefaultScheduler` (`desiredRetention: 0.9`, `enableFuzz: false`), сериализация состояния в `srs_json`/обратно (даты — `Date`), `rating` → `Rating`, интервалы для кнопок через `preview()`
-- `dto/create-review.dto.ts` — `cardId`, `rating`, `mode?`
+- `dto/create-review.dto.ts` — `cardId`, `rating`, `mode?` (`self`/`choice`/`production`), `answer?` (≤2000), `llmRating?` (предложение модели при переоценке)
+- `dto/grade-production.dto.ts` — `cardId`, `answer` (тримится, 1..2000; пустой или из пробелов — `400`)
 - `entities/card.entity.ts` / `entities/review.entity.ts` — таблицы `cards` / `reviews`
-- `LexemeEntity` инжектится только на чтение (очередь, бэкфилл) — обратной зависимости от `LexemesModule` нет
-- Миграция: `migrations/1796300000000-AddCards.ts` (`cards`, `reviews`, `settings`)
+- `LexemeEntity` инжектится только на чтение (очередь, бэкфилл, промпт продукции) — обратной зависимости от `LexemesModule` нет
+- Импорты модуля: `SettingsModule` (лимиты дня), `LlmModule` (грейдер смысла), `ErrorsModule` (`DistillService.recordErrors` — ошибки продукции сразу в журнал, `ErrorTopicsService` — справочник тем для промпта)
+- Миграции: `migrations/1796300000000-AddCards.ts` (`cards`, `reviews`, `settings`), `migrations/1797000000000-AddReviewLlmRating.ts` (`reviews.llm_rating` + индекс `(mode, reviewed_at)`)
 - Зависимость: `ts-fsrs@6.0.1` (объявляет Node ≥ 24; в Docker/dev Node 22 — работает с предупреждением, см. `docs/areas/cards.md`)
 
 ### SettingsModule
 
 - `settings.service.ts` — `get()`/`getCards()`/`getChat()`/`getDrills()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200), `markDrillDone()` (пишет `drills.last[topic] = YYYY-MM-DD`, зовётся только сервером), `todayDate()` (часовой пояс экранов)
 - `settings.controller.ts` — `/api/settings` (JWT)
-- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number }, chat?: { coaching?: boolean } }`; `drills` намеренно нет — клиент отметки не правит
+- `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number, productionPerDay?: number }, chat?: { coaching?: boolean } }`; `drills` намеренно нет — клиент отметки не правит
 - `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
 - Сервис экспортируется: его читают `CardsModule` (дневной лимит), `ChatModule` (тумблер `chat.coaching` при сборке промпта) и `ErrorsModule` (отметка `drills.last`)
 
@@ -79,7 +82,7 @@
 
 ### ErrorsModule
 
-- `distill.service.ts` — `enqueue()`/`enqueueEssay()` (идемпотентно по `(source, sourceId)`, `wordCount` считается сразу), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), ретраи 1→3 → `failed`, `requeueFailed()` на старте; в логах нет текстов владельца
+- `distill.service.ts` — `enqueue()`/`enqueueEssay()` (идемпотентно по `(source, sourceId)`, `wordCount` считается сразу), `recordErrors()` (запись событий **сразу**, без очереди — так продукция D26 кладёт ошибки в журнал до фонового разбора), воркер `setInterval` (15 с, первый проход ~2.5 с, батч 5), `postProcessDistillation()` (неизвестная тема/пустой excerpt отброшены, дубли схлопнуты, ≤5 событий, обрезка 200), ретраи 1→3 → `failed`, `requeueFailed()` на старте; в логах нет текстов владельца
 - `error-topics.service.ts` — идемпотентный сид 12 тем с рецептами отработок (`ON CONFLICT(code) DO UPDATE`, `drill_recipe_json` не затирается), `active()`/`weights()`/`labels()`
 - `progress.service.ts` — SQL-агрегаты (тема × день) + затухание в JS (`0.5^(age/30)`), нормировка по `distill_jobs.word_count`, тренд 7 vs 7, недели (8 точек), спарклайн, статусы тем (`buildTopics`), снапшоты только дописываются, `closedTopics()` — правило «закрыто» (последняя попытка без ошибок и ни одного события после неё)
 - `level.service.ts` — `signalFromErrorRate()`, `combineLevelSignals()`, гистерезис 3 подряд, `stepLevel()` по `CEFR_LADDER`, `skillScores()` 0..100

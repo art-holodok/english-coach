@@ -2,9 +2,9 @@
 
 ## Описание
 
-Карточки, часть 1: **движок повторений + экран повторения `/cards`**.
-Задача — `tasks/todo/cards_srs_review.md`; вторая часть (список слов, ручной
-ввод) — `cards_intake_and_list.md`.
+Карточки, часть 1: **движок повторений + экран повторения `/cards`**
+(`tasks/todo/cards_srs_review.md`; список слов и ручной ввод — `cards_intake_and_list.md`,
+продукция с LLM — `02_cards_production_grading.md`).
 
 Слово из читалки (`lexemes`, `docs/areas/lexemes.md`) автоматически получает
 две карточки; экран повторения показывает одну карточку за раз, оценка уходит в
@@ -18,20 +18,23 @@
   `docs/areas/backend-api-structure.md`; тесты — `docs/testing.md`.
 
 Решения: **D20** (лексема первична, карточка производная и перегенерируемая,
-оценки привязаны к лексеме), **D26** (в v1 только узнавание; «определение
-своими словами» — после LLM-шлюза), **D23** (офлайн-снимок и outbox — отдельный
-этап 5, здесь всё онлайн).
+оценки привязаны к лексеме), **D26** (узнавание + «определение своими словами» с
+LLM-оценкой по смыслу и правом переоценки), **D23** (офлайн-снимок и outbox —
+этап 5; продукция офлайн невозможна — нужен грейдер), **D29** (ошибки письма
+с продуктивных повторов попадают в `error_events`).
 
 ## Ключевые файлы
 
 | Файл | Роль |
 |------|------|
 | `apps/backend/src/cards/cards.service.ts` | `ensureForLexeme`/`backfill`, `queue()`, `createReview()`, счётчики дня, дистракторы |
-| `apps/backend/src/cards/cards.controller.ts` | `GET /api/cards/queue`, `POST /api/reviews` (JWT) |
+| `apps/backend/src/cards/cards.controller.ts` | `GET /api/cards/queue`, `POST /api/reviews`, `POST /api/reviews/production` (JWT) |
+| `apps/backend/src/cards/production.prompt.ts` | Продукция (D26): промпт «смысл важнее формы», Zod-схема `{ fsrs_rating, closeness, errors?, feedback? }`, пост-обработка |
 | `apps/backend/src/cards/srs.ts` | Вся обёртка над `ts-fsrs`: планировщик, сериализация, оценки, подписи интервалов |
 | `apps/backend/src/cards/entities/` | `card.entity.ts` (`cards`), `review.entity.ts` (`reviews`) |
-| `apps/backend/src/cards/dto/create-review.dto.ts` | `{ cardId, rating, mode? }` + валидация |
-| `apps/backend/src/settings/settings.service.ts` | Настройки `cards.newPerDay` (дефолты, границы, чтение битого значения) |
+| `apps/backend/src/cards/dto/create-review.dto.ts` | `{ cardId, rating, mode?, answer?, llmRating? }` + валидация |
+| `apps/backend/src/cards/dto/grade-production.dto.ts` | `{ cardId, answer }` для `POST /api/reviews/production` (пустой или из пробелов ответ — `400`, а не `again`) |
+| `apps/backend/src/settings/settings.service.ts` | Настройки `cards.newPerDay` / `cards.productionPerDay` (дефолты, границы, чтение битого значения) |
 | `apps/backend/src/settings/settings.controller.ts` | `GET/PATCH /api/settings` (JWT) |
 | `apps/backend/src/migrations/1796300000000-AddCards.ts` | Таблицы `cards`, `reviews`, `settings` |
 | `apps/backend/src/lexemes/lexemes.service.ts` | Зовёт `CardsService.ensureForLexeme` при появлении слова/перевода и `removeForLexeme`/`restoreForLexeme` при удалении/возврате слова |
@@ -40,6 +43,7 @@
 | `apps/frontend/app/composables/useCardsMode.ts` | Режим в cookie `cards-mode` (`self` / `choice`) |
 | `apps/frontend/app/utils/cards.ts` | Типы ответов API + подписи/роли кнопок оценок, `cardFront`/`cardBack` |
 | `e2e/tests/cards-srs.spec.ts` | 3 кейса: API-жизненный цикл, настройки, UI-экран |
+| `e2e/tests/cards-production.spec.ts` | 9 API-кейсов продукции (оценка смысла, лимит, `llm_rating`, ошибки в журнале); 3 из них — только с фейковым LLM |
 
 ## Модель (D20)
 
@@ -51,9 +55,10 @@
   `state`, `createdAt`, `deletedAt`; уникально `(lexeme_id, direction)`,
   индекс по `due_at`.
 - `reviews`: `lexemeId`, `cardId` (nullable), `direction`, `mode`
-  (`self` | `choice`), `rating` (`again|hard|good|easy`), `reviewedAt`,
-  `elapsedDays`. Оценка привязана и к лексеме — история слова переживает
-  перегенерацию карточек.
+  (`self` | `choice` | `production`), `rating` (`again|hard|good|easy`),
+  `llmRating` (nullable — предложение модели в продуктивном режиме),
+  `reviewedAt`, `elapsedDays`. Оценка привязана и к лексеме — история слова
+  переживает перегенерацию карточек.
 
 `front`/`back` из эскиза `tutor/20-architecture.md` в колонках не хранятся:
 тексты берутся из лексемы, а сторону определяет `direction`.
@@ -119,7 +124,9 @@
 | `newTotal` | сколько новых карточек всего (без дневного лимита) |
 | `newRemaining` | `max(0, newPerDay − introducedToday)` |
 | `done` | сколько оценок записано сегодня |
-| `newPerDay` | дневной лимит из `settings` |
+| `newPerDay` | дневной лимит новых из `settings` |
+| `productionPerDay` | дневной лимит продуктивных карточек из `settings` (дефолт 5, `0` — выключено) |
+| `productionRemaining` | `max(0, productionPerDay − productionToday)`; `productionToday` — оценки `mode = 'production'` за сегодня (тем же SQL) |
 
 `introducedToday` — карточки, чья **первая** оценка попала на сегодня
 (`DISTINCT card_id` за сегодня, у которых нет оценок раньше). «Сегодня» —
@@ -153,25 +160,82 @@ context }, choices, options }`.
 3. FSRS пересчитывает состояние; в транзакции пишутся строка `reviews`
    (`elapsedDays`) и обновление `cards` (`srsJson`, `dueAt`, `state`).
 4. Ответ: `{ card: { id, direction, state, dueAt }, review: { id, rating, mode,
-   reviewedAt, elapsedDays }, duplicate, counters }`.
+   reviewedAt, elapsedDays, llmRating }, duplicate, counters }`.
 
-Ошибки — `{ code, message }`: `card_not_found` (404), 400 — валидация DTO
-(`rating` не из списка, `mode` не `self|choice`, `cardId` ≤ 0).
+Ошибки — `{ code, message }`: `card_not_found` (404), `production_limit` (429 —
+исчерпан дневной лимит продукции, только в `mode = 'production'`), 400 — валидация
+DTO (`rating` не из списка, `mode` не `self|choice|production`, `cardId` ≤ 0).
+
+## Продуктивное повторение (D26)
+
+Две ручки, два шага: модель **предлагает** оценку, владелец **решает**.
+
+1. `POST /api/reviews/production` `{ cardId, answer }` → **200** с предложением
+   (полная форма ответа — `backend-api-structure.md`); в FSRS и `reviews`
+   **ничего не пишет**.
+2. `POST /api/reviews` `mode: 'production'` + `llmRating?` — итоговая оценка
+   владельца: `rating` идёт в FSRS, `llmRating` — в `reviews.llm_rating`, чтобы
+   было видно расхождение «модель сказала hard, владелец — good» (D23: оценки не
+   редактируются, это два факта в одной строке). `llmRating` необязателен: без него
+   сервер запишет разбор, который сам получил (из кэша заготовки или новым вызовом).
+
+Модель — `settings.llm.brain` (нужен строгий JSON), `purpose: 'review_production'`,
+`temperature: 0`, `maxTokens: 400`. Промпт (`production.prompt.ts`) прямо говорит:
+синоним и парафраз — это `good`/`easy`, опечатка и мелкая грамматика — не повод для
+`again` (`hard` + ошибка в списке), пустой/нерелевантный ответ — `again`.
+
+Пост-обработка ответа модели:
+
+| Правило | Как |
+|---|---|
+| неизвестный `fsrs_rating` | `again` |
+| `closeness` | зажимается в 0..1; строку понимаем как слово (`close`, `paraphrase_ok`, …) или процент (`"80"` → `0.8`); нет числа — выводим из оценки (`again .1 … easy .9`) |
+| `feedback` | схлопнуть пробелы, обрезать по 300 |
+| `errors` | не больше 3, тема только из `error_topics` (неизвестные отбрасываются), `correction` ≤ 200, дубли схлопываются |
+| `excerpt` | **вырезается из ответа владельца**: если фразы в ответе нет — ошибка отбрасывается (в журнал не попадает выдуманное) |
+
+**Ошибки — сразу в журнал.** Градер вызывается до записи оценки, найденное уходит
+в `error_events` (`source = 'review'`, `sourceId` = id оценки) через
+`DistillService.recordErrors(...)` — без ожидания фоновой дистилляции; `void
+enqueue(...)` остаётся страховкой и дублей не даст (тот же `excerptHash`, уникальный
+индекс). Модель недоступна — оценка пишется, `llm_rating = null`, разбор уйдёт в фон.
+
+**Лимит дня** — `settings.cards.productionPerDay` (дефолт **5**, границы 0..50,
+`0` — выключено; битое значение читается дефолтом). Счётчик — оценки
+`mode = 'production'` за календарный день сервера; `productionRemaining` и
+`productionPerDay` приходят в `GET /api/cards/queue` и в `counters` ответа на
+оценку. При `productionRemaining === 0` обе ручки отвечают **429**
+`production_limit` (лимит нельзя обойти прямым вызовом `POST /api/reviews`).
+Проверка стоит после окна идемпотентности: повторная отправка уже записанной
+оценки получает `200 duplicate`, а не `429`.
+
+**Кэш заготовки (2 ч, ≤200 записей)** — «проверить» и «поставить оценку» — два запроса
+экрана, второй переиспользует разбор первого (ключ — карточка + ответ); промах — оценивает заново.
+
+**Деградация без модели:** `503` с кодом шлюза (`llm_unavailable`,
+`llm_budget_exceeded`, `llm_model_unavailable`, `llm_paid_model_forbidden`) и
+русским «Репетитор сейчас недоступен — повторите позже»; `502` — модель ответила не
+по схеме. Карточка и очередь целы, узнавание (`self`/`choice`) не затронуто.
+
+**Логи:** одна `info`-строка на вызов (`purpose=review_production`, `model`, `ms`,
+`rating`, ошибки, `dropped`); текст ответа владельца не пишется.
 
 ## Настройки (`settings`)
 
 Таблица `settings` (`key` unique, `value_json`) — пары «раздел → JSON». Здесь —
-раздел `cards`; `chat.coaching` описан в `docs/areas/chat.md`, выбранные модели —
-в `docs/areas/llm.md` (`settings.llm`, экран `/settings`), серверный
-`drills.last` — в `docs/areas/errors.md`.
+только раздел `cards`; `chat.coaching` — `docs/areas/chat.md`, `settings.llm` —
+`docs/areas/llm.md`, `drills.last` — `docs/areas/errors.md`.
 
 | Method | Endpoint | Описание |
 |---|---|---|
-| GET | `/api/settings` | `{ cards: { newPerDay }, chat, drills, llm: { brain, chat, catalog } }` (дефолт `newPerDay` — 10) |
+| GET | `/api/settings` | `{ cards: { newPerDay, productionPerDay }, chat, drills, llm: { brain, chat, catalog } }` (дефолты: `newPerDay` 10, `productionPerDay` 5) |
 | PATCH | `/api/settings` | частичное обновление, возвращает полный объект |
 
-- `newPerDay` — целое 1..200 (ноль бессмыслен: новые не появятся никогда;
-  больше 200 за день не пройти). Вне границ — 400.
+- `newPerDay` — целое 1..200 (ноль бессмыслен: новые не появятся никогда).
+  Вне границ — 400.
+- `productionPerDay` — целое 0..50 (0 — выключить продукцию: каждый такой
+  ответ — вызов модели). Вне границ — 400. Оба лимита читаются из одной строки
+  `cards`; битое значение заменяется дефолтом (не путается с `Number(null) = 0`).
 - Принимаются только известные разделы и ключи (`whitelist` в `ValidationPipe`),
   остальное отбрасывается.
 - Чтение всегда возвращает корректный объект: битое или выходящее за границы
@@ -188,7 +252,7 @@ context }, choices, options }`.
 | Режим `self` | «Показать ответ» → оборот с переводом и контекстом → 4 кнопки `Again/Hard/Good/Easy` с интервалами |
 | Режим `choice` | 4 варианта перевода → верно = `good`, неверно = `again` + показ правильного, затем «Далее» |
 | Переключатель режима | `USwitch` «С выбором ответа» (cookie `cards-mode`, SSR без мигания) |
-| Продукция | Кнопка «Определение своими словами» видна, но неактивна (`aria-disabled` + тултип «Появится вместе с репетитором (LLM)»), сетевых вызовов нет (D26) |
+| Продукция | Кнопка «Определение своими словами» видна, но неактивна (`aria-disabled` + тултип «Появится вместе с репетитором (LLM)»), сетевых вызовов нет — ждёт задачу `cards_production_review_ui`; бэкенд (обе ручки, лимит) уже готов, см. раздел «Продуктивное повторение» |
 | Лимит новых | `USlideover` «Новых в день» → `PATCH /api/settings`, после сохранения очередь перезапрашивается |
 | Пустая очередь | «На сегодня всё» + «Следующее повторение: …» (или «лимит N в день», или «слов пока нет»), «Новые карточки: ещё N», «Настроить лимит», «Продолжить чтение» |
 | Загрузка | Скелетоны формы карточки — только на первой загрузке |
@@ -204,8 +268,7 @@ context }, choices, options }`.
 - В режиме `choice` вопрос всегда «слово → перевод» — **для обоих
   направлений** (`cardFront` не используется, варианты — переводы). Карточка
   без `choices` остаётся в режиме самооценки с пояснением.
-- Рейл: пункт «Карточки» активен (`utils/app-nav.ts`), рейл и палитра Cmd+K
-  подхватывают его сами.
+- Рейл и палитра Cmd+K видят пункт «Карточки» сами (`utils/app-nav.ts`).
 - Витрина `/design` — блок «Карточки повторения» (лицо/оборот, кнопки оценок,
   варианты) в двух темах. Тема `USwitch` вынесена в `app/app.config.ts`
   (правила — `DESIGN.md`).
@@ -213,41 +276,25 @@ context }, choices, options }`.
 ## Ограничения и осознанные упрощения
 
 - **`ts-fsrs@6.0.1` требует Node ≥ 24** (`engines` библиотеки). В dev и в
-  `docker/Dockerfile.backend` стоит Node 22: работает, при установке зависимостей
-  видно предупреждение о несовпадении `engines`. Обновление Node — отдельная
-  задача; поведение планировщика на 22 проверено тестами.
+  `docker/Dockerfile.backend` стоит Node 22: работает (видно `warn` при установке),
+  поведение планировщика на 22 проверено тестами; обновление Node — отдельная задача.
 - В режиме `choice` оба направления спрашивают «слово → перевод» (см. выше):
-  направление `tr_word` даёт тот же вопрос, что и `word_tr`. В D26 режимы
-  узнавания описаны как «определение → слово / выбор / слово → определение»;
-  у лексемы сейчас есть только `translation`, а не определение, поэтому обе
-  карточки работают с переводом.
+  у лексемы есть только `translation`, а не определение, поэтому в D26
+  «определение → слово / слово → определение» сейчас сводятся к одной паре.
 - Очередь — максимум 50 карточек на ответ; экран всё равно показывает одну.
 - Деки, теги, статистика-графики, звук, импорт из Anki/Quizlet — вне скоупа;
-  офлайн-снимок и outbox — этап 5 (D23), продукция с LLM — после шлюза (D26).
+  офлайн-снимок и outbox — этап 5 (D23). Продукция **офлайн невозможна**: без
+  модели ответ оценивать нечем, поэтому экран будет включать её только при
+  живом шлюзе.
 - Читалка грузит 200 последних лексем только для отметки «В словаре»
-  (`docs/areas/lexemes.md`); на создание карточек и бэкфилл это не влияет —
-  они идут по всей таблице `lexemes`.
-- Карточки не хранят текст: лицо и оборот считаются из лексемы при выдаче
-  (`buildQueueCards`), поэтому правка перевода в словаре (`PATCH /api/lexemes/:id`,
-  раздел `/dictionary`) сразу видна в повторении и не сбрасывает FSRS.
+  (`docs/areas/lexemes.md`); на создание карточек и бэкфилл это не влияет.
+- Правка перевода в словаре (`PATCH /api/lexemes/:id`) сразу видна в повторении и
+  не сбрасывает FSRS: карточка не хранит текст (см. «Модель»).
 - Удаление слова из словаря (`DELETE /api/lexemes/:id`) мягко удаляет и его
-  карточки (`CardsService.removeForLexeme`) — очередь и счётчики дня их больше не
-  видят, история `reviews` остаётся.
+  карточки (`removeForLexeme`) — очередь и счётчики дня их больше не видят,
+  история `reviews` остаётся.
 
 ## Тесты
 
-`e2e/tests/cards-srs.spec.ts` — 3 кейса:
-
-1. **API-жизненный цикл**: слово с переводом даёт ровно две карточки
-   (`word_tr` + `tr_word`), у каждой 4 оценки с интервалами и `choices` либо
-   `null`; `good` → `dueAt` в будущем, `state` не `new`, `done` +1, `newTotal`
-   −1; повтор в окне — 200 и та же запись; `again` → `learning`/`relearning`;
-   лимит новых 1 → новых не больше одного; 400 на плохую оценку/режим, 404 на
-   неизвестную карточку, 401 без JWT; удаление лексемы убирает карточки из
-   очереди.
-2. **Настройки**: дефолт в границах, частичное обновление стабильно, неизвестные
-   ключи отбрасываются, 400 на 0 и > 200, 401 без JWT.
-3. **UI**: счётчики совпадают с очередью, карточка и интервалы на месте, режим
-   выбора и настройки лимита работают.
-
-Подробности запуска и грабли окружения — `docs/testing.md`.
+`cards-srs` — узнавание; `cards-production` — продукция (9 API-кейсов, три — только
+с фейковым LLM). Списки — `docs/testing.md`.

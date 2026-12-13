@@ -48,7 +48,7 @@ dev/e2e-стенд без MinIO: `POST /api/files`, `GET /api/files/stream|downl
 | `LLM_PROXY_URL` | пусто | HTTP CONNECT-прокси для LLM-трафика — VPN-gateway (D27). Пусто = напрямую (на проде провайдеры ответят 403) |
 | `LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free, ...` | Список моделей через запятую, порядок = приоритет. На проде **задан** (2026-12-11, сверен живой проверкой с `reasoning: { enabled: false }`): `nvidia/nemotron-3.5-super-vl:free` (~0.5–1.3 с), `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` (~0.8–2.1 с), затем `google/gemma-4-31b-it:free` и `google/gemma-4-26b-a4b-it:free` (бывают `429 temporarily rate-limited upstream`). `meta/muse-ember-1.1:free` из списка убран: с отключёнными рассуждениями он отвечает `400` «Reasoning is mandatory». Роль — **запасной список**: модель из `settings.llm` (выбор владельца) идёт первой, а этот список — после неё на случай `429`/`5xx`/`404`; без явной модели (health, отладка) — единственный источник. Модели, недавно получившие `429`, шлюз пропускает ~60 с (кулдаун), потом возвращает в перебор. Разрешены только `:free`: платные игнорируются на старте. Пустой список не блокирует чат и дистилляцию — модель приходит из настроек |
 | `LLM_DAILY_TOKEN_LIMIT` | `200000` | Дневной лимит токенов (вход + выход) на все вызовы LLM; превышение → `llm_budget_exceeded` без запроса к провайдеру. `0` = без лимита. На проде задан как `200000` (2026-12-11) |
-| `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | База OpenAI-совместимого API — только для отладки и временных тестов на локальном сервере |
+| `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | База OpenAI-совместимого API — для отладки и тестов. e2e карточек направляет backend на **фейковый провайдер в процессе теста** (`http://127.0.0.1:4010/v1`, `e2e/tests/helpers/fake-llm.ts`) — читается только при старте backend, поэтому стенд надо перезапустить (`docs/testing.md` §«Фейковый провайдер (продукция)»). `OPENROUTER_API_KEY` при этом должен быть непустым (фейку он не нужен, но шлюз без него сразу отдаёт `llm_unavailable`) |
 | `LLM_DEBUG` | пусто | `true` — писать усечённое тело запроса в `debug`-лог (по умолчанию промпты не логируются) |
 
 Смысл LLM-переменных (приоритет моделей, журнал `llm_calls`, дневной лимит,
@@ -83,6 +83,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `E2E_BASE_URL` | `http://localhost:3000` | URL приложения |
 | `E2E_API_URL` | `http://localhost:3001/api` | URL API |
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin123` | Креды для входа в тестах |
+| `E2E_FAKE_LLM_PORT` | `4010` | Порт фейкового LLM-провайдера, который `cards-production.spec.ts` поднимает в процессе теста. Должен совпадать с портом в `LLM_BASE_URL` стенда; занят — фейк берёт свободный, а модельные кейсы честно пропускаются |
 
 Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
 Подробности запуска тестов — `docs/testing.md`.

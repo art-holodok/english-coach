@@ -95,6 +95,10 @@ interface DayCounters {
   newRemaining: number;
   done: number;
   newPerDay: number;
+  /** Дневной лимит продуктивных карточек (`0` — выключено). */
+  productionPerDay: number;
+  /** Сколько продуктивных карточек ещё можно оценить сегодня. */
+  productionRemaining: number;
 }
 
 /** Ответ `GET /api/cards/queue`. */
@@ -117,7 +121,7 @@ interface ReviewResponse {
  * разделы принадлежат другим спекам (`progress-drills.spec.ts`).
  */
 interface AppSettings {
-  cards: { newPerDay: number };
+  cards: { newPerDay: number; productionPerDay: number };
   chat: { coaching: boolean };
   drills: { last: Record<string, string> };
 }
@@ -452,6 +456,7 @@ test.describe('Карточки и повторения (API)', () => {
   test('настройки карточек: значения, валидация и закрытость без JWT', async () => {
     const token = await getAdminToken();
     const originalNewPerDay = await getNewPerDay(token);
+    const originalProductionPerDay = (await getSettings(token)).cards.productionPerDay;
 
     // Дефолт и границы: лимит — целое в 1..200.
     expect(Number.isInteger(originalNewPerDay)).toBe(true);
@@ -464,7 +469,10 @@ test.describe('Карточки и повторения (API)', () => {
       // расхождение контракта), а не всё тело: `chat`/`drills` — не наша зона.
       const same = await patchNewPerDay(token, originalNewPerDay);
       expect(same.status).toBe(200);
-      expect(same.data.cards).toEqual({ newPerDay: originalNewPerDay });
+      expect(same.data.cards).toEqual({
+        newPerDay: originalNewPerDay,
+        productionPerDay: originalProductionPerDay,
+      });
 
       // Неизвестные ключи отбрасываются (whitelist в ValidationPipe): мусор в
       // настройках не заводится, известное значение сохраняется.
@@ -474,7 +482,10 @@ test.describe('Карточки и повторения (API)', () => {
         { ...API, headers: authHeaders(token) },
       );
       expect(unknownKeys.status).toBe(200);
-      expect(unknownKeys.data.cards).toEqual({ newPerDay: originalNewPerDay });
+      expect(unknownKeys.data.cards).toEqual({
+        newPerDay: originalNewPerDay,
+        productionPerDay: originalProductionPerDay,
+      });
       expect(unknownKeys.data).not.toHaveProperty('unknown');
       expect(unknownKeys.data).not.toHaveProperty('mode');
 
@@ -518,6 +529,42 @@ async function loginInBrowser(page: Page) {
   await page.getByRole('button', { name: 'Войти' }).click();
 
   await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+}
+
+/**
+ * Снять dev-плашку Nuxt с пути клика.
+ *
+ * В dev Nuxt монтирует в `<body>` бейдж предупреждений
+ * `<nuxt-error-overlay-badge data-my-bad>` — тот же узел, который `hideDevOverlay`
+ * в `shell-rail.spec.ts` и `today-home.spec.ts` убирают перед замерами прокрутки
+ * (там он добавлял +1px к `documentElement.scrollHeight`). Здесь он мешает иначе:
+ * бейдж висит `position: fixed` в правом нижнем углу окна (~147×34 при 1280×720) и
+ * накрывает кнопку «Далее», которая в режиме выбора прижата к правому краю строки
+ * (`justify-between`). Playwright честно отказывается кликать —
+ * «`<nuxt-error-overlay-badge …>` intercepts pointer events» — и ретраит клик до
+ * таймаута теста; в трейсе видно, что кнопка при этом `visible, enabled and stable`,
+ * то есть дело не в состоянии экрана.
+ *
+ * Это артефакт стенда, а не приложения: в прод-сборке узла нет, а единственное
+ * сообщение, которое стенд держит в бейдже, — `<Suspense> is an experimental
+ * feature` от самого Nuxt (есть в консоли трейса). К `/cards` и к форме ответа
+ * `GET /api/cards/queue` оно отношения не имеет: та же плашка висит на любой
+ * странице dev-стенда (см. `docs/testing.md` §«Грабли окружения»). Настоящие
+ * ошибки приложения при этом по-прежнему видны: полный оверлей — это другой
+ * элемент (`<nuxt-error-overlay>`), а упавшая страница не отрисуется и упадёт
+ * на предыдущем `expect`. Поэтому убираем из раскладки именно бейдж, а проверки
+ * не ослабляем: клик по «Далее» и все assert'ы вокруг остаются прежними.
+ *
+ * Правило добавляем стилем, а не удалением узла: бейдж монтируется клиентом и
+ * пере-добавляется после навигаций, а его host — `display: contents`, так что
+ * документное `display: none !important` перекрывает и текущий узел, и будущие.
+ */
+async function hideDevOverlay(page: Page) {
+  await page.addStyleTag({
+    content:
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel, ' +
+      'nuxt-error-overlay-badge, [data-my-bad] { display: none !important; }',
+  });
 }
 
 /**
@@ -884,6 +931,9 @@ uiDescribe('Экран повторения /cards (UI)', () => {
       await loginInBrowser(page);
       await page.goto(`${BASE_URL}/cards`);
       await waitForHydration(page);
+      // Бейдж предупреждений Nuxt висит поверх правого нижнего угла и перехватывает
+      // клик по «Далее» (см. `hideDevOverlay`).
+      await hideDevOverlay(page);
 
       const queueAfter = await getQueue(token);
 
@@ -1080,6 +1130,9 @@ uiDescribe('Экран повторения /cards (UI)', () => {
     await loginInBrowser(page);
     await page.goto(`${BASE_URL}/cards`);
     await waitForHydration(page);
+    // Тот же dev-бейдж Nuxt (см. `hideDevOverlay`) — убираем, чтобы клики по свитчу
+    // и подписи не зависели от его положения на экране.
+    await hideDevOverlay(page);
 
     // Переключатель режима — один на экране (тема — отдельная кнопка с `aria-label`).
     const modeSwitch = page.getByRole('switch');
@@ -1135,6 +1188,8 @@ uiDescribe('Экран повторения /cards (UI)', () => {
     // остаётся включённым, без «прыжка» после гидрации.
     await page.reload();
     await waitForHydration(page);
+    // Перезагрузка забирает и стиль-правило: бейдж монтируется заново.
+    await hideDevOverlay(page);
     await expect(
       page.getByRole('switch'),
       'режим выбора должен пережить перезагрузку (cookie `cards-mode`)',

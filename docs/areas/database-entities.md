@@ -140,10 +140,11 @@ source_offset, text)`: повторный тап по тому же слову �
 | lexeme_id | integer | not null, индекс `IDX_reviews_lexeme_id` |
 | card_id | integer | nullable, индекс `IDX_reviews_card_id` (окно идемпотентности) |
 | direction | varchar(16) | not null — направление карточки на момент оценки |
-| mode | varchar(16) | not null, `self` \| `choice` |
+| mode | varchar(16) | not null, `self` \| `choice` \| `production`; индекс `IDX_reviews_mode_reviewed_at` (`mode`, `reviewed_at`) — дневной лимит продукции |
 | rating | varchar(16) | not null, `again` \| `hard` \| `good` \| `easy` |
 | reviewed_at | datetime | not null, индекс `IDX_reviews_reviewed_at` — счётчики дня |
 | elapsed_days | integer | default 0 — целых суток с предыдущей оценки (для новой — с `created_at` карточки) |
+| llm_rating | varchar(16) | nullable — что предложила модель в продуктивном режиме (D26); `rating` остаётся итоговой оценкой владельца (`migrations/1797000000000-AddReviewLlmRating.ts`) |
 
 ## Занятия, ошибки и служебные таблицы
 

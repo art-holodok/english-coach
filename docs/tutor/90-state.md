@@ -1,6 +1,35 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-13** — **контраст плейсхолдеров и «два `Esc`» в подсказках тем**
+> Обновлён: **2026-12-13** — **продуктивное повторение, бэкенд** (`02_cards_production_grading`, D26).
+> Новая ручка `POST /api/reviews/production` (JWT) `{ cardId, answer }` → `200`
+> `{ suggestedRating, closeness 0..1, feedback, errors[{ topicCode, excerpt, correction, confidence }] }` —
+> только **предложение** модели: в FSRS и `reviews` ничего не пишет (решение за владельцем).
+> Контракт с моделью целиком — `apps/backend/src/cards/production.prompt.ts`: промпт «смысл
+> важнее формы» (синоним/парафраз → `good`/`easy`, опечатка → не `again`), мягкая Zod-схема
+> и пост-обработка (неизвестный `fsrs_rating` → `again`, `closeness` зажимается, `feedback` ≤300,
+> ≤3 ошибки, `topicCode` только из `error_topics`, `excerpt` вырезается **из ответа владельца**,
+> `correction` ≤200, дубли схлопываются). Модель — `settings.llm.brain`, `temperature: 0`,
+> `maxTokens: 400`, `purpose: 'review_production'`; заготовка разбора живёт в памяти 2 ч (≤200 шт.),
+> чтобы «проверить» и «поставить оценку» обошлись одним вызовом.
+> Право переоценки: `POST /api/reviews` с `mode='production'` пишет итоговую оценку владельца и
+> `reviews.llm_rating` (новая nullable-колонка, миграция `1797000000000-AddReviewLlmRating` +
+> индекс `(mode, reviewed_at)`), FSRS применяется один раз. Ошибки продукции уходят в
+> `error_events` сразу (`DistillService.recordErrors`, `source='review'`, `sourceId`=id оценки),
+> фоновый `enqueue` остаётся страховкой — дублей не даёт тот же `excerptHash`. Дневной лимит
+> `settings.cards.productionPerDay` (дефолт 5, 0..50, `0` = выключено, битое → дефолт):
+> `GET /api/cards/queue` отдаёт `productionPerDay`/`productionRemaining` (одним SQL),
+> при исчерпании **обе** ручки — `429 production_limit`. Без модели — `503` с русским текстом,
+> узнавание не затронуто.
+> e2e: новая спека `cards-production.spec.ts` (9 API-кейсов; 3 модельных требуют фейкового
+> провайдера — `e2e/tests/helpers/fake-llm.ts` + `LLM_BASE_URL=http://127.0.0.1:4010/v1`),
+> в `cards-srs.spec.ts` — `hideDevOverlay()` (dev-бейдж Nuxt перехватывал клик по «Далее»).
+> Доки: `areas/{cards,backend-api-structure,backend-modules,errors,llm,database-entities,database-entities-learning,database-structure,env-vars}.md`,
+> `testing.md`, `tutor/{10-decisions,30-ai-and-agents}.md`.
+> Код: `cards/{cards.service,cards.controller,cards.module,production.prompt}.ts`, `cards/dto/*`,
+> `cards/entities/review.entity.ts`, `errors/distill.service.ts`, `settings/*`, миграция.
+> **Экран продукции ещё не сделан** — следующая задача `03_cards_production_review_ui`.
+>
+> До этого, 2026-12-13 — **контраст плейсхолдеров и «два `Esc`» в подсказках тем**
 > (`01_placeholders_contrast_and_esc`): плейсхолдеры полей давали 2.63:1 в светлой теме и
 > 3.74:1 в тёмной (норма `DESIGN.md` §2 — 4.5:1). Правка — слой роли, а не компонентов: токен
 > `--ui-text-dimmed` в `main.css` теперь `slate-600` (светлая, 7.58:1 на панели, ≥ 6.78:1 на
@@ -40,56 +69,10 @@
 > офлайн-повторения, сочинения). Контраст плейсхолдеров и `Esc` в подсказках тем
 > (`01_placeholders_contrast_and_esc`) — сделаны, см. блок выше.
 >
-> До этого, 2026-12-12 — **пример частой ошибки стал необязательным, тема
-> подсказывается из журнала** (`profile_error_examples_optional`): в форме профиля строка
-> «Частые ошибки» больше не требует и тему, и пример — достаточно темы (`example` пустой).
-> Бэкенд: `ProfileErrorDto.example` — `@IsOptional` + `@MaxLength(200)` без `@MinLength`
-> (`kind` по-прежнему 1..40 и обязателен), `ProfileService.update()` фильтрует строки только
-> по `kind`, `readErrors()` хранит запись с пустым примером; `PromptService` пишет тему без
-> примера строкой `• артикли (замечено 02.01.2026)` — без пустых кавычек. Фронт
-> (`components/chat/ProfileForm.vue`): поле «Тема» — `UInputMenu mode="autocomplete"` с
-> подсказками из `GET /api/progress` (один запрос на открытие формы: темы с `events > 0`
-> и не `closed`, порядок фокус → `problem` → `improving`, русские `labelRu`, до 12 пунктов,
-> занятые в других строках исключены; сбой или пустой журнал — пустой список, форма
-> работает как ручной ввод), поле «Пример (необязательно)», вместо «нужны и тема, и
-> пример» — «есть пример без темы — впишите тему» (отбор — `utils/chat.ts`,
-> `profileTopicSuggestions`).
-> e2e `chat-sessions-profile.spec.ts` — 12 кейсов (9 API + 3 UI): API-кейс темы без примера
-> (`example` нет/пустой/trim, границы 200/201, `400` без темы) и два детерминированных
-> UI-кейса подсказок через `page.route`-стабы `/api/profile`/`/api/progress` (подсказки,
-> выбор, своя тема и 390); попутно починен хелпер `waitForHydration` — он ждал
-> `#__vue_app__` до гидрации, и первый клик молча проглатывался (теперь ждёт
-> `isHydrating === false`). Прогоны: 12/12, repeat-each=2 — 24/24, `progress-drills` +
-> `error-tracking` — 13/13. Доки: `areas/{chat,errors,frontend-structure}.md`, `testing.md`. Код: `apps/backend/src/profile/{dto/update-profile.dto.ts,profile.service.ts}`,
-> `apps/backend/src/chat/prompt.service.ts`, `apps/frontend/app/components/chat/ProfileForm.vue`,
-> `apps/frontend/app/utils/chat.ts`, `e2e/tests/chat-sessions-profile.spec.ts`.
->
-> До этого, 2026-12-12 — **название раздела в шапке крупнее**
-> (`header_section_title_size`, только фронтенд): название текущего раздела в шапке-панели
-> было `text-sm` (14px), и шапка читалась как служебная строка, а не как заголовок экрана.
-> Теперь `text-base font-medium leading-5` (16px при строке 20px) в обеих ветках рендера
-> `layouts/app.vue` (`UTooltip` с описанием раздела и без него). Межстрочный интервал
-> задан **вместе** с размером: у `text-base` по умолчанию `leading-6` (24px), и шапка
-> выросла бы до 58px — с `leading-5` строка остаётся 20px и инвариант **54px** держится
-> (название 20px + дата `text-xs` 16px = 36px контента). Дата не увеличивалась и на `<sm`
-> по-прежнему скрыта, `truncate` и `tabindex="0"` у триггера подсказки не тронуты,
-> `h1` остаётся один и в контенте. e2e `shell-rail.spec.ts`: ассерты `getComputedStyle`
-> (`font-size` ≥ 16, `line-height` ровно 20, `font-weight` ≤ 600) по всем шести разделам
-> вместо проверки по классам + хелпер «одна строка и не обрезано, внутри шапки»
-> (`Range.getClientRects` для числа строк, `scrollWidth`/`clientWidth` против многоточия,
-> прямоугольник внутри шапки) на 1440 и отдельный кейс на 390. Попутно test-fixer нашёл
-> предсуществующий артефакт стенда: dev-бейдж `nuxt-error-overlay-badge` (плагин `my-bad`)
-> добавляет ровно +1px к `documentElement.scrollHeight` на любой странице (и на `/login`
-> то есть — это стенд, не раскладка); `hideDevOverlay` теперь прячет и его, тот же фикс
-> внутри `expectPageFitsViewport` в `today-home.spec.ts`, инварианты остались строгими
-> (`scrollHeight === innerHeight`, без допуска в 1px). Прогон `shell-rail` +
-> `page-titles` + `today-home` — 25 тестов зелёные. Доки: `DESIGN.md` §«Оболочка»,
-> `testing.md`, `areas/frontend-structure.md` §«Шапка». Код — фронтенд:
-> `layouts/app.vue`, `e2e/tests/shell-rail.spec.ts`, `e2e/tests/today-home.spec.ts`.
->
-> Старые записи «До этого» (2026-12-03…2026-12-11: приёмка этапа 2, перевод
+> Старые записи «До этого» (2026-12-03…2026-12-12: приёмка этапа 2, перевод
 > фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
-> оболочка и заголовки) вынесены в `91-history.md` — чтобы этот файл оставался коротким.
+> оболочка и заголовки, пример частой ошибки без примера) вынесены в `91-history.md` — чтобы этот
+> файл оставался коротким.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
 > Факты стенда, процедуры и траблшутинг — `70-runbook.md`. История сессий — журнал в `50-risks-and-questions.md`.
@@ -178,12 +161,16 @@ a по действию — перевод предложения или абз�
    `01_placeholders_contrast_and_esc` — код и доки готовы (контраст плейсхолдеров ≥ 4.5:1
    в обеих темах, «два `Esc`» в подсказках тем; e2e `settings` + `chat-sessions-profile`), файл
    задачи ждёт переноса в `done/`,
-   `02_cards_production_grading` → `03_cards_production_review_ui` (этап 4, продуктивное
-   повторение по D26: LLM-оценка по смыслу, лимит `cards.productionPerDay`, право переоценки),
+   `02_cards_production_grading` — бэкенд продукции готов (см. блок «Обновлён»; файл задачи тоже
+   ждёт переноса в `done/`),
+   `03_cards_production_review_ui` — **следующая** (экран продукции на готовых ручках:
+   «проверить» → предложение модели → подтвердить или переоценить, показать разбор и ошибки),
    `04_offline_review_snapshot_outbox` (этап 5, D23: снимок due-карточек, outbox, `reviews/batch`,
-   сервис-воркер), `05_essays_full_cycle` (этап 6: таблица `essays`, тема от репетитора, разбор,
-   слова из сочинения → карточки). Запускать по порядку: 02 → 03 строго последовательно (общий
-   контракт), 04 и 05 независимы.
+   сервис-воркер; продукция офлайн невозможна — нужен грейдер), `05_essays_full_cycle` (этап 6:
+   таблица `essays`, тема от репетитора, разбор, слова из сочинения → карточки). 03 идёт сразу
+   после 02 (общий контракт), 04 и 05 независимы.
+   Перед 03 стоит прогнать `cards-production` на перезапущенном с `LLM_BASE_URL` стенде (`docs/testing.md`),
+   иначе три модельных кейса пропустятся.
 3. **Следующие этапы (задачами ещё не заведены):** 7 «Упражнения (чанки)» — 2–3 типа на
    примитивах (D22, каркас data-driven), 8 «Планировщик» — план занятий, `streak`, дни без
    занятий, счётчик открытий владельцу.
