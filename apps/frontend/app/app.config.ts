@@ -39,7 +39,23 @@ export default defineAppConfig({
       // (brand-600/brand-400), поэтому дефолтный вид не меняется.
       // Правится здесь, а не на экранах: кнопок с `variant="solid"` в продукте
       // много, и ни одна не должна решать контраст сама.
-      compoundVariants: [{ color: 'primary', variant: 'solid', class: 'accent-solid' }],
+      // Ховер/нажатие у контурной акцентной кнопки — плотный тон `bg-primary-soft`,
+      // а не дефолтный полупрозрачный `hover:bg-primary/10` (`DESIGN.md` §2:
+      // полупрозрачных подложек акцента нет; §8: `bg-primary/10` поверх панели в
+      // тёмной теме даёт 4.2:1 при норме 4.5:1). На выбранном варианте ответа
+      // (`/exercises`, витрина `/design`) это было единственным местом, где
+      // контраст текста падал ниже AA: в покое `text-primary` на панели — 4.9:1,
+      // а на подложке `primary/10` — 4.2:1. `bg-primary-soft` — плотный токен
+      // (`brand-50` светлая / `brand-950` тёмная, переключается вместе с акцентом):
+      // 5.62:1 светлая и 5.36:1 тёмная. Правится роль, а не экран.
+      compoundVariants: [
+        { color: 'primary', variant: 'solid', class: 'accent-solid' },
+        {
+          color: 'primary',
+          variant: 'outline',
+          class: 'hover:bg-primary-soft active:bg-primary-soft',
+        },
+      ],
     },
     // Карточка — та же поверхность, что панель экрана (`DESIGN.md` §1): класс
     // `surface-panel` даёт границу 1px `--surface-panel-border`, радиус 28px

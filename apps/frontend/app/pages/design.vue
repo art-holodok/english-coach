@@ -532,6 +532,31 @@ const demoProgressOverview: ProgressOverview = {
 /** Задание на витрине: поле ввода живёт локально, проверки нет. */
 const demoDrillDraft = ref('');
 
+/* ── Упражнения на чанках (этап 7): задания по примитивам и разбор ──
+   Данные — как в `GET /api/exercises/daily`: правильного ответа в задании нет,
+   поэтому и на витрине проверки нет — только вид четырех рендереров. */
+const demoExerciseChoice: { question: string; options: string[] } = {
+  question: 'Как это по-английски: «излучать»?',
+  options: ['emit', 'admit', 'omit', 'submit'],
+};
+const demoExerciseChoiceValue = ref('');
+
+const demoExerciseMask: { before: string; after: string; options: string[]; hint: string } = {
+  before: 'The lamp',
+  after: 'a soft light.',
+  options: ['emits', 'admits', 'omits', 'submits'],
+  hint: 'излучать',
+};
+const demoExerciseMaskValue = ref('');
+
+const demoExerciseTyping: { question: string } = {
+  question: 'Напишите по-английски: «излучать»',
+};
+const demoExerciseTypingValue = ref('');
+
+const demoExerciseOrderWords = ['doctor', 'She', 'a', 'is'];
+const demoExerciseOrderValue = ref('She is');
+
 /** Пример из журнала ошибок — тот же вид, что в детали темы. */
 const demoErrorEvent = {
   excerpt: 'I go to the school every morning.',
@@ -1546,6 +1571,81 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <p class="text-xs text-muted">
             Правильный вариант показывается только после проверки; ошибка — нейтральный
             бейдж «разбор» и свой ответ рядом с эталоном.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Упражнения на чанках: карточка задания, четыре рендерера, разбор -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Упражнения</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Образцы раздела «Упражнения»: карточка задания с меткой примитива и подсказкой-переводом,
+        четыре рендерера — пропуск в предложении (<code class="font-mono text-xs">mask</code>),
+        выбор варианта (<code class="font-mono text-xs">choice</code>), ввод
+        (<code class="font-mono text-xs">typing</code>) и перестановка слов
+        (<code class="font-mono text-xs">order</code>) — и разбор «Верно» / «Неверно» с эталоном.
+        Правильного ответа в задании нет: эталон приходит только после ответа на весь набор.
+        На витрине ничего не отправляется — выбор и поле живут локально.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Задание с выбором варианта</p>
+          <ExercisesExerciseCard renderer="choice" :prompt="demoExerciseChoice">
+            <ExercisesChoiceAnswer
+              v-model="demoExerciseChoiceValue"
+              :options="demoExerciseChoice.options"
+            />
+          </ExercisesExerciseCard>
+          <p class="text-sm text-muted">
+            Выбранный вариант — акцентная рамка, галочка и
+            <code class="font-mono text-xs">aria-pressed</code>; номера подписаны клавишами
+            <code class="font-mono text-xs">1–4</code>.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Пропуск в предложении</p>
+          <ExercisesExerciseCard renderer="mask" :prompt="demoExerciseMask">
+            <ExercisesMaskAnswer v-model="demoExerciseMaskValue" :prompt="demoExerciseMask" />
+          </ExercisesExerciseCard>
+          <p class="text-sm text-muted">
+            Предложение книги с пропуском: пустой слот с пунктирной линией, в него встаёт
+            выбранное или набранное слово.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Поле ввода</p>
+          <ExercisesExerciseCard renderer="typing" :prompt="demoExerciseTyping">
+            <ExercisesTypingAnswer v-model="demoExerciseTypingValue" />
+          </ExercisesExerciseCard>
+          <p class="text-sm text-muted">
+            Поле <code class="font-mono text-xs">size="lg"</code> с описанием: что считается
+            ошибкой, а что нет. Проверяет сервер.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Перестановка слов</p>
+          <ExercisesExerciseCard renderer="order" :prompt="{ hint: 'врач' }">
+            <ExercisesOrderAnswer v-model="demoExerciseOrderValue" :words="demoExerciseOrderWords" />
+          </ExercisesExerciseCard>
+          <p class="text-sm text-muted">
+            Слова вразброс — кнопки-пилюли; клик ставит слово в предложение, клик по
+            поставленному возвращает его назад, <code class="font-mono text-xs">Backspace</code>
+            убирает последнее. На 390 слова переносятся.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4 lg:col-span-2">
+          <p class="text-xs uppercase tracking-wider text-muted">Разбор задания: верно и с ошибкой</p>
+          <ExercisesExerciseResult correct expected="emits" your-answer="emits" />
+          <ExercisesExerciseResult :correct="false" expected="emits" your-answer="emit" />
+          <p class="text-sm text-muted">
+            Эталон и вердикт показываются только после проверки; ошибка — не «двойка»: слово
+            нейтральное, рядом правильный вариант и ответ владельца.
           </p>
         </div>
       </div>

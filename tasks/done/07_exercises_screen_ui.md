@@ -98,3 +98,47 @@
   `exercise_attempts` появились строки, повторный `attemptId` не создал дублей.
 - Документация: `docs/areas/exercises.md` (раздел про экран), `docs/areas/frontend-structure.md`,
   `docs/testing.md` — обновляет `docs-maintainer`.
+
+---
+
+## Реализация (2026-12-14)
+
+- **Маршрут**: полный — новая страница `/exercises`, 6 новых компонентов, правка роли кнопки
+  в `app.config.ts`, витрина `/design`, рейл и e2e; объём больше fast lane.
+- **Что сделано**:
+  - `apps/frontend/app/pages/exercises/index.vue` — дневной набор (`GET /api/exercises/daily`),
+    задания по одному с прогрессом «Задание N из M», фаза «ответ → Проверить → разбор →
+    Дальше», итог `correct/total/percent` + «Ещё раз» (новый набор и новый `attemptId`),
+    пустое состояние `no_lexemes` → ссылка на `/dictionary`, скелетон загрузки, алерт
+    ошибки запроса с «Повторить» и ошибки отправки с «Отправить ещё раз» (ответы остаются
+    в памяти, повтор уходит тем же `attemptId`); нейтральная подсказка при `percent < 60`.
+  - Один `POST /api/exercises/attempt` на весь набор: `attemptId` (uuid) генерируется один
+    раз на прохождение, сервер идемпотентен по нему; проверка только серверная — эталона
+    в `prompt`/`steps` нет.
+  - `apps/frontend/app/components/exercises/`: `ExerciseCard`, `ChoiceAnswer`, `MaskAnswer`,
+    `TypingAnswer`, `OrderAnswer`, `ExerciseResult` — рендереры по ключу `renderer`;
+    `apps/frontend/app/utils/exercises.ts` — типы и подписи примитивов.
+  - Клавиатура через `defineShortcuts` (`usingInput` для поля): `1..4` — выбор варианта,
+    `Enter` — «Проверить»/«Дальше», `Backspace` — вернуть последнее слово `order`.
+  - `apps/frontend/app/utils/app-nav.ts` — пункт «Упражнения» включён, стоит после «Карточек»
+    перед «Словарём», с иконкой `i-lucide-pen-line` и описанием для шапки/палитры.
+  - `apps/frontend/app/pages/design.vue` — секция «Упражнения»: 4 рендерера + разбор
+    «верно/с ошибкой».
+  - `apps/frontend/app/app.config.ts` — `compoundVariants` для `primary`/`outline`:
+    `hover:bg-primary-soft active:bg-primary-soft` вместо полупрозрачного `hover:bg-primary/10`
+    (в тёмной теме на панели `text-primary` давал 4.2:1 при норме 4.5; стало 5.36 тёмная /
+    5.62 светлая). Находка приёмки вида, правило — `DESIGN.md` §8.
+- **Проверено**: `vue-tsc --noEmit` без ошибок типов (только известное предупреждение плагина
+  `vue-router/volar/sfc-route-blocks`); e2e 29 passed — `exercises-ui.spec.ts` (4 кейса,
+  моки `daily`/`attempt`), `exercises.spec.ts` (3), `progress-drills.spec.ts` (6),
+  `shell-rail.spec.ts` (10), `page-titles.spec.ts` (3); `design-tester` PASS (12 конфигураций:
+  `/exercises` и `/design` × 390/768/1440 × светлая/тёмная, 0 проблем, axe 0 critical/serious,
+  горизонтального скролла нет, зоны ≥36×36 на `/exercises`, снимков 0).
+- **Docs**: `docs/areas/exercises.md` (раздел про экран + контраст выбранного варианта),
+  `docs/areas/frontend-structure.md`, `docs/testing.md`, `docs/context-index.md`,
+  `docs/tutor/90-state.md`, `DESIGN.md` §8.
+- **Коммит**: `a5c071e`.
+- **Остаточные риски**: ручной сценарий «строки в `exercise_attempts` после прохождения»
+  закрыт API-спекой `exercises.spec.ts` (реальный backend, идемпотентность по `attemptId`),
+  а UI-спека мокает `POST`; baseline-замечания вне правки — 32px кнопки-примеры на `/design`,
+  `disabled:opacity-75` у кнопок, ховер `primary solid`, фокус-кольцо 25%.

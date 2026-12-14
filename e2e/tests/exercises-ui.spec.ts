@@ -1,0 +1,810 @@
+import { test, expect } from '../fixtures';
+import type { Locator, Page } from '@playwright/test';
+
+// Экран упражнений `/exercises` — UI-часть задачи 07 (`tasks/todo/07_exercises_screen_ui.md`).
+//
+// Контракт ручек (`GET /api/exercises/daily`, `POST /api/exercises/attempt`) уже
+// покрыт `exercises.spec.ts` (API-стиль, живой backend). Здесь проверяется то,
+// что видит и делает владелец: прохождение дневного набора по одному заданию,
+// разбор с вердиктом и эталоном, итог, пустое состояние, клавиатура и телефон.
+//
+// ПОЧЕМУ МОКИ (`page.route`). Набор дня собирается из словаря владельца по
+// рецептам и правильных ответов в заданиях не содержит (эталон приходит только
+// в ответе попытки). Детерминированно пройти именно `choice` + `typing` +
+// `order` и получить ровно 2/3 на живой БД нельзя: в наборе окажутся какие
+// угодно слова, а в сиде рецептов v1 примитива `typing` вообще нет. Поэтому
+// `GET /api/exercises/daily` и `POST /api/exercises/attempt` подменяются
+// стабами: данные заданий, разбор и процент заданы в тесте и не зависят от
+// словаря, дневного лимита и порядка обхода рецептов.
+//
+// ГРАБЛЯ (та же, что в `cards-production-ui.spec.ts`). `page.route` видит
+// **только клиентские** запросы. Страница загружает набор в
+// `await useAsyncData('exercises-daily', …)`, поэтому при `page.goto('/exercises')`
+// запрос уходит с сервера Nuxt и стаб не применяется — экран показал бы
+// настоящий набор. Лечится клиентским переходом: поднимаемся на `/` (дашборд,
+// SSR) и заходим в раздел по ссылке рейла (на 390 рейл — drawer, его открывает
+// «бургер») — тогда `useAsyncData` выполняется в браузере и попадает в стаб.
+// Это и настоящий путь владельца, а не обход.
+//
+// `POST /api/exercises/attempt` на backend **не пробрасывается**: счётчик в
+// самом стабе. Поэтому прогон не пишет строк в `exercise_attempts` владельца
+// (история append-only, удалить её через API нельзя) — и «ровно один POST»
+// проверяется честно, без абсолютных счётчиков БД.
+//
+// UI-часть включается только при `E2E_USE_BROWSER=true` (`e2e/.env`): при
+// `false` фикстура `connectedPage` бросает исключение, а фикстуры разрешаются
+// ещё до условий внутри теста — поэтому группа пропускается целиком
+// (`describe.skip`), как в `cards-srs.spec.ts`/`page-titles.spec.ts`.
+
+const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
+
+// Креды админа: backend сеет admin/admin, global-setup нормализует пароль к admin123.
+const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+
+// Режим задаётся в `e2e/.env`; `e2e/fixtures.ts` подгружает его до чтения здесь.
+const USE_BROWSER = (process.env.E2E_USE_BROWSER ?? 'true').toLowerCase() !== 'false';
+
+/** Десктоп (`lg+`: рейл виден) и телефон из критериев (390). */
+const DESKTOP = { width: 1440, height: 900 };
+const MOBILE = { width: 390, height: 844 };
+
+/** `attemptId` — uuid: его ждёт DTO попытки (`POST /api/exercises/attempt`). */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Дата набора (`YYYY-MM-DD`) — на экране не показывается, но в контракте обязательна. */
+const SET_DATE = '2026-12-14';
+
+/* ───────────────────────── стабы: типы и данные ───────────────────────── */
+
+type RendererStub = 'mask' | 'choice' | 'typing' | 'order';
+
+/** `prompt` задания в объёме, нужном экрану (правильного ответа здесь нет). */
+interface PromptStub {
+  before?: string;
+  after?: string;
+  question?: string;
+  options?: string[];
+  words?: string[];
+  hint?: string;
+}
+
+/** Задание дневного набора — как его отдаёт `GET /api/exercises/daily`. */
+interface ItemStub {
+  itemId: string;
+  recipeKey: string;
+  renderer: RendererStub;
+  lexemeId: number;
+  prompt: PromptStub;
+  steps: Array<{ renderer: RendererStub; prompt: PromptStub }>;
+}
+
+/** Ответ `GET /api/exercises/daily`. */
+interface DailySetStub {
+  date: string;
+  reason?: 'no_lexemes';
+  items: ItemStub[];
+}
+
+/** Тело `POST /api/exercises/attempt` — ровно то, что ушло из браузера. */
+interface AttemptBody {
+  attemptId: string;
+  startedAt: string;
+  answers: Array<{ itemId: string; answer: string }>;
+}
+
+/** Что тест перехватил у страницы. */
+interface ExercisesCalls {
+  /** Сколько раз браузер запросил дневной набор (заход + «Ещё раз»). */
+  daily: number;
+  /** Тела `POST /api/exercises/attempt` — по одному на прохождение. */
+  attempts: AttemptBody[];
+}
+
+/** Задание-стаб: `prompt` верхнего уровня = `prompt` первого шага (как в API v1). */
+function itemStub(
+  itemId: string,
+  recipeKey: string,
+  renderer: RendererStub,
+  lexemeId: number,
+  prompt: PromptStub,
+): ItemStub {
+  return { itemId, recipeKey, renderer, lexemeId, prompt, steps: [{ renderer, prompt }] };
+}
+
+// `itemId` — uuid: экран кладёт его в ответы, а сервер по нему находит задание.
+const ID_CHOICE = 'a0000001-0000-4000-8000-000000000001';
+const ID_TYPING = 'a0000002-0000-4000-8000-000000000002';
+const ID_ORDER = 'a0000003-0000-4000-8000-000000000003';
+const ID_CHOICE_2 = 'a0000004-0000-4000-8000-000000000004';
+const ID_LONG_CHOICE = 'a0000005-0000-4000-8000-000000000005';
+const ID_LONG_ORDER = 'a0000006-0000-4000-8000-000000000006';
+
+/* ── набор из трёх примитивов (главный кейс) ── */
+
+const CHOICE_QUESTION = 'Как это по-английски: «дирижабль»?';
+const CHOICE_OPTIONS = ['lantern', 'zeppelin', 'compass', 'kayak'];
+/** Верный вариант — второй (`zeppelin`): проверяем, что уходит именно он. */
+const CHOICE_ANSWER = CHOICE_OPTIONS[1];
+
+const TYPING_QUESTION = 'Напишите по-английски: «фонарь»';
+/** Заведомо неверный ввод: сервер вернёт «Неверно» и эталон. */
+const TYPING_ANSWER = 'lamp';
+const TYPING_EXPECTED = 'lantern';
+
+/** Предложение для перестановки: все слова разные — клик по слову однозначен. */
+const ORDER_ANSWER = 'A copper lantern burned beside the garden gate';
+const ORDER_HINT = 'медный фонарь у садовой калитки';
+/** Те же слова вразброс (порядок не совпадает с предложением). */
+const ORDER_WORDS = ['lantern', 'gate', 'A', 'beside', 'burned', 'the', 'copper', 'garden'];
+
+/** Набор из трёх заданий: `choice` + `typing` + `order`. */
+function threeItemSet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_CHOICE, 'translate_choice', 'choice', 101, {
+        question: CHOICE_QUESTION,
+        options: CHOICE_OPTIONS,
+      }),
+      // В сиде рецептов v1 примитива `typing` нет, но контракт его знает — экран
+      // обязан его нарисовать, поэтому ключ рецепта в стабе свой (`translate_typing`).
+      itemStub(ID_TYPING, 'translate_typing', 'typing', 102, { question: TYPING_QUESTION }),
+      itemStub(ID_ORDER, 'order_sentence', 'order', 103, {
+        words: ORDER_WORDS,
+        hint: ORDER_HINT,
+      }),
+    ],
+  };
+}
+
+/** Разбор: первый и третий ответы верные, второй — нет (итог 2/3 → 67 %). */
+function threeItemResult() {
+  return {
+    results: [
+      { itemId: ID_CHOICE, correct: true, expected: CHOICE_ANSWER },
+      { itemId: ID_TYPING, correct: false, expected: TYPING_EXPECTED },
+      { itemId: ID_ORDER, correct: true, expected: ORDER_ANSWER },
+    ],
+    correct: 2,
+    total: 3,
+    percent: 67,
+  };
+}
+
+/* ── набор для клавиатуры: два задания с выбором (клавиши 1..4) ── */
+
+const KEYBOARD_QUESTION_1 = 'Как это по-английски: «байдарка»?';
+const KEYBOARD_OPTIONS_1 = ['lantern', 'zeppelin', 'compass', 'kayak'];
+const KEYBOARD_QUESTION_2 = 'Как это по-английски: «фонарь»?';
+const KEYBOARD_OPTIONS_2 = ['compass', 'kayak', 'lantern', 'zeppelin'];
+
+function keyboardSet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_CHOICE, 'translate_choice', 'choice', 201, {
+        question: KEYBOARD_QUESTION_1,
+        options: KEYBOARD_OPTIONS_1,
+      }),
+      itemStub(ID_CHOICE_2, 'translate_choice', 'choice', 202, {
+        question: KEYBOARD_QUESTION_2,
+        options: KEYBOARD_OPTIONS_2,
+      }),
+    ],
+  };
+}
+
+/** Клавиатурный прогон: оба ответа верные (клавиши выбирают нужные варианты). */
+function keyboardResult() {
+  return {
+    results: [
+      { itemId: ID_CHOICE, correct: true, expected: KEYBOARD_OPTIONS_1[3] },
+      { itemId: ID_CHOICE_2, correct: true, expected: KEYBOARD_OPTIONS_2[2] },
+    ],
+    correct: 2,
+    total: 2,
+    percent: 100,
+  };
+}
+
+/* ── набор с длинными текстами для 390 ── */
+
+const LONG_CHOICE_QUESTION =
+  'Как это по-английски: «предложение о медном фонаре, который горел у садовой калитки»?';
+const LONG_CHOICE_OPTIONS = [
+  'Extraordinarily long first option that must wrap on a narrow screen',
+  'Second long option to check that nothing overflows the viewport',
+  'short',
+  'Third long option for the wrapping check on 390 pixels',
+];
+
+const LONG_ORDER_ANSWER =
+  'The extraordinarily long sentence about a copper lantern burned beside garden';
+const LONG_ORDER_HINT = 'предложение о медном фонаре у садовой калитки';
+/** Те же слова вразброс; сборка идёт в этом же (неверном) порядке. */
+const LONG_ORDER_WORDS = [
+  'garden',
+  'long',
+  'The',
+  'beside',
+  'extraordinarily',
+  'lantern',
+  'sentence',
+  'burned',
+  'copper',
+  'about',
+  'a',
+];
+
+function longSet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_LONG_CHOICE, 'translate_choice', 'choice', 301, {
+        question: LONG_CHOICE_QUESTION,
+        options: LONG_CHOICE_OPTIONS,
+      }),
+      itemStub(ID_LONG_ORDER, 'order_sentence', 'order', 302, {
+        words: LONG_ORDER_WORDS,
+        hint: LONG_ORDER_HINT,
+      }),
+    ],
+  };
+}
+
+/** 1 из 2 → 50 %: и «Неверно» с длинным эталоном, и подсказка низкого процента. */
+function longResult() {
+  return {
+    results: [
+      { itemId: ID_LONG_CHOICE, correct: true, expected: LONG_CHOICE_OPTIONS[0] },
+      { itemId: ID_LONG_ORDER, correct: false, expected: LONG_ORDER_ANSWER },
+    ],
+    correct: 1,
+    total: 2,
+    percent: 50,
+  };
+}
+
+/* ───────────────────────── помощники браузера ───────────────────────── */
+
+/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
+async function waitForHydration(page: Page) {
+  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+}
+
+/** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
+async function loginInBrowser(page: Page) {
+  await page.goto(`${BASE_URL}/login`);
+  await page.getByPlaceholder('admin').waitFor({ state: 'visible', timeout: 10_000 });
+  await waitForHydration(page);
+
+  await page.getByPlaceholder('admin').fill(ADMIN_LOGIN);
+  await page.getByPlaceholder('••••••••').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await page.waitForURL(/\/admin$/, { timeout: 15_000 });
+}
+
+/**
+ * Снять dev-плашку Nuxt с пути клика (подробно — `hideDevOverlay` в
+ * `cards-srs.spec.ts`/`shell-rail.spec.ts`): бейдж висит `position: fixed`
+ * поверх угла экрана, перехватывает клики и добавляет пиксели к
+ * `documentElement.scrollHeight`.
+ */
+async function hideDevOverlay(page: Page) {
+  await page.addStyleTag({
+    content:
+      '[data-vue-devtools], devframes-onboard, #devframes-onboard, .devframes-onboard, .devframes-onboard-panel, ' +
+      'nuxt-error-overlay-badge, [data-my-bad] { display: none !important; }',
+  });
+}
+
+/** Рейл оболочки: единственная навигация с этим доступным именем. */
+function railNav(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Разделы приложения' });
+}
+
+/**
+ * Подменить ручки экрана `/exercises` в браузере.
+ *
+ * Пути сравниваем по `pathname`: клиент идёт на свой origin (`/api/**`, через
+ * прокси Nitro), префикс `E2E_API_URL` (backend на 3001) в браузерных запросах
+ * не участвует — как в `cards-production-ui.spec.ts`.
+ *
+ * `POST /attempt` **не пробрасывается** на backend: прогон не должен писать
+ * строки в `exercise_attempts` владельца.
+ */
+async function stubExercisesApi(
+  page: Page,
+  options: { set: DailySetStub; result?: unknown },
+): Promise<ExercisesCalls> {
+  const calls: ExercisesCalls = { daily: 0, attempts: [] };
+  const result = options.result ?? threeItemResult();
+
+  await page.route(
+    (url) => url.pathname === '/api/exercises/daily',
+    (route) => {
+      calls.daily += 1;
+      return route.fulfill({ status: 200, json: options.set });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/exercises/attempt',
+    (route) => {
+      calls.attempts.push(route.request().postDataJSON() as AttemptBody);
+      return route.fulfill({ status: 201, json: result });
+    },
+  );
+
+  return calls;
+}
+
+/**
+ * Войти, встать на дашборд и зайти в `/exercises` **клиентским переходом** по
+ * ссылке рейла — тогда `useAsyncData` страницы отработает в браузере и набор
+ * придёт из стаба (почему не `page.goto` — см. шапку файла).
+ */
+async function openDashboard(page: Page, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await loginInBrowser(page);
+  // Вход администратора приземляет на `/admin` — там свой лейаут, без рейла.
+  await page.goto(`${BASE_URL}/`);
+  await waitForHydration(page);
+  await hideDevOverlay(page);
+}
+
+/** Клик по «Упражнениям» в рейле (десктоп: рейл виден всегда). */
+async function openExercises(page: Page, calls: ExercisesCalls) {
+  await railNav(page).getByRole('link', { name: 'Упражнения', exact: true }).click();
+  await page.waitForURL(/\/exercises$/, { timeout: 15_000 });
+
+  // Стаб применился: набор запрошен браузером, а не сервером Nuxt.
+  await expect
+    .poll(() => calls.daily, {
+      timeout: 20_000,
+      message:
+        'клиентский переход на /exercises должен запрашивать набор из браузера — иначе стаб не применён',
+    })
+    .toBeGreaterThan(0);
+}
+
+/** То же на 390: рейл там — выезжающий drawer, его открывает «бургер». */
+async function openExercisesMobile(page: Page, calls: ExercisesCalls) {
+  const burger = page.locator('[aria-controls="app-rail"]');
+  await expect(burger, '«бургер» мобильного drawer’а').toBeVisible({ timeout: 20_000 });
+  await burger.click();
+
+  const link = railNav(page).getByRole('link', { name: 'Упражнения', exact: true });
+  await expect(link, 'пункт «Упражнения» в открытом drawer’е').toBeVisible({ timeout: 10_000 });
+  await link.click();
+
+  await page.waitForURL(/\/exercises$/, { timeout: 15_000 });
+  await expect
+    .poll(() => calls.daily, {
+      timeout: 20_000,
+      message: 'на 390 набор тоже должен прийти из браузерного стаба',
+    })
+    .toBeGreaterThan(0);
+}
+
+/**
+ * Блок результата разбора («Верно»/«Неверно» + эталон) — `role="status"` с
+ * вердиктом. Фильтр по тексту обязателен: `role="status"` умеют и живые
+ * области уведомлений, а нам нужен именно разбор задания.
+ */
+function resultBlock(main: Locator): Locator {
+  return main.getByRole('status').filter({ hasText: /Верно|Неверно/ });
+}
+
+/** Горизонтального скролла нет: страница и контент `<main>` не шире окна. */
+async function expectNoHorizontalOverflow(page: Page, main: Locator, label: string) {
+  const doc = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(
+    doc.scrollWidth,
+    `${label}: горизонтального скролла страницы нет (${doc.scrollWidth}/${doc.clientWidth})`,
+  ).toBeLessThanOrEqual(doc.clientWidth + 1);
+
+  const overflow = await main.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(
+    overflow.scrollWidth,
+    `${label}: контент не шире <main> (${overflow.scrollWidth}/${overflow.clientWidth})`,
+  ).toBeLessThanOrEqual(overflow.clientWidth + 1);
+}
+
+const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
+
+/* ══════════════ прохождение набора и разбор (UI, 1440) ══════════════ */
+
+uiDescribe('Экран /exercises: прохождение дневного набора (UI)', () => {
+  test('набор из трёх примитивов (choice → typing → order): 2/3, один POST /attempt со всеми ответами', async ({
+    connectedPage,
+  }) => {
+    // Три задания, разбор по одному, «Ещё раз» — запросов несколько, даём запас.
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubExercisesApi(page, { set: threeItemSet() });
+    await openExercises(page, calls);
+
+    const main = page.getByRole('main');
+    const checkButton = main.getByRole('button', { name: 'Проверить' });
+    const nextButton = main.getByRole('button', { name: 'Дальше' });
+
+    // Один `h1` раздела — скрытый (`sr-only`), он остаётся в разметке для скринридера.
+    await expect(
+      main.getByRole('heading', { level: 1, name: 'Упражнения' }),
+      'в разметке ровно один h1 раздела',
+    ).toHaveCount(1, { timeout: 20_000 });
+
+    /* ── Задание 1 из 3: выбор варианта → «Верно» ── */
+    await expect(main.getByText('Задание 1 из 3')).toBeVisible({ timeout: 20_000 });
+    await expect(main.getByText('Выбор варианта'), 'метка примитива в карточке').toBeVisible();
+    await expect(main.getByText(CHOICE_QUESTION), 'вопрос задания').toBeVisible();
+
+    const options = main.getByRole('group', { name: 'Варианты ответа' }).getByRole('button');
+    await expect(options, 'в задании выбора — четыре варианта').toHaveCount(4);
+    await expect(checkButton, 'пока вариант не выбран, проверять нечего').toBeDisabled();
+
+    const chosen = options.nth(1);
+    await expect(chosen, 'второй вариант — «zeppelin»').toContainText(CHOICE_ANSWER);
+    await chosen.click();
+    await expect(chosen, 'выбранный вариант подсвечен (`aria-pressed`)').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(options.nth(0), 'выбор ровно один').toHaveAttribute('aria-pressed', 'false');
+    await expect(checkButton).toBeEnabled();
+
+    await checkButton.click();
+
+    /* ── Задание 2 из 3: ввод → «Неверно» + эталон ── */
+    await expect(main.getByText('Задание 2 из 3'), 'после «Проверить» — следующее задание').toBeVisible();
+    await expect(main.getByText('Ввод ответа')).toBeVisible();
+    await expect(main.getByText(TYPING_QUESTION)).toBeVisible();
+
+    const field = main.getByLabel('Ваш ответ');
+    await expect(field, 'поле ввода примитива `typing`').toBeVisible();
+    await expect(field, 'предел длины — как EXERCISE_ANSWER_MAX в API').toHaveAttribute(
+      'maxlength',
+      '300',
+    );
+    await expect(checkButton, 'пустое поле — проверять нечего').toBeDisabled();
+
+    await field.fill(TYPING_ANSWER);
+    await expect(checkButton).toBeEnabled();
+    await checkButton.click();
+
+    /* ── Задание 3 из 3: перестановка слов → «Верно» ── */
+    await expect(main.getByText('Задание 3 из 3')).toBeVisible();
+    await expect(main.getByText('Перестановка слов')).toBeVisible();
+    await expect(main.getByText(ORDER_HINT), 'подсказка — перевод лексемы').toBeVisible();
+
+    const words = main.getByRole('group', { name: 'Слова предложения' }).getByRole('button');
+    await expect(words, 'все слова предложения на месте').toHaveCount(ORDER_WORDS.length);
+    await expect(checkButton, 'пока расставлены не все слова — проверять нечего').toBeDisabled();
+
+    // Слова кликаем по одному в порядке предложения: клик ставит слово в конец.
+    for (const word of ORDER_ANSWER.split(' ')) {
+      await main
+        .getByRole('group', { name: 'Слова предложения' })
+        .getByRole('button', { name: word, exact: true })
+        .click();
+    }
+    await expect(words, 'все слова расставлены — вразброс ничего не осталось').toHaveCount(0);
+    await expect(checkButton, 'все слова на месте — можно проверять').toBeEnabled();
+
+    await checkButton.click();
+
+    /* ── Попытка: ровно один POST со всеми ответами ── */
+    await expect(main.getByText('Разбор 1 из 3'), 'после последнего задания — разбор').toBeVisible({
+      timeout: 20_000,
+    });
+
+    expect(calls.attempts, 'попытка уходит одним POST в конце набора').toHaveLength(1);
+
+    const attempt = calls.attempts[0];
+    expect(attempt.attemptId, 'attemptId — uuid, ключ идемпотентности попытки').toMatch(UUID_RE);
+    expect(
+      Number.isNaN(Date.parse(attempt.startedAt)),
+      `startedAt — валидная дата (${attempt.startedAt})`,
+    ).toBe(false);
+    expect(attempt.answers, 'в попытке — все три ответа в порядке заданий').toEqual([
+      { itemId: ID_CHOICE, answer: CHOICE_ANSWER },
+      { itemId: ID_TYPING, answer: TYPING_ANSWER },
+      { itemId: ID_ORDER, answer: ORDER_ANSWER },
+    ]);
+
+    /* ── Разбор 1: выбор варианта засчитан ── */
+    const review1 = resultBlock(main);
+    await expect(review1.locator('p').first(), 'вердикт первого задания').toHaveText('Верно');
+    await expect(review1, 'и что ответил владелец').toContainText(`Ваш ответ: ${CHOICE_ANSWER}`);
+    await nextButton.click();
+
+    /* ── Разбор 2: ввод не засчитан — эталон и ответ владельца ── */
+    await expect(main.getByText('Разбор 2 из 3')).toBeVisible();
+    const review2 = resultBlock(main);
+    await expect(review2.locator('p').first(), 'вердикт второго задания').toHaveText('Неверно');
+    await expect(review2, 'эталон показывается после проверки').toContainText(
+      `Правильный ответ: ${TYPING_EXPECTED}`,
+    );
+    await expect(review2, 'рядом — что ответил владелец').toContainText(
+      `Ваш ответ: ${TYPING_ANSWER}`,
+    );
+    await nextButton.click();
+
+    /* ── Разбор 3: перестановка засчитана ── */
+    await expect(main.getByText('Разбор 3 из 3')).toBeVisible();
+    const review3 = resultBlock(main);
+    await expect(review3.locator('p').first(), 'вердикт третьего задания').toHaveText('Верно');
+    await expect(review3, 'собранное предложение целиком').toContainText(
+      `Ваш ответ: ${ORDER_ANSWER}`,
+    );
+    await nextButton.click();
+
+    /* ── Итог: 2 из 3 → 67 % ── */
+    await expect(
+      main.getByRole('heading', { name: 'Набор пройден', exact: true }),
+      'итог: 67 % — «Набор пройден» (без «провала»)',
+    ).toBeVisible();
+    await expect(main.getByText('2 из 3 верно — 67%'), 'итог числами').toBeVisible();
+    await expect(
+      main.getByText('Не всё получилось с первого раза'),
+      'подсказка низкого процента при 67 % не показывается',
+    ).toBeHidden();
+
+    expect(calls.attempts, 'разбор не отправляет попытку повторно').toHaveLength(1);
+
+    const again = main.getByRole('button', { name: 'Ещё раз' });
+    await expect(again, 'в итоге есть «Ещё раз»').toBeVisible();
+    await expect(
+      main.getByRole('link', { name: 'К карточкам' }),
+      'и выход в карточки',
+    ).toHaveAttribute('href', '/cards');
+
+    /* ── «Ещё раз» — это новый набор (новый GET /daily) и новый attemptId ── */
+    await again.click();
+    await expect
+      .poll(() => calls.daily, { message: '«Ещё раз» перезапрашивает дневной набор' })
+      .toBe(2);
+    await expect(main.getByText('Задание 1 из 3'), 'набор начался заново').toBeVisible({
+      timeout: 20_000,
+    });
+    expect(
+      calls.attempts,
+      'перезапуск не отправляет попытку: новый POST будет только после новых ответов',
+    ).toHaveLength(1);
+  });
+
+  /* ══════════════ пустое состояние ══════════════ */
+
+  test('пустой набор (reason: no_lexemes) — «Пока нечего упражнять» и ссылка в словарь', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubExercisesApi(page, {
+      set: { date: SET_DATE, reason: 'no_lexemes', items: [] },
+    });
+    await openExercises(page, calls);
+
+    const main = page.getByRole('main');
+
+    // Пустой словарь — не ошибка: экран объясняет, что делать дальше.
+    await expect(main.getByText('Пока нечего упражнять'), 'заголовок пустого состояния').toBeVisible(
+      { timeout: 20_000 },
+    );
+    await expect(main.getByText('Задания собираются из ваших слов')).toBeVisible();
+
+    const toDictionary = main.getByRole('link', { name: 'Добавить слова' });
+    await expect(toDictionary, 'ссылка ведёт в словарь').toBeVisible();
+    await expect(toDictionary).toHaveAttribute('href', '/dictionary');
+
+    // Ни заданий, ни кнопки проверки, ни попытки — отправлять нечего.
+    await expect(main.getByText('Задание 1 из')).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Проверить' })).toHaveCount(0);
+    expect(calls.attempts, 'на пустом наборе попытка не отправляется').toHaveLength(0);
+
+    // Ссылка рабочая: клиентский переход в словарь.
+    await toDictionary.click();
+    await page.waitForURL(/\/dictionary$/, { timeout: 15_000 });
+  });
+
+  /* ══════════════ клавиатура ══════════════ */
+
+  test('клавиатура: 1..4 выбирают вариант, Enter — «Проверить» и «Дальше»', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubExercisesApi(page, { set: keyboardSet(), result: keyboardResult() });
+    await openExercises(page, calls);
+
+    const main = page.getByRole('main');
+    await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
+
+    // Фокус снимаем со ссылки рейла: `Enter` на кнопке/ссылке экран трактует как
+    // её клик (`onEnter` в `pages/exercises/index.vue`), и «Проверить» по Enter
+    // превратилось бы в повторный переход по «Упражнениям». Клик по нейтральному
+    // тексту уже уводит фокус на `body` (Chromium), а `blur` — страховка на случай
+    // другой эвристики: дальше `Enter` должен нажимать кнопку формы, а не ссылку.
+    await main.getByText('Задание 1 из 2').click();
+    await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) active.blur();
+    });
+
+    const options = main.getByRole('group', { name: 'Варианты ответа' }).getByRole('button');
+    const checkButton = main.getByRole('button', { name: 'Проверить' });
+    const nextButton = main.getByRole('button', { name: 'Дальше' });
+
+    await expect(checkButton, 'без ответа «Проверить» неактивна').toBeDisabled();
+
+    // ── Клавиша 1 — первый вариант ──
+    await page.keyboard.press('1');
+    await expect(options.nth(0), 'клавиша 1 выбирает первый вариант').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(checkButton, 'выбор с клавиатуры включает «Проверить»').toBeEnabled();
+
+    // ── Клавиша 4 — четвёртый вариант (выбор переезжает, а не добавляется) ──
+    await page.keyboard.press('4');
+    await expect(options.nth(3), 'клавиша 4 выбирает четвёртый вариант').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(options.nth(0), 'выбор ровно один').toHaveAttribute('aria-pressed', 'false');
+
+    // ── Enter — «Проверить»: переход ко второму заданию ──
+    await page.keyboard.press('Enter');
+    await expect(main.getByText('Задание 2 из 2'), 'Enter — «Проверить»').toBeVisible();
+
+    // ── Клавиши 2 и 3 на втором задании ──
+    await page.keyboard.press('2');
+    await expect(options.nth(1), 'клавиша 2 выбирает второй вариант').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.keyboard.press('3');
+    await expect(options.nth(2), 'клавиша 3 выбирает третий вариант').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(options.nth(1)).toHaveAttribute('aria-pressed', 'false');
+
+    // ── Enter на последнем задании отправляет попытку ──
+    await page.keyboard.press('Enter');
+    await expect(main.getByText('Разбор 1 из 2'), 'Enter отправляет попытку').toBeVisible({
+      timeout: 20_000,
+    });
+
+    expect(calls.attempts, 'клавиатурный прогон — один POST').toHaveLength(1);
+    expect(calls.attempts[0].answers, 'выбраны именно те варианты, что нажаты').toEqual([
+      { itemId: ID_CHOICE, answer: KEYBOARD_OPTIONS_1[3] },
+      { itemId: ID_CHOICE_2, answer: KEYBOARD_OPTIONS_2[2] },
+    ]);
+
+    // ── Enter в разборе — «Дальше» ──
+    await page.keyboard.press('Enter');
+    await expect(main.getByText('Разбор 2 из 2'), 'Enter — «Дальше»').toBeVisible();
+    await expect(nextButton, 'кнопка «Дальше» на месте').toBeVisible();
+
+    await page.keyboard.press('Enter');
+    await expect(
+      main.getByRole('heading', { name: 'Все ответы верные', exact: true }),
+      'после последнего «Дальше» — итог',
+    ).toBeVisible();
+    await expect(main.getByText('2 из 2 верно — 100%')).toBeVisible();
+  });
+});
+
+/* ══════════════ телефон 390 (UI) ══════════════ */
+
+uiDescribe('Экран /exercises на 390 (UI)', () => {
+  test('на 390 нет горизонтального скролла: длинные варианты, перестановка, разбор и итог', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    await openDashboard(page, MOBILE);
+
+    const calls = await stubExercisesApi(page, { set: longSet(), result: longResult() });
+    // На 390 рейла нет — в раздел заходим через drawer.
+    await openExercisesMobile(page, calls);
+
+    const main = page.getByRole('main');
+    await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
+
+    /* ── Задание 1: выбор с длинными вариантами ── */
+    await expectNoHorizontalOverflow(page, main, 'задание 1 (выбор)');
+
+    const options = main.getByRole('group', { name: 'Варианты ответа' }).getByRole('button');
+    const optionCount = await options.count();
+    expect(optionCount, 'четыре варианта ответа').toBe(LONG_CHOICE_OPTIONS.length);
+
+    // Длинный вариант переносится (`break-words`), а не растягивает карточку:
+    // каждая кнопка целиком внутри экрана.
+    for (let index = 0; index < optionCount; index += 1) {
+      const box = await options.nth(index).boundingBox();
+      expect(box, `вариант ${index + 1} отрисован`).not.toBeNull();
+      expect(box!.x, `вариант ${index + 1} начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
+      expect(
+        box!.x + box!.width,
+        `вариант ${index + 1} не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
+      ).toBeLessThanOrEqual(MOBILE.width + 1);
+    }
+
+    await options.nth(0).click();
+    await main.getByRole('button', { name: 'Проверить' }).click();
+
+    /* ── Задание 2: перестановка длинных слов ── */
+    await expect(main.getByText('Задание 2 из 2')).toBeVisible();
+    await expectNoHorizontalOverflow(page, main, 'задание 2 (перестановка)');
+
+    const words = main.getByRole('group', { name: 'Слова предложения' }).getByRole('button');
+    const wordCount = await words.count();
+    expect(wordCount, 'все слова предложения на месте').toBe(LONG_ORDER_WORDS.length);
+
+    for (let index = 0; index < wordCount; index += 1) {
+      const box = await words.nth(index).boundingBox();
+      expect(box, `слово ${index + 1} отрисовано`).not.toBeNull();
+      expect(box!.x, `слово ${index + 1} начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
+      expect(
+        box!.x + box!.width,
+        `слово ${index + 1} не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
+      ).toBeLessThanOrEqual(MOBILE.width + 1);
+    }
+
+    // Собираем предложение в перемешанном порядке — заведомо неверный ответ
+    // (эталон придёт в разборе и тоже длинный).
+    for (const word of LONG_ORDER_WORDS) {
+      await main
+        .getByRole('group', { name: 'Слова предложения' })
+        .getByRole('button', { name: word, exact: true })
+        .click();
+    }
+    await expect(words, 'все слова расставлены').toHaveCount(0);
+    await expectNoHorizontalOverflow(page, main, 'задание 2 (собранное предложение)');
+
+    await main.getByRole('button', { name: 'Проверить' }).click();
+
+    /* ── Разбор: длинные эталон и ответ владельца ── */
+    await expect(main.getByText('Разбор 1 из 2')).toBeVisible({ timeout: 20_000 });
+    await expectNoHorizontalOverflow(page, main, 'разбор 1');
+    await main.getByRole('button', { name: 'Дальше' }).click();
+
+    await expect(main.getByText('Разбор 2 из 2')).toBeVisible();
+    const review2 = resultBlock(main);
+    await expect(review2.locator('p').first(), 'перестановка не засчитана').toHaveText('Неверно');
+    await expect(review2, 'длинный эталон переносится, а не растягивает страницу').toContainText(
+      `Правильный ответ: ${LONG_ORDER_ANSWER}`,
+    );
+    await expectNoHorizontalOverflow(page, main, 'разбор 2 (длинный эталон)');
+    await main.getByRole('button', { name: 'Дальше' }).click();
+
+    /* ── Итог 50 %: нейтральная подсказка и тоже без скролла ── */
+    await expect(main.getByText('1 из 2 верно — 50%')).toBeVisible();
+    await expect(
+      main.getByText('Не всё получилось с первого раза'),
+      'при 50 % — нейтральная подсказка, а не «провал»',
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, main, 'итог');
+  });
+});

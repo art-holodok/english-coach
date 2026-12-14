@@ -1,8 +1,8 @@
-# Упражнения на чанках (`apps/backend/src/exercises/`)
+# Упражнения на чанках (`apps/backend/src/exercises/` + `/exercises`)
 
-Упражнения по текущей лексике владельца: дневной набор заданий и проверка попытки.
-**Только бэкенд** (этап 7, задача `tasks/todo/06_exercises_scaffold_backend.md`);
-экран `/exercises` — задача 07.
+Упражнения по текущей лексике владельца: дневной набор заданий, проверка попытки и
+экран `/exercises`. Бэкенд — этап 7, задача `tasks/todo/06_exercises_scaffold_backend.md`;
+экран — задача `tasks/todo/07_exercises_screen_ui.md` (раздел «Экран `/exercises`» ниже).
 
 Главное решение — **D22** (`docs/tutor/10-decisions.md`): тип упражнения — это
 **рецепт-данные**, а не код. Рецепт = строка в `exercise_recipes` (`renderer` из
@@ -126,8 +126,75 @@ JWT. Тело: `{ attemptId (uuid), startedAt?, answers: [{ itemId, answer? }] }
 попыткой, не глотается. В логи пишется только счёт (`заданий=N верных=M`), без
 текстов владельца и ответов (D27).
 
+## Экран `/exercises` (фронтенд, задача 07)
+
+Пункт «Упражнения» в рейле активен (`/exercises`, `i-lucide-pen-line`, после «Карточек»,
+до «Словаря»), описание раздела — в `utils/app-nav.ts` (его берут шапка и палитра).
+`title` вкладки — «Упражнения · <бренд>», название и описание в контенте не дублируются
+(скрытый `h1` — `pages_single_title`).
+
+| Файл | Роль |
+|---|---|
+| `apps/frontend/app/pages/exercises/index.vue` | Экран: `useAsyncData('exercises-daily')` → `GET /api/exercises/daily`; состояние прохождения (`index`, `answers` по `itemId`, `draft`, `attemptId`, `startedAt`), разбор, итог, `defineShortcuts` (`1..4`, `Enter`, `Backspace`) |
+| `components/exercises/ExerciseCard.vue` | Обвязка задания: метка примитива (`EXERCISE_RENDERER_LABELS`), подсказка-перевод, вопрос; тело (рендерер и кнопка) — слотом, годится и для прохождения, и для разбора |
+| `components/exercises/ChoiceAnswer.vue` | `choice` (и `mask` с `options`): кнопки-варианты `outline` с номером клавиши (`aria-keyshortcuts`), выбранный — акцентная рамка + `aria-pressed`; без оценки до разбора |
+| `components/exercises/MaskAnswer.vue` | `mask`: `before` + слот пропуска + `after`; есть `options` — выбор, нет — поле ввода |
+| `components/exercises/TypingAnswer.vue` | `typing`: `UInput size="lg"` в `UFormField` с описанием, `maxlength` = `EXERCISE_ANSWER_MAX` |
+| `components/exercises/OrderAnswer.vue` | `order`: слова-чипы вразброс, клик ставит слово в ответ, клик по поставленному возвращает; повторяющиеся слова разводятся по индексам |
+| `components/exercises/ExerciseResult.vue` | Разбор задания: «Верно»/«Неверно» + эталон `expected` и ответ владельца (`break-words`) |
+| `utils/exercises.ts` | Типы контракта (`ExerciseItem`, `ExerciseDailySet`, `ExerciseAttemptResult`, …), `isExerciseRenderer`, `exercisePromptOf`, `isExerciseAnswerReady`, `orderAnswerWords`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()` |
+
+**Контраст выбранного варианта.** Выбранный вариант — контурная акцентная кнопка
+(`variant="outline"`, `color="primary"`) с `text-primary` на панели: в покое 4.9:1,
+а дефолтный ховер Nuxt UI (`hover:bg-primary/10`) опускал его до 4.2:1 в тёмной теме.
+Поэтому у этой роли в `app.config.ts` ховер/нажатие — плотный тон
+`hover:bg-primary-soft active:bg-primary-soft` (5.36:1 тёмная / 5.62:1 светлая),
+а не полупрозрачная подложка (`DESIGN.md` §2, §8). Правка роли, не экрана —
+то же действует на витрине `/design` и на всех кнопках `variant="outline"` с акцентом.
+
+**Две фазы.** Сначала прохождение: задания по одному, «Задание N из M» + полоса
+прогресса, рендерер по `renderer`; «Проверить» (`Enter`) запоминает ответ в `answers` и
+ведёт дальше, на последнем — отправляет попытку. Затем разбор: по заданию за раз
+«Верно»/«Неверно» + эталон (`expected`), «Дальше» (`Enter`), после последнего итог
+`correct/total/percent` и «Ещё раз» (новый `GET /daily` и **новый** `attemptId`).
+
+**Один `POST /api/exercises/attempt` на всё прохождение** (выбранный вариант): ручка
+идемпотентна по `attemptId` и на повтор возвращает записанный разбор, игнорируя новые
+ответы, — отправка «по одному ответу» тем же `attemptId` вернула бы разбор первого
+задания. Один запрос даёт сразу все эталоны и не плодит строки в `exercise_attempts`
+при повторе после обрыва связи. `attemptId` (uuid, `newAttemptId()`) генерируется один
+раз на прохождение; `startedAt` — момент старта (сервер пересобирает набор и на эту дату).
+Ошибка сети — `UAlert` «Ответы не отправились» + «Отправить ещё раз» тем же `attemptId`
+с теми же ответами.
+
+**Проверка только серверная**: эталона в `prompt`/`steps` нет, локального сравнения на
+клиенте не существует. Неизвестный `renderer` (новая версия бэкенда) отфильтровывается
+(`isExerciseRenderer`) — показать его нечем, а `POST` с чужим `itemId` сервер отклонил бы
+400-м.
+
+**Клавиатура** (`defineShortcuts`, `layoutIndependent`): `1..4` — выбор варианта
+(как клик; фокус снимается, чтобы `Enter` стал «Проверить»), `Enter` — «Проверить» /
+«Дальше» (на кнопке/ссылке повторяет её клик — `defineShortcuts` гасит нативную
+активацию; в поле ввода шорткат выключен `usingInput` и `Enter` отправляет форму сам,
+без двойной отправки), `Backspace` — вернуть последнее слово в `order`. В итоге шорткатов
+нет: «Ещё раз» — осознанное действие. Готовность «Проверить» — `isExerciseAnswerReady`
+(для `order` — расставлены **все** слова).
+
+**Состояния**: первая загрузка — скелетон (`USkeleton`); `reason: 'no_lexemes'` или пустой
+список — карточка «Пока нечего упражнять» + ссылка на `/dictionary` (не ошибка); ошибка
+`GET /daily` — `UAlert` + «Повторить»; `percent` < 60 — нейтральная подсказка
+(`EXERCISE_LOW_SCORE_HINT`), без «провала». В разборе `mask` показывается предложением
+целиком с верным словом в пропуске. Витрина `/design` показывает карточку задания, все
+четыре рендерера и оба состояния `ExerciseResult` (секция «Упражнения»).
+
 ## Тесты
 
 `e2e/tests/exercises.spec.ts` (только API, 3 кейса): 401 без JWT; `/daily` собирает
 задания по рецептам без правильных ответов, `attempt` проверяет мягко и идемпотентно
-(включая `order`); `no_lexemes` на пустом словаре. Устройство и грабли — `docs/testing.md`.
+(включая `order`); `no_lexemes` на пустом словаре.
+
+`e2e/tests/exercises-ui.spec.ts` (UI, `page.route`-моки `GET /daily` и `POST /attempt`):
+прохождение набора из трёх примитивов (`choice` → «Верно», `typing` → «Неверно» +
+эталон, `order` → «Верно»), итог `2/3` и ровно один `POST /attempt` с `attemptId` и всеми
+ответами; пустое состояние (`no_lexemes`); клавиатура (`1..4`, `Enter`); 390 без
+горизонтального скролла. Устройство и грабли — `docs/testing.md`.
