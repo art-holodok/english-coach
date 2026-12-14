@@ -137,7 +137,7 @@
 - **Docs**: `docs/areas/exercises.md` (раздел про экран + контраст выбранного варианта),
   `docs/areas/frontend-structure.md`, `docs/testing.md`, `docs/context-index.md`,
   `docs/tutor/90-state.md`, `DESIGN.md` §8.
-- **Коммит**: `a5c071e`.
+- **Коммит**: `088c8d5`.
 - **Остаточные риски**: ручной сценарий «строки в `exercise_attempts` после прохождения»
   закрыт API-спекой `exercises.spec.ts` (реальный backend, идемпотентность по `attemptId`),
   а UI-спека мокает `POST`; baseline-замечания вне правки — 32px кнопки-примеры на `/design`,
