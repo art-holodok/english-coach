@@ -286,28 +286,67 @@ async function loginOrigin(origin, candidates) {
   if (!candidates.length) {
     return { ok: false, status: 0, cookies: [], reason: 'креды не найдены (DESIGN_CHECK_*/ADMIN_*/apps/backend/.env)' };
   }
-  const api = await request.newContext({ baseURL: origin });
+  // Логин — `fetch` внутри самой страницы, а не `request.newContext`/`context.request`:
+  // только сетевой стек страницы наследует `--host-resolver-rules` из `--resolve`.
+  // На проде домен с машины разработчика не резолвится, и API-контексты падали на
+  // `getaddrinfo EAI_AGAIN`, проверка молча шла гостем.
+  const ctx = await browser.newContext();
   let failure = '';
   try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     for (const candidate of candidates) {
-      const res = await api.post('/api/auth/login', {
-        data: { login: candidate.login, password: candidate.password },
-        timeout: 15000,
-      });
-      if (res.ok()) {
-        // cookie-jar API-контекста — тот же, что у браузерного: переносим в каждый новый контекст.
-        const { cookies } = await api.storageState();
-        return { ok: true, status: res.status(), source: candidate.source, cookies };
+      // Сам пароль в отчёт/консоль не попадает — только статус и источник кредов.
+      const status = await page.evaluate(async (creds) => {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(creds),
+        });
+        return res.status;
+      }, { login: candidate.login, password: candidate.password });
+      if (status >= 200 && status < 300) {
+        const cookies = await ctx.cookies();
+        return { ok: true, status, source: candidate.source, cookies };
       }
-      failure = `HTTP ${res.status()} (${candidate.source})`;
+      failure = `HTTP ${status} (${candidate.source})`;
     }
   } catch (err) {
     failure = `ошибка запроса: ${err.message.slice(0, 120)}`;
   } finally {
-    await api.dispose();
+    await ctx.close();
   }
   return { ok: false, status: 0, cookies: [], reason: failure };
 }
+
+// Полноценный Chromium (не headless-shell): с headless-shell TLS-хендшейк
+// к нашему Caddy падает, а проверять прод надо тем же браузером, что и ui-check.
+function findChromium() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const root = path.join(process.env.HOME || '/root', '.cache', 'ms-playwright');
+  if (!fs.existsSync(root)) return null;
+  const builds = fs
+    .readdirSync(root)
+    .filter((d) => /^chromium-\d+$/.test(d))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const b of builds) {
+    const bin = path.join(root, b, 'chrome-linux64', 'chrome');
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+// --resolve host:ip — когда домен резолвится не туда (у нас прод виден только по LAN/ZT-IP).
+const resolverRule = opfs.resolve.length
+  ? [`--host-resolver-rules=${opfs.resolve.map((r) => `MAP ${r.split(':')[0]} ${r.split(':').slice(1).join(':')}`).join(',')}`]
+  : [];
+
+const executablePath = findChromium();
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+  args: ['--no-proxy-server', '--no-sandbox', '--disable-dev-shm-usage', ...resolverRule],
+});
 
 const authByOrigin = new Map();
 const loginLog = [];
@@ -344,35 +383,6 @@ const authLost = (r) =>
 if (opfs.shots !== 'none') fs.mkdirSync(opfs.out, { recursive: true });
 const pruned = pruneOldShots(opfs.out, opfs.keepDays);
 if (!opfs.json) console.log(`Удалено старых снимков: ${pruned}`);
-
-// Полноценный Chromium (не headless-shell): с headless-shell TLS-хендшейк
-// к нашему Caddy падает, а проверять прод надо тем же браузером, что и ui-check.
-function findChromium() {
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const root = path.join(process.env.HOME || '/root', '.cache', 'ms-playwright');
-  if (!fs.existsSync(root)) return null;
-  const builds = fs
-    .readdirSync(root)
-    .filter((d) => /^chromium-\d+$/.test(d))
-    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
-  for (const b of builds) {
-    const bin = path.join(root, b, 'chrome-linux64', 'chrome');
-    if (fs.existsSync(bin)) return bin;
-  }
-  return null;
-}
-
-// --resolve host:ip — когда домен резолвится не туда (у нас прод виден только по LAN/ZT-IP).
-const resolverRule = opfs.resolve.length
-  ? [`--host-resolver-rules=${opfs.resolve.map((r) => `MAP ${r.split(':')[0]} ${r.split(':').slice(1).join(':')}`).join(',')}`]
-  : [];
-
-const executablePath = findChromium();
-const browser = await chromium.launch({
-  headless: true,
-  ...(executablePath ? { executablePath } : {}),
-  args: ['--no-proxy-server', '--no-sandbox', '--disable-dev-shm-usage', ...resolverRule],
-});
 
 const results = [];
 let shotsWritten = 0;
