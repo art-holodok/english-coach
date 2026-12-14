@@ -107,6 +107,21 @@
 - Импорты: `ErrorsModule` (очередь, фокус, подписи тем), `LexemesModule` (кандидаты), `LlmModule`/`ProfileModule`/`SettingsModule` (модель — `settings.llm.brain`); обратной зависимости нет (статус пишет `DistillService` напрямую в таблицу)
 - Детали — `docs/areas/essays.md`
 
+### ExercisesModule
+
+Каркас упражнений на чанках (D22, этап 7); детали и контракт — `docs/areas/exercises.md`.
+
+- `exercises.service.ts` — `seed()` (идемпотентный `upsert` рецептов по `key` из `recipes.seed.ts`, зовётся из `onModuleInit`; ошибка сида API не валит; `prompt_template` из БД не затирается, `enabled` в БД сильнее сида, лишние строки не удаляются), `daily()` (до 10 заданий: приоритет карточкам `learning`/`review`/`relearning`, затем свежие `new`; одна лексема — ≤2 задания; пустой словарь → `reason: 'no_lexemes'`), `attempt()` (сначала `replay()` по `attemptId`, затем пересборка набора за сегодня/дату из `startedAt` → эталон по `itemId`, мягкая проверка, построчная запись; гонка ловится по уникальному индексу)
+- `exercises.controller.ts` — `GET /api/exercises/daily`, `POST /api/exercises/attempt` (оба под `JwtAuthGuard` на контроллере)
+- `exercises.recipes.ts` — контракт: `EXERCISE_RENDERERS` (`mask`/`choice`/`typing`/`order`), `EXERCISE_MATERIALS` (`context_cloze`/`context_sentence`/`translation_to_text`), `ExerciseRecipeStep`, `ExerciseItem`/`ExerciseItemPrompt`/`ExerciseStepView`, `parseRecipeSteps()` (мусор в `steps_json` отбрасывает шаг, а не валит API), `isStepCorrect()` (для `order` — последовательность слов, остальное через `isAnswerCorrect()`), `EXERCISES_DAILY_MAX` = 10, `EXERCISES_PER_LEXEME_MAX` = 2
+- `exercises.build.ts` — чистые функции сборки: `seededRandom()`, `exerciseItemId()` (uuid-подобный хэш от `date|recipeKey|lexemeId|stepIndex`), `findWordInContext()`, `buildExerciseStep()`, `buildExerciseItem()` (`null` — рецепт пропускает лексему), `toPublicExerciseItem()` (срезает `expected`/`accept`), `isItemAnswerCorrect()`; `DEFAULT_OPTION_COUNT` = 4, `DEFAULT_CONTEXT_WORDS_MIN/MAX` = 4/12
+- `recipes.seed.ts` — 3 рецепта v1: `cloze_context` (`mask`), `order_sentence` (`order`), `translate_choice` (`choice`); `promptTemplate` в v1 `null`
+- `entities/exercise-recipe.entity.ts` — таблица `exercise_recipes` (`key` unique, `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`)
+- `entities/exercise-attempt.entity.ts` — таблица `exercise_attempts` (одна строка на задание попытки; `UQ_exercise_attempts_attempt_item` по `(attempt_id, item_id)` — идемпотентность; `expected` — эталон на момент ответа)
+- `dto/exercise.dto.ts` — `AttemptExerciseDto` (`attemptId` uuid, `startedAt?` ISO, `answers[]` 1..10), `ExerciseAnswerDto` (`itemId`, `answer?` ≤ `EXERCISE_ANSWER_MAX` = 300)
+- Миграция: `migrations/1797300000000-AddExercises.ts` (обе таблицы + индексы, сид в неё не входит)
+- Импорты: только `LexemeEntity` и `CardEntity` (на чтение); `LlmModule` не нужен — v1 детерминированный. Обратных зависимостей нет, модуль самодостаточный
+
 ### ThemeProfilesModule
 
 - `theme-profiles.service.ts` — `list()` (порядок `id ASC`, отдаёт `{ items, limit }`), `create()` (`THEME_PROFILE_LIMIT = 3` — счёт после `trim`, 4-й → `409 { code: 'PROFILE_LIMIT' }`), `update()` (`name?`/`settings?`, настройки сливаются с текущими), `remove()`; чужой/несуществующий id → `404 THEME_PROFILE_NOT_FOUND`; везде `where: { id, userId }` — изоляция по пользователю

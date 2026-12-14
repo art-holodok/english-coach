@@ -1,6 +1,37 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-14** — **цикл сочинений** (`05_essays_full_cycle`, этап 6: таблица
+> Обновлён: **2026-12-14** — **каркас упражнений, только бэкенд** (`06_exercises_scaffold_backend`,
+> этап 7, D22: рецепты-данные + дневной набор + проверка попытки).
+> Модель: две таблицы — `exercise_recipes` (рецепт = строка: `key` unique, `title_ru`,
+> `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`) и `exercise_attempts`
+> (одна строка на задание попытки: `attempt_id`, `item_id`, `recipe_key`, `lexeme_id`,
+> `answer`, `correct`, `expected`, `created_at`; `UQ_exercise_attempts_attempt_item` по
+> `(attempt_id, item_id)` — идемпотентность); миграция `1797300000000-AddExercises`.
+> Новый модуль `apps/backend/src/exercises/`: `exercises.recipes.ts` (контракт: примитивы
+> `mask`/`choice`/`typing`/`order`, материалы, схема шага, `parseRecipeSteps()`,
+> `isStepCorrect()`), `exercises.build.ts` (чистые функции сборки, сид
+> `date|recipeKey|lexemeId|stepIndex` → `itemId`), `exercises.service.ts` (сид рецептов
+> `upsert` по `key` при старте, сборка дня, проверка попытки), `recipes.seed.ts` (три
+> рецепта v1: `cloze_context`/`mask`, `order_sentence`/`order`, `translate_choice`/`choice`).
+> Ручки под JWT: `GET /api/exercises/daily` (`{ date, reason?: 'no_lexemes', items }` — ≤10
+> заданий, ≤2 на лексему, приоритет карточкам `learning`/`review`, **без правильных
+> ответов**, набор детерминирован по `date`) и `POST /api/exercises/attempt`
+> (`{ attemptId, startedAt?, answers[] }` → `{ results: [{ itemId, correct, expected }],
+> correct, total, percent }`; идемпотентно по `attemptId`; мягкая проверка — те же
+> `normalizeAnswer`/`isAnswerCorrect`, для `order` — последовательность слов). Дневной
+> набор в БД не хранится: пересобирается при попытке по дате из `startedAt`. Модель не
+> зовётся (v1 детерминированный). `/api/drills*` не тронут; фронт — задача 07, пункт
+> «Упражнения» в рейле пока с `soon: true`.
+> e2e: `exercises.spec.ts` (3 кейса, чистый API): 401, `/daily` без эталона, `attempt`
+> мягко и идемпотентно, `no_lexemes`. Доки: новый `areas/exercises.md` и
+> `areas/database-entities-exercises.md` (таблицы вынесены из `database-entities-learning.md`,
+> чтобы та осталась ≤ 300 строк); `areas/{backend-api-structure,backend-modules,database-structure,
+> database-entities,database-entities-learning}.md`, `testing.md`, `context-index.md`,
+> `tutor/10-decisions.md` (D22 — «Реализация»).
+> Код: `exercises/*`, `migrations/1797300000000-AddExercises.ts`,
+> `database/entities.ts`, `app.module.ts`.
+>
+> До этого, 2026-12-14 — **цикл сочинений** (`05_essays_full_cycle`, этап 6: таблица
 > `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
 > Модель: новая таблица `essays` (миграция `1797200000000-AddEssays`) — тема (`topic ≤200`,
 > `topic_source` `llm|manual`), текст целиком (`text ≤8000`, `word_count`), кэш статуса
@@ -119,7 +150,8 @@
 | Читалка, часть 3 — перевод предложения/абзаца (D31) | ✅ 2026-12-11 (`reader_sentence_paragraph_translation`): модуль `translation` + `POST /api/translate` (200, JWT), кэш `translations` (миграция `AddTranslations`, `sha256(kind + text + model)`, `cached: true` без токенов), модель `settings.llm.chat` с повтором на дефолтной при 404, промпт с защитой от инъекций; UI — «Перевести предложение» в поповере и «Перевести абзац» у абзаца + клиентский кэш сессии; e2e `reader-translation` (4 кейса), `reader-word-lookup` обновлена. **Принято живьём 2026-12-11:** 5,0 с свежий перевод, 77 мс `cached: true` на повторе |
 | Этап 3 «Лексика → карточки» — устойчивость моделей LLM | ✅ 2026-12-11 (`llm_chat_model_resilience`): дефолт общения = проверенный `nvidia/nemotron-3.5-super-vl:free`, из каталога убран `meta/muse-ember-1.1:free` (несовместим с `reasoning: false`) — вместо него `nvidia/nemotron-3.5-lightning:free`; в шлюзе `429` — один короткий повтор → следующая модель, кулдаун модели 60 с с перебором по полному списку при полном кулдауне; `GET /api/llm/health` — секция `catalog` (модели каталога, `inModels`/`cooling`) с точным пингом; e2e `llm-catalog-resilience` (2 кейса), пакет 20 тестов зелёный. Кулдаун проверяется живьём, не e2e |
 | Этап 6 «Сочинения» — цикл сочинений (D21/D26/D29) | ✅ 2026-12-14 (`05_essays_full_cycle`), **выложено на прод и принято живьём 2026-12-14** (миграции `AddReviewLlmRating`/`AddReviewClientEventId`/`AddEssays` накатились; тема по профилю, сочинение 133 слова → `reviewed` с 3 ошибками и отзывом, лексика с контекстом; SW на проде active, офлайн-перезагрузка `/cards` = 200): таблица `essays` + миграция `AddEssays` (перенос легаси-сочинений с сохранением `id = source_id`), модуль `essays` (`POST /api/essays/topic` — LLM + Zod, CRUD черновика, `submit` с порогом 30 слов и `force`, список/деталь с `errorCount` и подписями тем, физическое удаление, `lexeme-candidates`), статус считается из `distill_jobs` (колонка — кэш), общий `LexemeCandidatesService`, экраны `/essays` и `/essays/:id`, пункт «Сочинения» в рейле; e2e `essays` (14 кейсов) |
-| Этап 7 «Упражнения (чанки)» | 📋 заведён задачами (`tasks/index.md` → Todo): `06_exercises_scaffold_backend`, `07_exercises_screen_ui` |
+| Этап 7 «Упражнения (чанки)» — бэкенд (D22) | ✅ 2026-12-14 (`06_exercises_scaffold_backend`): таблицы `exercise_recipes` + `exercise_attempts` (миграция `AddExercises`), модуль `exercises` (сид 3 рецептов `upsert`-ом по `key`, `GET /api/exercises/daily` ≤10 заданий без эталона, `POST /api/exercises/attempt` с мягкой проверкой и идемпотентностью по `attemptId`), e2e `exercises` (3 кейса, API). Детали — `areas/exercises.md` |
+| Этап 7 «Упражнения (чанки)» — экран | 📋 `07_exercises_screen_ui` в Todo: экран `/exercises`, включение пункта «Упражнения» в рейле; опирается на контракт из `06` |
 | Этапы 8–9 | ⬜ не начаты, задачами не заведены
 
 Кроме оболочки есть **пять** рабочих разделов продукта — **«Чтение»** (`/reading`),
@@ -181,12 +213,12 @@ a по действию — перевод предложения или абз�
    Плюс фикс `scripts/design-check.mjs` (`65329a7`): логин через fetch внутри страницы, поэтому
    `--auth` работает на проде с `--resolve` (прод-приёмка `/essays` и `/cards` залогиненной —
    0 проблем, 0 критичных a11y).
-2. **Очередь задач (2026-12-14, `tasks/index.md` → Todo) — этап 7 «Упражнения (чанки)»:**
-   `06_exercises_scaffold_backend` (каркас data-driven: `exercise_recipes` + примитивы
-   `mask`/`choice`/`typing`/`order`, `GET /api/exercises/daily`, `POST /api/exercises/attempt`,
-   попытки в `exercise_attempts`) и `07_exercises_screen_ui` (экран `/exercises`, включение
-   пункта «Упражнения» в рейле); `07` нельзя начинать без контракта из `06`.
-   Задачи этапа 6 (`01…05`) — в `tasks/done/`.
+2. **Этап 7 «Упражнения (чанки)»:** бэкенд-каркас готов (`06_exercises_scaffold_backend`, 2026-12-14:
+   `exercise_recipes` + `exercise_attempts`, `GET /api/exercises/daily`, `POST /api/exercises/attempt`,
+   три рецепта в сиде, e2e `exercises`; детали — `docs/areas/exercises.md`).
+   Следующая — `07_exercises_screen_ui` (экран `/exercises` на примитивах
+   `mask`/`choice`/`typing`/`order`, включение пункта «Упражнения» в рейле); контракт
+   ответа и эталона уже закреплён бэкендом и e2e. Задачи этапа 6 (`01…05`) — в `tasks/done/`.
 3. **Дальше:** этап 8 «Планировщик» (план занятий, `streak`, дни без занятий, счётчик
    открытий владельцу) и этап 9 «Бэкапы + e2e» — задачами пока не заведены.
 4. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
@@ -283,5 +315,5 @@ LLM-трафик — только через прокси VPN-gateway (D27), Р�
 | Этапы, приёмка, вне скоупа | `40-scope.md` |
 | Риски, чек-листы, открытые вопросы, журнал | `50-risks-and-questions.md` |
 | Правила интерфейса | `../../DESIGN.md` |
-| Код: frontend / API / БД / auth / admin / env | `../areas/` (библиотека чтения — `../areas/books.md`, словарь/слово в контексте — `../areas/lexemes.md`, карточки — `../areas/cards.md`, занятия и профиль — `../areas/chat.md`, шлюз к LLM — `../areas/llm.md`, ошибки/прогресс/уровень — `../areas/errors.md`) |
+| Код: frontend / API / БД / auth / admin / env | `../areas/` (библиотека чтения — `../areas/books.md`, словарь/слово в контексте — `../areas/lexemes.md`, карточки — `../areas/cards.md`, занятия и профиль — `../areas/chat.md`, шлюз к LLM — `../areas/llm.md`, ошибки/прогресс/уровень — `../areas/errors.md`, сочинения — `../areas/essays.md`, упражнения — `../areas/exercises.md`) |
 | Тесты и проверки | `../testing.md` |

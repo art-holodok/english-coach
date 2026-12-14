@@ -106,3 +106,14 @@
 - `npm run test:e2e -- e2e/tests/exercises.spec.ts e2e/tests/progress-drills.spec.ts`.
 - Обновить `docs/areas/` (новый `docs/areas/exercises.md`, ссылки в `backend-api-structure.md`,
   `backend-modules.md`, `database-entities*.md`) — делает `docs-maintainer`.
+
+---
+
+## Реализация (batch, 2026-12-14)
+
+- **Что сделано**: модуль `apps/backend/src/exercises/` — сущности `exercise_recipes`/`exercise_attempts`, миграция `1797300000000-AddExercises`, сид трёх рецептов (`cloze_context`/`mask`, `order_sentence`/`order`, `translate_choice`/`choice`) с upsert по `key`; `GET /api/exercises/daily` (≤10 заданий, ≤2 на лексему, приоритет `learning`/`review`, `no_lexemes`, детерминированно по `date`+`lexemeId`, `itemId` — стабильный uuid-хэш, правильный ответ в API не отдаётся); `POST /api/exercises/attempt` (201) с мягкой проверкой через `normalizeAnswer`/`isAnswerCorrect`, идемпотентностью по `attemptId`, эталон пишется в `exercise_attempts.expected`; JWT-гард, 400 с русскими сообщениями на битый `attemptId`/`answers`/неизвестный `itemId`. `/api/drills*` не тронут.
+- **Файлы**: `apps/backend/src/exercises/**` (controller, module, service, build, recipes, recipes.seed, entities, dto), `apps/backend/src/migrations/1797300000000-AddExercises.ts`, `apps/backend/src/database/entities.ts`, `apps/backend/src/app.module.ts`, `e2e/tests/exercises.spec.ts`, `docs/areas/exercises.md`, `docs/areas/database-entities-exercises.md`, `docs/areas/backend-api-structure.md`, `docs/areas/backend-modules.md`, `docs/areas/database-entities*.md`, `docs/areas/database-structure.md`, `docs/testing.md`, `docs/context-index.md`, `docs/tutor/10-decisions.md`, `docs/tutor/90-state.md`.
+- **E2E**: `e2e/tests/exercises.spec.ts` — 3 теста зелено (API-стиль); регресс `e2e/tests/progress-drills.spec.ts` — 6 зелено.
+- **Docs**: обновлены (см. файлы выше).
+- **Коммит**: `86b9d08`.
+- **Проверка**: `npx tsc --noEmit` в `apps/backend` OK; миграция накатана на временной sqlite; e2e 9/9 зелено.

@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,7 +10,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule, LlmModule, ProfileModule, ChatModule, ErrorsModule, ThemeProfilesModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule, LlmModule, ProfileModule, ChatModule, ErrorsModule, EssaysModule, ExercisesModule, ThemeProfilesModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка; без S3 — локальный диск `data/uploads`) |
@@ -24,6 +24,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/chat/` | Занятия: `sessions`/`session_messages`, список/детали/переименование/мягкое удаление, `POST /api/sessions/:id/messages` — ответ модели потоком SSE; `PromptService` собирает промпт из профиля, `ChatLexemeExtractionService` — кандидаты в словарь из занятия (`POST /api/sessions/:id/lexeme-candidates`, читает `LexemeEntity` только для отметок «уже есть»/«было удалено») (JWT). Детали — `docs/areas/chat.md` |
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/essays/` | Сочинения (этап 6): `essays` (тема, текст, статус-кэш, `distill_job_id`, `hint`/`target_words`, `feedback`), `POST /api/essays/topic` (LLM + Zod, `purpose: 'essay_topic'`), CRUD черновика, `submit` (фоном через `DistillService.enqueueEssay`), `lexeme-candidates` (общий `LexemeCandidatesService`). Детали — `docs/areas/essays.md` |
+| `apps/backend/src/exercises/` | Упражнения на чанках (D22, этап 7): `exercise_recipes` (рецепт-данные, сид `upsert` при старте) и `exercise_attempts` (ответы построчно), `GET /api/exercises/daily` (≤10 заданий без правильных ответов, `no_lexemes` на пустом словаре), `POST /api/exercises/attempt` (мягкая проверка, `percent`, идемпотентность по `attemptId`). Детерминированно, без модели; `/api/drills*` не затронут. Детали — `docs/areas/exercises.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/translation/` | Перевод предложения/абзаца в читалке (D31): `POST /api/translate` под JWT, кэш `translations` (`sha256(kind + text + model)`), модель — `settings.llm.chat`, `purpose: 'translate'`. Детали — `docs/areas/llm.md` §«Перевод фрагмента» |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
@@ -320,6 +321,26 @@ feedback, errors: [{ topicCode, excerpt, correction, confidence }] }`. В FSRS �
 
 `status` (`draft`/`submitted`/`reviewed`/`failed`) на чтении вычисляется из
 `distill_jobs` (истина), колонка `essays.status` — кэш для списка.
+
+### Exercises
+
+Упражнения на чанках (D22, этап 7). Все ручки под JWT: задания собираются из личной
+лексики владельца, попытка пишет историю ответов. Детали (рецепты-данные, примитивы
+`mask`/`choice`/`typing`/`order`, детерминизм набора, мягкая проверка) —
+**`docs/areas/exercises.md`**. Мини-отработки ошибок `GET/POST /api/drills*` —
+отдельная фича (`docs/areas/errors.md`) и этой задачей не тронуты.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| GET | `/api/exercises/daily` | JWT | `{ date, reason?: 'no_lexemes', items: [{ itemId, recipeKey, renderer, lexemeId, prompt, steps }] }` — ≤10 заданий, ≤2 на лексему, **без правильных ответов**; пустой словарь → `items: []` и `reason: 'no_lexemes'` (не 500) |
+| POST | `/api/exercises/attempt` | JWT | `{ attemptId, startedAt?, answers: [{ itemId, answer? }] }` → `{ results: [{ itemId, correct, expected }], correct, total, percent }`; идемпотентна по `attemptId` (повтор отдаёт записанный разбор) |
+
+Проверка мягкая — те же правила, что у мини-отработок (`normalizeAnswer` /
+`isAnswerCorrect` из `errors/drill-recipe.ts`: регистр, лишние пробелы, финальная
+пунктуация не ошибка); для `order` сравнивается последовательность слов. Ошибки —
+400 с русским текстом (битый `attemptId`, `answers` не массив/пуст, неизвестный
+`itemId` из набора дня, `answer` > 300), 401 — без JWT. Дневной набор в БД не
+хранится: он пересобирается по `date` + рецепт + лексема, `itemId` — ключ.
 
 ### Theme Profiles
 

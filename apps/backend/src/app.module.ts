@@ -16,6 +16,7 @@ import { ProfileModule } from './profile/profile.module';
 import { ChatModule } from './chat/chat.module';
 import { ErrorsModule } from './errors/errors.module';
 import { EssaysModule } from './essays/essays.module';
+import { ExercisesModule } from './exercises/exercises.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
 import { UsersService } from './users/users.service';
@@ -41,6 +42,10 @@ import { UsersService } from './users/users.service';
     // Сочинения (этап 6): тема, черновик, разбор через `distill_jobs`, лексика
     // из текста. Импортирует `ErrorsModule`, обратной зависимости нет.
     EssaysModule,
+    // Упражнения на чанках (D22, этап 7): рецепты-данные, дневной набор на
+    // текущей лексике и проверка попытки. Самодостаточный модуль, другие
+    // модули его не импортируют (в отличие от `ErrorsModule`/`EssaysModule`).
+    ExercisesModule,
     ThemeProfilesModule,
     TranslationModule,
   ],

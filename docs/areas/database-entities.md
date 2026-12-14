@@ -147,8 +147,10 @@ source_offset, text)`: повторный тап по тому же слову �
 | llm_rating | varchar(16) | nullable — что предложила модель в продуктивном режиме (D26); `rating` остаётся итоговой оценкой владельца (`migrations/1797000000000-AddReviewLlmRating.ts`) |
 | client_event_id | varchar(64) | nullable, уникальный индекс `UQ_reviews_client_event_id` — ключ идемпотентности офлайн-события (uuid с клиента, D23); `NULL` у онлайн-оценок и не конфликтует в уникальном индексе (`migrations/1797100000000-AddReviewClientEventId.ts`) |
 
-## Занятия, ошибки и служебные таблицы
+## Занятия, ошибки, упражнения и служебные таблицы
 
 `settings`, `llm_calls`, `learner_profile`, `sessions`/`session_messages` и таблицы
 учёта ошибок (D29) — в **`database-entities-learning.md`**: они описывают занятия,
-прогресс и уровень, а не библиотеку/словарь.
+прогресс и уровень, а не библиотеку/словарь. Упражнения на чанках (D22: `exercise_recipes`,
+`exercise_attempts`) — **`database-entities-exercises.md`**; контракт —
+`docs/areas/exercises.md`.

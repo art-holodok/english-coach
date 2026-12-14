@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`, `AddEssays`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`, `AddEssays`, `AddExercises`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -88,6 +88,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1797000000000-AddReviewLlmRating.ts` — `reviews.llm_rating` varchar(16) nullable (предложение модели в продукции, D26) + `IDX_reviews_mode_reviewed_at` (`mode`, `reviewed_at`) для дневного лимита `cards.productionPerDay`. Диалект-агностик (`ALTER TABLE ADD COLUMN` в обеих ветках).
 - `1797100000000-AddReviewClientEventId.ts` — `reviews.client_event_id` varchar(64) nullable + уникальный индекс `UQ_reviews_client_event_id` (идемпотентность офлайн-пачек, D23). SQLite не умеет `UNIQUE` в `ADD COLUMN`, поэтому уникальность — отдельным индексом.
 - `1797200000000-AddEssays.ts` — таблица `essays` (+ `IDX_essays_created_at`, `IDX_essays_status`) — сочинения (этап 6). Колонки — `database-entities-learning.md` §Essay, семантика — `docs/areas/essays.md`. В `up` есть **данные**: легаси-сочинения из `distill_jobs` (`source = 'essay'`) переносятся с сохранением `id = source_id` (иначе ошибки старого сочинения попали бы в чужую карточку); в postgres после переноса двигается последовательность (`setval`), в SQLite `AUTOINCREMENT` учитывает явные вставки сам. `down` снимает индексы и таблицу (перенесённые строки не возвращаются в `distill_jobs`).
+- `1797300000000-AddExercises.ts` — `exercise_recipes` (`key` unique `UQ_exercise_recipes_key`, `title_ru`, `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`) и `exercise_attempts` (`UQ_exercise_attempts_attempt_item` по `(attempt_id, item_id)`, `IDX_exercise_attempts_attempt_id`, `IDX_exercise_attempts_created_at`) — упражнения на чанках (D22, этап 7). Сид рецептов в миграцию не входит (его делает `ExercisesService.onModuleInit`). Диалект-агностик, `down` снимает индексы и таблицы. Колонки — `database-entities-exercises.md` §ExerciseRecipe/§ExerciseAttempt, семантика — `docs/areas/exercises.md`.
 
 ## Seeding
 

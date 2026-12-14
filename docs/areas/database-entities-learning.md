@@ -2,8 +2,10 @@
 
 Вторая половина схемы: настройки, вызовы LLM, кэш переводов, профиль ученика,
 занятия и учёт ошибок/прогресса (D29). Библиотека, словарь и карточки —
-**`database-entities.md`**; режимы БД и миграции — `database-structure.md`;
-семантика модулей — `docs/areas/<module>.md` (`chat.md`, `errors.md`, `llm.md`).
+**`database-entities.md`**; упражнения на чанках (D22: `exercise_recipes`,
+`exercise_attempts`) — **`database-entities-exercises.md`**; режимы БД и миграции —
+`database-structure.md`; семантика модулей — `docs/areas/<module>.md` (`chat.md`,
+`errors.md`, `llm.md`, `exercises.md`).
 
 ## Setting
 

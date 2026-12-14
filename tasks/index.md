@@ -6,8 +6,7 @@
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
 <!-- Этап 7 «Упражнения (чанки)» (D22): 06 — каркас рецептов и ручки (бэкенд), 07 — экран /exercises (фронтенд). 07 нельзя начинать без контракта из 06. -->
 
-1. [06_exercises_scaffold_backend.md](todo/06_exercises_scaffold_backend.md) — упражнения на чанках, бэкенд: рецепты-данные (`exercise_recipes`) + 3 примитива (`mask`/`choice`/`typing`/`order`), `GET /api/exercises/daily` по текущей лексике, `POST /api/exercises/attempt` с мягкой проверкой, попытки в `exercise_attempts`
-2. [07_exercises_screen_ui.md](todo/07_exercises_screen_ui.md) — упражнения на чанках, фронтенд: раздел «Упражнения» в рейле, экран `/exercises`, рендереры примитивов, прохождение набора, итог дня, пустые состояния
+1. [07_exercises_screen_ui.md](todo/07_exercises_screen_ui.md) — упражнения на чанках, фронтенд: раздел «Упражнения» в рейле, экран `/exercises`, рендереры примитивов, прохождение набора, итог дня, пустые состояния
 
 <!-- Следующий этап (не заведён задачей): 8 «Планировщик» — план занятий, streak, дни без занятий. -->
 
@@ -21,6 +20,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [06_exercises_scaffold_backend.md](done/06_exercises_scaffold_backend.md) — этап 7: упражнения на чанках, бэкенд — рецепты-данные `exercise_recipes` + примитивы `mask`/`choice`/`typing`/`order`, `GET /api/exercises/daily`, `POST /api/exercises/attempt` с мягкой проверкой, попытки в `exercise_attempts` (2026-12-14)
 
 - [05_essays_full_cycle.md](done/05_essays_full_cycle.md) — этап 6: таблица `essays` и модуль `/api/essays`, тема от репетитора по профилю, разбор через дистилляцию, экран `/essays`, слова из сочинения в карточки (2026-12-13)
 - [04_offline_review_snapshot_outbox.md](done/04_offline_review_snapshot_outbox.md) — офлайн-повторения (D23): `GET /api/cards/snapshot`, IndexedDB-снимок и outbox, `POST /api/reviews/batch` с `clientEventId`, сервис-воркер (2026-12-13)

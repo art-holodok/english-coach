@@ -20,6 +20,8 @@ import { DrillAttemptEntity } from '../errors/entities/drill-attempt.entity';
 import { ThemeProfileEntity } from '../theme-profiles/entities/theme-profile.entity';
 import { TranslationEntity } from '../translation/entities/translation.entity';
 import { EssayEntity } from '../essays/entities/essay.entity';
+import { ExerciseRecipeEntity } from '../exercises/entities/exercise-recipe.entity';
+import { ExerciseAttemptEntity } from '../exercises/entities/exercise-attempt.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -56,4 +58,9 @@ export const ENTITIES = [
   // Сочинения (этап 6): текст владельца, тема, статус разбора и отзыв модели.
   // Ошибки сочинения живут в `error_events` (`source = 'essay'`).
   EssayEntity,
+  // Упражнения на чанках (D22, этап 7): рецепты-данные (`steps_json` + рендерер
+  // из набора примитивов) и история ответов построчно (идемпотентность по
+  // `(attempt_id, item_id)`).
+  ExerciseRecipeEntity,
+  ExerciseAttemptEntity,
 ];
