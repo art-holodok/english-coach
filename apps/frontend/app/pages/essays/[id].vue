@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { formatDateTime } from '~/utils/datetime';
@@ -50,6 +51,10 @@ const route = useRoute();
 const router = useRouter();
 const api = useApi();
 const toast = useToast();
+
+// Активное время на экране — для «Плана» (этап 8.1): минуты рядом с баллами
+// сочинения. Вызов до первых `await` (композабл вешает `onMounted`).
+useActivityTime('essays');
 
 const essayId = Number(route.params.id);
 if (!Number.isInteger(essayId) || essayId <= 0) {

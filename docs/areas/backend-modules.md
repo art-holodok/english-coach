@@ -70,11 +70,12 @@
 
 ### SettingsModule
 
-- `settings.service.ts` — `get()`/`getCards()`/`getChat()`/`getDrills()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200), `markDrillDone()` (пишет `drills.last[topic] = YYYY-MM-DD`, зовётся только сервером), `todayDate()` (часовой пояс экранов)
+- `settings.service.ts` — `get()`/`getCards()`/`getChat()`/`getDrills()`/`getPlanner()`/`savePlanner()` (дефолты поверх сохранённого, битое значение → дефолт), `update()` (частично, только известные ключи; границы 1..200), `markDrillDone()` (пишет `drills.last[topic] = YYYY-MM-DD`, зовётся только сервером), `todayDate()` (часовой пояс экранов)
 - `settings.controller.ts` — `/api/settings` (JWT)
 - `dto/update-settings.dto.ts` — `{ cards?: { newPerDay?: number, productionPerDay?: number }, chat?: { coaching?: boolean } }`; `drills` намеренно нет — клиент отметки не правит
 - `entities/setting.entity.ts` — таблица `settings` (`key` unique, `value_json`)
-- Сервис экспортируется: его читают `CardsModule` (дневной лимит), `ChatModule` (тумблер `chat.coaching` при сборке промпта) и `ErrorsModule` (отметка `drills.last`)
+- Секция `planner` — цель «Плана» (`{ dailyIntensity, mix }`, границы `PLANNER_DAILY_INTENSITY_MIN/MAX` = 0..500, `PLANNER_MIX_TOTAL` = 100); её читает и пишет `PlannerModule` (`savePlanner()`), из `PATCH /api/settings` она намеренно исключена (своя проверка суммы микса)
+- Сервис экспортируется: его читают `CardsModule` (дневной лимит), `ChatModule` (тумблер `chat.coaching` при сборке промпта), `ErrorsModule` (отметка `drills.last`) и `PlannerModule` (цель «Плана»)
 
 ### ProfileModule / ChatModule
 
@@ -131,6 +132,19 @@
 - `entities/theme-profile.entity.ts` — таблица `theme_profiles` (`user_id` FK → `user` CASCADE, индекс `IDX_theme_profiles_user_id`, `name` varchar(40), `settings_json` text)
 - Миграция: `migrations/1796800000000-AddThemeProfiles.ts`
 - Профили не трогают `files`: фото (`settings.photo = { fileId, url }`) при удалении профиля остаётся
+
+### PlannerModule
+
+«План» — этап 8.1 (`08.1_planner_activity`); семантика и экран — `docs/areas/planner.md`.
+
+- `planner.intensity.ts` — **чистые функции без БД**: веса (`REVIEW_POINTS` self/choice 1, production 3; `EXERCISE_ITEM_POINTS` 2; `DRILL_ATTEMPT_POINTS` 2; `CHAT_MESSAGE_POINTS` 1; `ESSAY_POINT_PER_WORD` 0.15 + `ESSAY_MIN_POINTS` 3 / `ESSAY_MAX_POINTS` 30), `PLANNER_MODULES` (`cards|exercises|essays|chat|drills`), `PLANNER_MIX_MODULES` (`cards|exercises|essays|chat`), `dayIntensity()`, `roundIntensity()` (до десятых), `addDays()`/`diffDays()`/`lastDates()` (календарные дни `YYYY-MM-DD`, арифметика в UTC-полночь), `computeStreak()`, `computeDaysWithoutStudy()`
+- `planner.service.ts` — `getStats()` (пять коротких SQL-агрегатов параллельно + `SettingsService.getPlanner()` + `AppOpensService.getStats()`; `date(col, 'localtime')`, «сегодня» — `SELECT date('now','localtime')`), `addTime()` (`INSERT ... ON CONFLICT (day, module) DO UPDATE` — секунды складывает БД), `getGoal()`, `updateGoal()` (частичное наложение на сохранённое, сумма микса `0` или `100`, иначе `400 planner_mix_sum`)
+- `planner.controller.ts` — `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal` (JWT на контроллере)
+- `dto/add-time.dto.ts` — `AddTimeDto` (`module` из `PLANNER_MODULES`, `seconds` целое 1..3600)
+- `dto/update-goal.dto.ts` — `UpdatePlannerGoalDto` (`dailyIntensity?` 0..500, `mix?` — `PlannerMixDto`, доли по 0..100)
+- `entities/activity-time.entity.ts` — таблица `planner_activity_time` (`day`, `module`, `seconds`, `updated_at`; `UQ_planner_activity_time_day_module`)
+- Миграция: `migrations/1797400000000-AddPlanner.ts` (таблица + уникальный индекс; `planner_items` не заводится)
+- Импорты: `SettingsModule` (цель), `AppOpensModule` (счётчик открытий, D25). Таблицы модулей читаются агрегатами напрямую — своих сущностей у них не дублируем; обратных зависимостей нет
 
 ### AppOpensModule
 

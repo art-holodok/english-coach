@@ -22,6 +22,7 @@ import type { CardOption, ProductionGrade, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
 import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
+import type { PlannerDay, PlannerGoal } from '~/utils/planner';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
@@ -571,6 +572,37 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
   { label: 'Не найдено', state: 'notfound', note: '«не найдено», а не пустой поповер' },
   { label: 'Ошибка', state: 'error', note: 'UAlert + кнопка «Повторить»' },
 ];
+
+/* ── «План»: недельный график с двумя показателями (этап 8.1) ─────────────
+   Демо-неделя: пустой день, ровные дни и всплеск — видно и «нули», и разницу
+   масштабов двух метрик (у каждой своя шкала). На витрине ничего не считается
+   и никуда не уходит: компонент — только представление, данные — проп `days`. */
+const demoPlanDays: PlannerDay[] = [
+  { date: '2026-12-09', intensity: 0, seconds: 0, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 } },
+  { date: '2026-12-10', intensity: 18, seconds: 660, byModule: { cards: 10, exercises: 0, essays: 0, chat: 8, drills: 0 } },
+  { date: '2026-12-11', intensity: 34.5, seconds: 1320, byModule: { cards: 12, exercises: 10, essays: 4.5, chat: 8, drills: 0 } },
+  { date: '2026-12-12', intensity: 8, seconds: 300, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 8 } },
+  { date: '2026-12-13', intensity: 52, seconds: 1980, byModule: { cards: 22, exercises: 20, essays: 10, chat: 0, drills: 0 } },
+  { date: '2026-12-14', intensity: 12, seconds: 420, byModule: { cards: 4, exercises: 0, essays: 0, chat: 0, drills: 8 } },
+  { date: '2026-12-15', intensity: 26, seconds: 900, byModule: { cards: 6, exercises: 10, essays: 0, chat: 10, drills: 0 } },
+];
+
+const demoPlanEmptyDays: PlannerDay[] = demoPlanDays.map((day) => ({
+  ...day,
+  intensity: 0,
+  seconds: 0,
+  byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 },
+}));
+
+/** Цель для витрины: форма в режиме `demo` ничего не отправляет на сервер. */
+const demoPlanGoal: PlannerGoal = {
+  dailyIntensity: 60,
+  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+};
+const demoPlanNoGoal: PlannerGoal = {
+  dailyIntensity: 0,
+  mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+};
 </script>
 
 <template>
@@ -1646,6 +1678,64 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
           <p class="text-sm text-muted">
             Эталон и вердикт показываются только после проверки; ошибка — не «двойка»: слово
             нейтральное, рядом правильный вариант и ответ владельца.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- «План»: недельный график с двумя показателями (этап 8.1) -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">План</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Недельный график раздела «План»: у каждого дня <b>два показателя</b> — интенсивность
+        (баллы усилия, акцент) и время (минуты, нейтральный <code class="font-mono text-xs">bg-accented</code>).
+        У каждой метрики своя шкала: общего курса «балл ↔ минута» нет, поэтому точные числа
+        всегда подписаны словами — в сводке сверху и в
+        <code class="font-mono text-xs">aria-label</code> графика
+        (<code class="font-mono text-xs">role="img"</code>). Сегодня — последний столбик
+        ряда: полная роль акцента и выделенная подпись дня. Нулевой день — видимая точка
+        6 %, а не пустое место.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Неделя с активностью</p>
+          <PlanWeekIntensity :days="demoPlanDays" />
+          <p class="text-sm text-muted">
+            Столбики — доли от максимума своей метрики за неделю. Высота подписана
+            дважды: числом в сводке и в <code class="font-mono text-xs">aria-label</code>.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Неделя без активности и загрузка</p>
+          <PlanWeekIntensity :days="demoPlanEmptyDays" />
+          <PlanWeekIntensity :days="[]" loading />
+          <p class="text-sm text-muted">
+            Пустая неделя — честные нули и подсказка словами, а не пустой экран. Скелетон
+            той же формы, что и график: при загрузке экран не «прыгает».
+          </p>
+        </div>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Форма цели: цель задана</p>
+          <PlanGoalForm :goal="demoPlanGoal" demo />
+          <p class="text-sm text-muted">
+            Поля <code class="font-mono text-xs">size="lg"</code> с описанием (баллы — это усилие,
+            а не оценка), кнопка-пилюля одна на экран (акцент). На витрине сохранение не
+            отправляется: показывается состояние «Цель сохранена».
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Форма цели: цель не задана</p>
+          <PlanGoalForm :goal="demoPlanNoGoal" demo />
+          <p class="text-sm text-muted">
+            Ноль — «цель не задана»: экран «План» тогда показывает факт без процентов,
+            а не пустую полосу прогресса. Сумма долей — 0 или 100 %: другая сумма
+            подсвечивается текстом ошибки у полей (и отвергается сервером).
           </p>
         </div>
       </div>

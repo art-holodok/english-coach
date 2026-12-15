@@ -19,6 +19,7 @@ import { EssaysModule } from './essays/essays.module';
 import { ExercisesModule } from './exercises/exercises.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
+import { PlannerModule } from './planner/planner.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -48,6 +49,10 @@ import { UsersService } from './users/users.service';
     ExercisesModule,
     ThemeProfilesModule,
     TranslationModule,
+    // «План» (этап 8.1): интенсивность и время по модулям, цель и streak.
+    // Читает таблицы модулей агрегатами и секцию `settings.planner`; сам
+    // другие модули не импортируют.
+    PlannerModule,
   ],
 })
 export class AppModule implements OnModuleInit {

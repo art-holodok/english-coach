@@ -1,6 +1,24 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-14** — **решение владельца D32 (раздел «Упражнения»)**. Текущий
+> Обновлён: **2026-12-14** — **этап 8.1 «Планировщик»: интенсивность и время, цель, экран `/plan`**
+> (`08.1_planner_activity`, D33). Интенсивность (баллы усилия) сервер считает из уже
+> существующих таблиц модулей (`planner/planner.intensity.ts`: карточка `self`/`choice` 1,
+> `production` 3, задание упражнения 2, попытка отработки 2, реплика ученика 1, сочинение
+> 0.15 за слово с полом 3 и потолком 30; вес не зависит от правильности ответа). Время
+> действий измеряет клиент (`useActivityTime`: видимая вкладка, без простоя >60 с, флаш не
+> чаще раза в 30 с и на уходе через `sendBeacon`, буфер 1800 с, офлайн — сброс) и присылает
+> в новую таблицу `planner_activity_time` (миграция `1797400000000-AddPlanner`, агрегат
+> «день + модуль»). Ручки под JWT: `GET /api/planner/stats` (сегодня, 7 дней с `byModule`,
+> `streak`, `daysWithoutStudy`, `opens` D25 отдельной строкой), `POST /api/planner/time`,
+> `GET/PATCH /api/planner/goal`. Цель — секция `settings.planner` (`dailyIntensity` 0..500,
+> `0` = не задана; `mix` по 4 модулям, сумма 0 или 100), `planner_items` не заводится.
+> Фронт: `/plan` (`pages/plan/index.vue`: Сегодня / Итоги / Неделя / Микс / Цель, скелетон,
+> ошибка + «Повторить», «Пока тихо»), `components/plan/{WeekIntensity,GoalForm}.vue`,
+> `utils/planner.ts`; пункт «План» в рейле включён (`soon` снят) — все 8 разделов активны;
+> секция «План» на витрине `/design`. e2e: `planner` (API) и `planner-ui` (UI на стабах),
+> `/plan` добавлен в `page-titles` и `shell-rail`. Детали — `areas/planner.md`.
+>
+> До этого, 2026-12-14 — **решение владельца D32 (раздел «Упражнения»)**. Текущий
 > `/exercises` (дневной набор на примитивах, D22) переезжает в «Карточки» как
 > интерактивные режимы повторения; «Упражнения» становятся библиотекой интерактивных
 > учебниковых упражнений (Мёрфи) с последующим конструктором сценария и ИИ-проверкой
@@ -27,118 +45,11 @@
 > `utils/exercises.ts`, `utils/app-nav.ts`, `app.config.ts`, `pages/design.vue`; доки —
 > `areas/exercises.md`, `areas/frontend-structure.md`, `testing.md`, `DESIGN.md` §8.
 >
-> До этого, 2026-12-14 — **каркас упражнений, только бэкенд** (`06_exercises_scaffold_backend`,
-> этап 7, D22: рецепты-данные + дневной набор + проверка попытки).
-> Модель: две таблицы — `exercise_recipes` (рецепт = строка: `key` unique, `title_ru`,
-> `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`) и `exercise_attempts`
-> (одна строка на задание попытки: `attempt_id`, `item_id`, `recipe_key`, `lexeme_id`,
-> `answer`, `correct`, `expected`, `created_at`; `UQ_exercise_attempts_attempt_item` по
-> `(attempt_id, item_id)` — идемпотентность); миграция `1797300000000-AddExercises`.
-> Новый модуль `apps/backend/src/exercises/`: `exercises.recipes.ts` (контракт: примитивы
-> `mask`/`choice`/`typing`/`order`, материалы, схема шага, `parseRecipeSteps()`,
-> `isStepCorrect()`), `exercises.build.ts` (чистые функции сборки, сид
-> `date|recipeKey|lexemeId|stepIndex` → `itemId`), `exercises.service.ts` (сид рецептов
-> `upsert` по `key` при старте, сборка дня, проверка попытки), `recipes.seed.ts` (три
-> рецепта v1: `cloze_context`/`mask`, `order_sentence`/`order`, `translate_choice`/`choice`).
-> Ручки под JWT: `GET /api/exercises/daily` (`{ date, reason?: 'no_lexemes', items }` — ≤10
-> заданий, ≤2 на лексему, приоритет карточкам `learning`/`review`, **без правильных
-> ответов**, набор детерминирован по `date`) и `POST /api/exercises/attempt`
-> (`{ attemptId, startedAt?, answers[] }` → `{ results: [{ itemId, correct, expected }],
-> correct, total, percent }`; идемпотентно по `attemptId`; мягкая проверка — те же
-> `normalizeAnswer`/`isAnswerCorrect`, для `order` — последовательность слов). Дневной
-> набор в БД не хранится: пересобирается при попытке по дате из `startedAt`. Модель не
-> зовётся (v1 детерминированный). `/api/drills*` не тронут; фронт — задача 07
-> (`07_exercises_screen_ui`, см. выше).
-> e2e: `exercises.spec.ts` (3 кейса, чистый API): 401, `/daily` без эталона, `attempt`
-> мягко и идемпотентно, `no_lexemes`. Доки: новый `areas/exercises.md` и
-> `areas/database-entities-exercises.md` (таблицы вынесены из `database-entities-learning.md`,
-> чтобы та осталась ≤ 300 строк); `areas/{backend-api-structure,backend-modules,database-structure,
-> database-entities,database-entities-learning}.md`, `testing.md`, `context-index.md`,
-> `tutor/10-decisions.md` (D22 — «Реализация»).
-> Код: `exercises/*`, `migrations/1797300000000-AddExercises.ts`,
-> `database/entities.ts`, `app.module.ts`.
->
-> До этого, 2026-12-14 — **цикл сочинений** (`05_essays_full_cycle`, этап 6: таблица
-> `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
-> Модель: новая таблица `essays` (миграция `1797200000000-AddEssays`) — тема (`topic ≤200`,
-> `topic_source` `llm|manual`), текст целиком (`text ≤8000`, `word_count`), кэш статуса
-> (`draft|submitted|reviewed|failed`), ссылка на задачу разбора `distill_job_id`,
-> контекст задания (`hint`, `target_words` 80–150) и `feedback` модели. Миграция переносит
-> легаси-сочинения из `distill_jobs` с сохранением `id = source_id` (иначе ошибки старого
-> сочинения попали бы в чужую карточку), в postgres двигает последовательность.
-> Новый модуль `apps/backend/src/essays/`: `POST /api/essays/topic` (профиль + «темы в
-> фокусе» + последние темы, `LlmService.json` + Zod, `purpose: 'essay_topic'`, повтор на
-> дефолтной модели при 404; без модели — честная деградация `503`/`429`/`502`), `POST
-> /api/essays`, `PATCH /api/essays/:id` (только `draft`, иначе `409 essay_not_draft`),
-> `POST /api/essays/:id/submit` (<30 слов → `400 essay_too_short`, `reviewed` без `force` →
-> `409 essay_already_reviewed`, `{ force: true }` — новый разбор, `failed` — повтор,
-> `pending` идемпотентен), `GET /api/essays` (список с `errorCount` и листанием), `GET
-> /api/essays/:id` (текст, ошибки `error_events` `source='essay'` с подписями тем,
-> `feedback`, `failure` русским текстом, `canRetry`), `DELETE` (физическое — уносит задачу
-> и события), `POST /api/essays/:id/lexeme-candidates`. Статус на чтении считается из
-> `distill_jobs` (истина), колонка — кэш; `DistillService.enqueueEssay`/`reenqueueEssay`,
-> `applyEssayOutcome()` (статус + `feedback`), `resetFailedEssays()` на старте;
-> `POST /api/progress/essay` остаётся для совместимости и теперь тоже пишет в `essays`.
-> Извлечение лексики вынесено в общий `lexemes/lexeme-candidates.service.ts`
-> (`source: 'session' | 'essay'`) — промпты не дублируются.
-> Фронт: `/essays` (список, статусы, пустое состояние) и `/essays/:id` (тема + подсказка +
-> `targetWords`, `UTextarea` ≤8000 со счётчиком, автосохранение черновика debounce 1,5 с
-> только для `draft`, «Отправить на разбор» + `Cmd/Ctrl+Enter` + подтверждение <30 слов,
-> опрос статуса раз в 4 с до `reviewed`/`failed` со стопом при уходе и лимитом 30 попыток,
-> блок «тема · было → надо» + `feedback`, `failed` → «Попробовать снова», `reviewed` →
-> «Разобрать снова» с `force`, удаление с подтверждением); общий диалог лексики
-> `components/lexemes/ExtractionDialog.vue` (занятие — тонкая обёртка, источник в
-> `ChatLexemeCandidates`); пункт «Сочинения» в рейле сразу после «Занятий»
-> (`app/utils/app-nav.ts`). Исправлен SSR-баг `setInterval` в immediate-вотчере статуса
-> (таймеры — только при `import.meta.client`).
-> e2e: новая `essays.spec.ts` (14 кейсов: 11 API + 3 UI; 2 модельных скипаются без фейкового
-> LLM), `helpers/fake-llm.ts` расширен сценариями `essay-topic`, `extraction`,
-> `essay-distill`. Грабли — в `testing.md`: `waitForLoadState('networkidle')` в dev не
-> наступает никогда из-за HMR-websocket Vite — ждать `waitForHydration`; `page.route` видит
-> только клиентские запросы, поэтому список открывается `goto`, а сочинение — кликом по строке.
-> Доки: новый `areas/essays.md`; `areas/{backend-api-structure,backend-modules,errors,lexemes,llm,
-> database-structure,database-entities-learning,frontend-structure,chat}.md`, `testing.md`,
-> `context-index.md`, `agents.md`, `tutor/10-decisions.md` (D29), `DESIGN.md` не менялся.
-> Код: `essays/{essays.controller,essays.service,essays.module}.ts`, `essays/{dto,prompts,entities}/`,
-> `essay.limits.ts`, `lexemes/lexeme-candidates.service.ts`, `errors/{distill.service,progress.controller}.ts`,
-> миграция; `app/pages/essays/{index,[id]}.vue`, `app/components/essays/*`,
-> `app/components/lexemes/ExtractionDialog.vue`, `app/utils/{essays,app-nav}.ts`.
->
-> До этого, 2026-12-13 — **офлайн-повторения** (`04_offline_review_snapshot_outbox`, этап 5, D23).
-> Снимок due-карточек: `GET /api/cards/snapshot` (JWT) — `{ generatedAt, newPerDay, cards: [{ id,
-> direction, front, back, choices? }] }`, только узнавание, ≤ `QUEUE_LIMIT`, строится из `queue()`
-> без `srsJson`/`state`/`options`. Идемпотентность: колонка `reviews.client_event_id` (nullable,
-> уникальный индекс, миграция `1797100000000-AddReviewClientEventId`) + `clientEventId?` в обычном `POST
-> /api/reviews` (два механизма: ключ и прежнее окно 5 с — для двух оценок одной карточки подряд окно
-> не применяется). Пачка: `POST /api/reviews/batch` (≤50 событий, последовательно в одной транзакции,
-> всегда `200 { applied, skipped }`, reasons — `duplicate`/`card_not_found`; 51 событие → `400
-> invalid_batch`). Фронт: `utils/offline-cards.ts` (IndexedDB без библиотек — снимок с `version` =
-> `buildId` и outbox `{ clientEventId, cardId, rating, mode, answeredAt }`, мягкая деградация),
-> `composables/useReviewOutbox.ts` (пачки ≤50 по `answeredAt`, backoff 2→5→15→30→60 с, при `5xx` события
-> не теряются, после успеха — один `GET /api/cards/queue`), `useOnline.ts` + `plugins/online.client.ts`
-> (`useState('online')`). Экран `/cards`: снимок пишется при каждом успешном онлайн-ответе очереди
-> (включая холодную SSR-загрузку — через `onMounted`), офлайн-ветки — баннер «Оценки сохранятся и
-> отправятся…», «N оценок ждут связи», «Сначала откройте повторение с интернетом…», «На сегодня всё
-> повторено», «Оценки не отправились» + «Отправить снова»; продукция офлайн недоступна с кнопками
-> возврата. Оболочка: `public/sw.js` кэширует app-shell и `/cards`, версия кэша — `?v=<buildId>` из
-> `plugins/pwa.client.ts`, `/api/**` не кэшируется, регистрация только в проде; `manifest.webmanifest`
-> и `/sw.js` — `no-cache`.
-> e2e: новая `cards-offline.spec.ts` (5 кейсов: 3 API + 2 UI), прогон — 18 passed / 4 skipped / 0 failed
-> (кейс оболочки честно пропускается в dev — там воркер не регистрируется). Грабли стенда в
-> `testing.md`: без `NO_PROXY='localhost,127.0.0.1,::1'` dev-прокси nitro ломает API (`502` на
-> `/api/auth/login`); офлайн в dev проверяется программной эмуляцией (`context.setOffline`), а не
-> DevTools Offline.
-> Доки: новый `areas/cards-offline.md`; `areas/{cards,backend-api-structure,database-entities,database-structure,frontend-structure}.md`,
-> `testing.md`, `context-index.md`, `tutor/10-decisions.md` (D23).
-> Код: `cards/{cards.controller,cards.service}.ts`, `cards/dto/{create-review,review-batch}.dto.ts`,
-> `cards/entities/review.entity.ts`, миграция; `app/utils/offline-cards.ts`,
-> `app/composables/{useReviewOutbox,useOnline}.ts`, `app/plugins/{online,pwa}.client.ts`,
-> `app/pages/cards/index.vue`, `app/utils/cards.ts`, `public/sw.js`, `server/routes/manifest.webmanifest.ts`.
->
 > Старые записи «До этого» (2026-12-11…2026-12-13: приёмка этапа 2, перевод
 > фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
 > оболочка и заголовки, пример частой ошибки без примера, контраст плейсхолдеров
-> и два `Esc`, выкладка на прод, продукция и офлайн-повторения) вынесены в `91-history.md`,
+> и два `Esc`, выкладка на прод, продукция и офлайн-повторения, а также каркас упражнений
+> и цикл сочинений) вынесены в `91-history.md`,
 > более ранние (2026-12-03…2026-12-11) — в `92-history-earlier.md` — чтобы этот файл оставался коротким.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
@@ -179,11 +90,15 @@
 | Этап 6 «Сочинения» — цикл сочинений (D21/D26/D29) | ✅ 2026-12-14 (`05_essays_full_cycle`), **выложено на прод и принято живьём 2026-12-14** (миграции `AddReviewLlmRating`/`AddReviewClientEventId`/`AddEssays` накатились; тема по профилю, сочинение 133 слова → `reviewed` с 3 ошибками и отзывом, лексика с контекстом; SW на проде active, офлайн-перезагрузка `/cards` = 200): таблица `essays` + миграция `AddEssays` (перенос легаси-сочинений с сохранением `id = source_id`), модуль `essays` (`POST /api/essays/topic` — LLM + Zod, CRUD черновика, `submit` с порогом 30 слов и `force`, список/деталь с `errorCount` и подписями тем, физическое удаление, `lexeme-candidates`), статус считается из `distill_jobs` (колонка — кэш), общий `LexemeCandidatesService`, экраны `/essays` и `/essays/:id`, пункт «Сочинения» в рейле; e2e `essays` (14 кейсов) |
 | Этап 7 «Упражнения (чанки)» — бэкенд (D22) | ✅ 2026-12-14 (`06_exercises_scaffold_backend`): таблицы `exercise_recipes` + `exercise_attempts` (миграция `AddExercises`), модуль `exercises` (сид 3 рецептов `upsert`-ом по `key`, `GET /api/exercises/daily` ≤10 заданий без эталона, `POST /api/exercises/attempt` с мягкой проверкой и идемпотентностью по `attemptId`), e2e `exercises` (3 кейса, API). Детали — `areas/exercises.md` |
 | Этап 7 «Упражнения (чанки)» — экран (D22) | ✅ 2026-12-14 (`07_exercises_screen_ui`): экран `/exercises` (`pages/exercises/index.vue`, `components/exercises/*`, `utils/exercises.ts`) — задания по одному, рендереры `mask`/`choice`/`typing`/`order`, «Верно»/«Неверно» с эталоном, итог `correct/total/percent` и «Ещё раз»; один `POST /api/exercises/attempt` на всё прохождение с одним `attemptId` (uuid) на прохождение, проверка только серверная; пункт «Упражнения» в рейле включён (после «Карточек», перед «Словарём», `i-lucide-pen-line`), `soon: true` осталось только у «Плана»; секция «Упражнения» на витрине `/design`; контраст ховера `primary`/`outline` — `hover:bg-primary-soft` в `app.config.ts` (`DESIGN.md` §8); e2e `exercises-ui` (4 кейса), `/exercises` добавлен в `page-titles` и `shell-rail`, прогон 29 passed, приёмка вида PASS (12 конфигураций, axe 0). Детали — `areas/exercises.md` |
-| Этапы 8–9 | ⬜ не начаты, задачами не заведены
+| Этап 8 «Планировщик» — шаг 8.1: интенсивность и время, цель, экран `/plan` (D33) | ✅ 2026-12-14 (`08.1_planner_activity`): модуль `planner` (`planner.intensity.ts` — веса и чистые функции дней, SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`), таблица `planner_activity_time` (миграция `AddPlanner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal` (цель — секция `settings.planner`), экран `/plan` (`components/plan/*`), замер времени `useActivityTime` на пяти экранах, пункт «План» в рейле включён, секция «План» на `/design`; e2e `planner` + `planner-ui`. Детали — `areas/planner.md` |
+| Этап 8 «Планировщик» — шаг 8.2: репетитор-планировщик | ⬜ в очереди (`tasks/todo/08.2_planner_tutor.md`): подбор цели и микса моделью, корректировка по факту и по просьбе, отражение в промпте занятий |
+| Этап 9 «Бэкапы + e2e» | ⬜ не начат |
+| Этап 10 «Упражнения» — учебниковые + конструктор (D32) | ⬜ после 8–9 (см. `40-scope.md`) |
 
-Кроме оболочки есть **шесть** рабочих разделов продукта — **«Чтение»** (`/reading`),
+Кроме оболочки есть **восемь** рабочих разделов продукта — **«Чтение»** (`/reading`),
 **«Карточки»** (`/cards`), **«Упражнения»** (`/exercises`), **«Словарь»** (`/dictionary`),
-**«Занятия»** (`/chat`) и **«Сочинения»** (`/essays`).
+**«Занятия»** (`/chat`), **«Сочинения»** (`/essays`) и **«План»** (`/plan`) — все пункты
+рейла активны (последним включён «План», `soon` снят).
 Чтение: загрузка EPUB/FB2, разбор на главы на сервере, чтение с настройками
 типографики и синхроном прогресса между устройствами, тап по слову → перевод из
 локального офлайн-словаря → «В словарь» (`lexemes` с контекстом-предложением),
@@ -231,10 +146,13 @@ a по действию — перевод предложения или абз�
 сводку текущего вида с входом в штатную панель вида; текст экрана — не мельче
 14px, заголовки блоков — 16px (`DESIGN.md` §3, проверка — `settings.spec.ts`). Детали —
 `docs/areas/books.md`, `docs/areas/lexemes.md`, **`docs/areas/cards.md`**,
-**`docs/areas/chat.md`**, **`docs/areas/errors.md`**, **`docs/areas/essays.md`** и
-**`docs/areas/exercises.md`**; данные —
-`docs/areas/database-entities.md`/`docs/areas/database-entities-learning.md`, эндпоинты — `docs/areas/backend-api-structure.md`. Единственный неактивный раздел —
-**«План»** (с бейджем «скоро»), его наполняет этап 8.
+**`docs/areas/chat.md`**, **`docs/areas/errors.md`**, **`docs/areas/essays.md`**,
+**`docs/areas/exercises.md`** и **`docs/areas/planner.md`**; данные —
+`docs/areas/database-entities.md`/`docs/areas/database-entities-learning.md`, эндпоинты — `docs/areas/backend-api-structure.md`.
+План: интенсивность (баллы усилия — карточка 1/3, задание 2, отработка 2, реплика 1,
+сочинение 0.15 за слово) считается на сервере, время меряет клиент; на `/plan` — день
+против цели, неделя с двумя показателями, серия дней, дни без занятий, счётчик открытий
+(D25) отдельной строкой, микс разделов и форма цели.
 
 ## Следующий шаг
 
@@ -252,13 +170,16 @@ a по действию — перевод предложения или абз�
    (`07_exercises_screen_ui` — `/exercises` на примитивах `mask`/`choice`/`typing`/`order`,
    один `POST /attempt` на прохождение с `attemptId`, пункт «Упражнения» в рейле; e2e
    `exercises-ui` — 4 кейса, приёмка вида PASS; детали — `docs/areas/exercises.md`).
-   Задачи этапов 6–7 (`01…07`) — в `tasks/done/`, Todo в `tasks/index.md` пуст.
+   Задачи этапов 6–7 (`01…07`) — в `tasks/done/`; в Todo — 08.2 (после закрытия 08.1).
    На прод этап 7 ещё не выкладывался.
-3. **Следующий этап — 8 «Планировщик»:** план занятий, `streak`, дни без занятий,
-   счётчик открытий владельцу (задача ещё не заведена); затем этап 9 «Бэкапы + e2e».
-   Плюс новая цель по упражнениям (**D32**, этап 10 в `40-scope.md`): перенос текущих
-   примитивов в «Карточки» → интерактивные учебниковые упражнения (Мёрфи) → конструктор
-   сценария с ИИ-проверкой и связью с карточками/занятиями/профилем.
+3. **Следующий шаг — этап 8.2 «Репетитор-планировщик»** (`tasks/todo/08.2_planner_tutor.md`):
+   подбор цели по интенсивности и микса занятий моделью под уровень/срок/пожелания владельца,
+   корректировка по факту и по просьбе, отражение плана в промпте занятий; затем — этап 9
+   «Бэкапы + e2e» и новая цель по упражнениям (**D32**, этап 10 в `40-scope.md`): перенос
+   текущих примитивов в «Карточки» → интерактивные учебниковые упражнения (Мёрфи) →
+   конструктор сценария с ИИ-проверкой связью с карточками/занятиями/профилем.
+   Этап 8.1 закрыт 2026-12-14 (`08.1_planner_activity`, доки — `docs/areas/planner.md`),
+   на прод ещё не выкладывался.
 4. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
    делает один короткий повтор и уходит на следующую модель, а получившая `429`
    остывает 60 с — R20; состояние моделей каталога видно в секции `catalog` у
@@ -353,5 +274,5 @@ LLM-трафик — только через прокси VPN-gateway (D27), Р�
 | Этапы, приёмка, вне скоупа | `40-scope.md` |
 | Риски, чек-листы, открытые вопросы, журнал | `50-risks-and-questions.md` |
 | Правила интерфейса | `../../DESIGN.md` |
-| Код: frontend / API / БД / auth / admin / env | `../areas/` (библиотека чтения — `../areas/books.md`, словарь/слово в контексте — `../areas/lexemes.md`, карточки — `../areas/cards.md`, занятия и профиль — `../areas/chat.md`, шлюз к LLM — `../areas/llm.md`, ошибки/прогресс/уровень — `../areas/errors.md`, сочинения — `../areas/essays.md`, упражнения — `../areas/exercises.md`) |
+| Код: frontend / API / БД / auth / admin / env | `../areas/` (библиотека чтения — `../areas/books.md`, словарь/слово в контексте — `../areas/lexemes.md`, карточки — `../areas/cards.md`, занятия и профиль — `../areas/chat.md`, шлюз к LLM — `../areas/llm.md`, ошибки/прогресс/уровень — `../areas/errors.md`, сочинения — `../areas/essays.md`, упражнения — `../areas/exercises.md`, план — `../areas/planner.md`) |
 | Тесты и проверки | `../testing.md` |

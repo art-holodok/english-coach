@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { CARDS_MODE_OPTIONS, useCardsMode } from '~/composables/useCardsMode';
@@ -85,6 +86,11 @@ useHead({ title: computed(() => `Карточки · ${brandTitle.value}`) });
 
 const api = useApi();
 const { mode, setMode } = useCardsMode();
+
+// Активное время на экране — для «Плана» (этап 8.1). Вызов до первых `await`:
+// композабл вешает `onMounted`/`onBeforeUnmount`. Офлайн-режим время не копит:
+// в outbox оно не пишется (потеря замера допустима — see `useActivityTime`).
+useActivityTime('cards');
 
 /** Версия сборки — ею помечен офлайн-снимок (снимок другой сборки отбрасываем). */
 const buildId = useRuntimeConfig().app.buildId;

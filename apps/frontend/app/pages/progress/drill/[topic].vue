@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useBranding } from '~/composables/useBranding';
 import type {
   DrillAnswerPayload,
@@ -43,6 +44,10 @@ if (!topicCode) {
 
 /** Момент начала отработки — ключ идемпотентности попытки. */
 const startedAt = ref(new Date().toISOString());
+
+// Активное время на экране — для «Плана» (этап 8.1): отработки учитываются
+// отдельным модулем `drills` (в микс разделов не входят). До первых `await`.
+useActivityTime('drills');
 
 const { data, status, error: fetchError, refresh } = await useAsyncData<DrillTaskList>(
   `drill-tasks:${topicCode}`,

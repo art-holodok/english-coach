@@ -73,6 +73,12 @@ const settings = computed<AppSettings>(() => {
       chat: llm?.chat ?? fallback.llm.chat,
       catalog: Array.isArray(catalog) ? catalog : fallback.llm.catalog,
     },
+    // Цель «Плана» этой страницей не правится (у неё своя ручка и свой экран `/plan`),
+    // но в ответе `GET /api/settings` она есть — добираем мягко, чтобы не терять тип.
+    planner: {
+      dailyIntensity: raw.planner?.dailyIntensity ?? fallback.planner.dailyIntensity,
+      mix: { ...fallback.planner.mix, ...raw.planner?.mix },
+    },
   };
 });
 

@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { useBranding } from '~/composables/useBranding';
+import {
+  PLANNER_MIX_LABELS,
+  PLANNER_MIX_MODULES,
+  emptyPlannerStats,
+  intensityLabel,
+  minutesLabel,
+  plannerErrorText,
+  weekMixPoints,
+  weekMixShares,
+  type PlannerGoal,
+  type PlannerStats,
+} from '~/utils/planner';
+
+/**
+ * /plan — «План» (этап 8.1): сколько сделано и сколько хочется.
+ *
+ * Что здесь есть и почему именно это:
+ *  1. **Сегодня** — интенсивность за день против цели (числом и полосой). Цель
+ *     `0` — это «цель не задана», а не «ноль процентов»: экран не рисует
+ *     пустую полосу, а пишет словами.
+ *  2. **Неделя** — график с двумя показателями на день (`PlanWeekIntensity`):
+ *     баллы и минуты. Пустые дни — нули, а не пропуск: ряд всегда ровно 7 дней.
+ *  3. **Итоги** — серия дней с занятиями, дни без занятий и счётчик открытий
+ *     приложения (D25) отдельной строкой. Открытия — своя метрика и в
+ *     «активность» не подмешивается (`streak` считается по интенсивности > 0).
+ *  4. **Микс** — фактические доли разделов за неделю против цели (если задана).
+ *  5. **Цель** — форма (`PlanGoalForm`): интенсивность в день и доли разделов.
+ *
+ * Данные — один `useAsyncData` (SSR): витрину считает сервер
+ * (`GET /api/planner/stats`), клиент ничего не агрегирует по-своему. `PATCH
+ * /api/planner/goal` возвращает новую цель — она подставляется в `data`, поэтому
+ * блок «Сегодня» сразу показывает новый знаменатель.
+ *
+ * Никаких «красных двоек»: ноль показан честно числом и подсказкой, что делать
+ * (`DESIGN.md` §5, D29).
+ */
+definePageMeta({ middleware: ['auth', 'shell'] });
+
+/**
+ * Заголовок вкладки: «Раздел · бренд». Бренд не хардкодим — в проде он
+ * настраивается (`BRAND_TITLE`) и приходит из `useBranding()`.
+ */
+const { title: brandTitle } = useBranding();
+useHead({ title: computed(() => `План · ${brandTitle.value}`) });
+
+const api = useApi();
+
+const { data, status, refresh, error: fetchError } = await useAsyncData<PlannerStats>(
+  'planner-stats',
+  () => api.request<PlannerStats>('/planner/stats'),
+  { default: emptyPlannerStats },
+);
+
+/** Ответ мог прийти неполным (старый бэкенд) — добираем из пустого объекта. */
+const stats = computed<PlannerStats>(() => {
+  const fallback = emptyPlannerStats();
+  const raw = (data.value ?? null) as Partial<PlannerStats> | null;
+  if (!raw) return fallback;
+
+  return {
+    today: { ...fallback.today, ...raw.today },
+    goal: { ...fallback.goal, ...raw.goal, mix: { ...fallback.goal.mix, ...raw.goal?.mix } },
+    days: Array.isArray(raw.days) ? raw.days : fallback.days,
+    streak: Number(raw.streak ?? 0),
+    daysWithoutStudy: Number(raw.daysWithoutStudy ?? 0),
+    opens: { ...fallback.opens, ...raw.opens },
+  };
+});
+
+/** Скелетоны — только на первой загрузке: обновление не мигает. */
+const loaded = ref(status.value === 'success');
+watch(status, (value) => {
+  if (value === 'success') loaded.value = true;
+});
+
+const loadError = computed(() => {
+  if (status.value !== 'error') return null;
+  return plannerErrorText(fetchError.value, 'Не удалось посчитать план');
+});
+
+const today = computed(() => stats.value.today);
+const goalIntensity = computed(() => today.value.goalIntensity);
+
+/** Цель задана числом (`0` — не задана). */
+const hasGoal = computed(() => goalIntensity.value > 0);
+
+/** Прогресс дня к цели в процентах (не больше 100 — полоса не «переполняется»). */
+const goalPercent = computed(() => {
+  if (!hasGoal.value) return 0;
+  return Math.min(100, Math.round((today.value.intensity / goalIntensity.value) * 100));
+});
+
+/** Фактические доли разделов за неделю. */
+const mixShares = computed(() => weekMixShares(stats.value.days));
+
+/** Целевой микс задан (сумма долей 100). */
+const hasMixGoal = computed(() =>
+  PLANNER_MIX_MODULES.reduce((sum, module) => sum + Number(stats.value.goal.mix[module] ?? 0), 0) > 0,
+);
+
+/** Активность за неделю по модулям микса (без отработок). */
+const weekPoints = computed(() => weekMixPoints(stats.value.days));
+
+/** Совсем тихо: за неделю и сегодня — нули. Показываем подсказку, а не пустоту. */
+const isQuiet = computed(() => weekPoints.value <= 0 && today.value.intensity <= 0);
+
+/** Новая цель с сервера — подставляем в данные, чтобы «Сегодня» пересчиталось. */
+function onGoalSaved(goal: PlannerGoal): void {
+  data.value = {
+    ...stats.value,
+    goal,
+    today: { ...today.value, goalIntensity: goal.dailyIntensity },
+  };
+}
+</script>
+
+<template>
+  <div class="w-full space-y-4">
+    <!-- Название и описание раздела живут в шапке оболочки (подсказка у названия):
+         в контенте остаётся только скрытый `h1` для структуры и скринридера. -->
+    <h1 class="sr-only">План</h1>
+
+    <!-- Загрузка: скелетоны той же формы, что и панели -->
+    <div v-if="status === 'pending' && !loaded" class="space-y-3" aria-hidden="true">
+      <div class="grid gap-3 lg:grid-cols-3">
+        <USkeleton class="h-36 rounded-xl lg:col-span-2" />
+        <USkeleton class="h-36 rounded-xl" />
+      </div>
+      <USkeleton class="h-56 rounded-xl" />
+      <USkeleton class="h-40 rounded-xl" />
+    </div>
+
+    <UAlert
+      v-else-if="loadError"
+      color="error"
+      variant="outline"
+      icon="i-lucide-circle-alert"
+      title="План не открылся"
+      :description="loadError"
+      role="alert"
+      :actions="[
+        { label: 'Повторить', color: 'neutral', variant: 'outline', size: 'lg', onClick: () => refresh() },
+      ]"
+    />
+
+    <template v-else>
+      <!-- Нет активности: честный ноль в панелях + подсказка, что делать -->
+      <UAlert
+        v-if="isQuiet"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-sprout"
+        title="Пока тихо"
+        description="Как только позанимаетесь — здесь появятся баллы, минуты и серия дней. Начать можно с упражнений или карточек."
+        :actions="[
+          { label: 'К упражнениям', color: 'neutral', variant: 'outline', size: 'lg', to: '/exercises' },
+        ]"
+      />
+
+      <div class="grid gap-3 lg:grid-cols-3">
+        <!-- ─── Сегодня ─── -->
+        <section
+          class="surface-panel min-w-0 space-y-3 p-4 lg:col-span-2"
+          aria-labelledby="plan-today-title"
+        >
+          <div>
+            <h2 id="plan-today-title" class="text-base font-medium text-highlighted">Сегодня</h2>
+            <p class="mt-1 text-sm text-muted">
+              Баллы за усилие: повторение карточки, задание упражнения, реплика в занятии,
+              отправленное сочинение. Оценка за ответ в баллы не входит — ошибиться не страшно.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p class="text-2xl font-semibold tabular-nums text-highlighted">
+              {{ intensityLabel(today.intensity) }}
+            </p>
+            <p v-if="hasGoal" class="text-sm text-muted">
+              из {{ intensityLabel(goalIntensity) }} — цель дня
+            </p>
+            <p v-else class="text-sm text-muted">цель не задана</p>
+          </div>
+
+          <UProgress
+            v-if="hasGoal"
+            :model-value="goalPercent"
+            size="sm"
+            :aria-label="`Прогресс дня: ${goalPercent}% от цели`"
+          />
+          <p v-else class="text-sm text-muted">
+            Поставьте цель ниже, и здесь появится полоса прогресса.
+          </p>
+
+          <p class="text-sm text-muted">
+            Время в приложении сегодня: <span class="tabular-nums">{{ minutesLabel(today.seconds) }}</span>
+          </p>
+        </section>
+
+        <!-- ─── Итоги ─── -->
+        <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-totals-title">
+          <div>
+            <h2 id="plan-totals-title" class="text-base font-medium text-highlighted">Итоги</h2>
+            <p class="mt-1 text-sm text-muted">
+              Серия считается по занятиям, а не по открытиям приложения.
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <span class="text-muted">Дней подряд с занятиями</span>
+              <span class="font-medium tabular-nums text-highlighted">{{ stats.streak }}</span>
+            </div>
+            <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <span class="text-muted">Дней без занятий</span>
+              <span class="font-medium tabular-nums text-highlighted">{{ stats.daysWithoutStudy }}</span>
+            </div>
+            <div class="surface-row flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <span class="text-muted">Открытий за неделю</span>
+              <span class="font-medium tabular-nums text-highlighted">{{ stats.opens.week }}</span>
+            </div>
+          </div>
+
+          <p class="text-sm text-muted">
+            «Дней без занятий» — полные дни без активности с первого дня занятий.
+          </p>
+        </section>
+      </div>
+
+      <!-- ─── Неделя ─── -->
+      <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-week-title">
+        <div>
+          <h2 id="plan-week-title" class="text-base font-medium text-highlighted">Неделя</h2>
+          <p class="mt-1 text-sm text-muted">
+            У каждого дня два показателя: баллы и минуты. Баллы — усилие, минуты — сколько
+            вы реально просидели в разделе.
+          </p>
+        </div>
+
+        <PlanWeekIntensity :days="stats.days" :loading="status === 'pending' && !loaded" />
+      </section>
+
+      <!-- ─── Микс ─── -->
+      <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-mix-title">
+        <div>
+          <h2 id="plan-mix-title" class="text-base font-medium text-highlighted">Микс разделов</h2>
+          <p class="mt-1 text-sm text-muted">
+            Какая доля занятий на этой неделе пришлась на какой раздел — и как это
+            соотносится с целью.
+          </p>
+        </div>
+
+        <p v-if="weekPoints <= 0" class="text-sm text-muted">
+          За неделю активности нет — делить пока нечего.
+        </p>
+
+        <div v-else class="space-y-3">
+          <div v-for="module in PLANNER_MIX_MODULES" :key="`mix-${module}`" class="space-y-1.5">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <span class="text-sm text-highlighted">{{ PLANNER_MIX_LABELS[module] }}</span>
+              <span class="text-sm tabular-nums text-muted">
+                {{ mixShares[module] }} %
+                <template v-if="hasMixGoal">
+                  · цель {{ stats.goal.mix[module] }} %
+                </template>
+              </span>
+            </div>
+            <UProgress
+              :model-value="mixShares[module]"
+              size="sm"
+              :aria-label="`${PLANNER_MIX_LABELS[module]}: ${mixShares[module]} процентов недели`"
+            />
+          </div>
+
+          <p v-if="!hasMixGoal" class="text-sm text-muted">
+            Цель по долям не задана — показаны фактические доли недели.
+          </p>
+        </div>
+      </section>
+
+      <!-- ─── Цель ─── -->
+      <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-goal-title">
+        <div>
+          <h2 id="plan-goal-title" class="text-base font-medium text-highlighted">Цель</h2>
+          <p class="mt-1 text-sm text-muted">
+            Сколько баллов в день и в каких разделах. Цель — ориентир, а не дедлайн: она
+            ничего не блокирует.
+          </p>
+        </div>
+
+        <PlanGoalForm :goal="stats.goal" @saved="onGoalSaved" />
+      </section>
+    </template>
+  </div>
+</template>

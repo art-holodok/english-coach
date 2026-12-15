@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import {
@@ -56,6 +57,10 @@ const { title: brandTitle } = useBranding();
 useHead({ title: computed(() => `Упражнения · ${brandTitle.value}`) });
 
 const api = useApi();
+
+// Активное время на экране — для «Плана» (этап 8.1). Вызов до первых `await`:
+// композабл вешает `onMounted`/`onBeforeUnmount`.
+useActivityTime('exercises');
 
 const { data, status, error: fetchError, refresh } = await useAsyncData<ExerciseDailySet>(
   'exercises-daily',

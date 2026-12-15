@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { useChatStream } from '~/composables/useChatStream';
@@ -39,6 +40,10 @@ const { title: brandTitle } = useBranding();
 
 const route = useRoute();
 const api = useApi();
+
+// Активное время на экране — для «Плана» (этап 8.1). Вызов до первых `await`:
+// композабл вешает `onMounted`/`onBeforeUnmount`.
+useActivityTime('chat');
 
 const sessionId = Number(route.params.id);
 if (!Number.isInteger(sessionId) || sessionId <= 0) {

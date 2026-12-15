@@ -9,6 +9,115 @@
 
 ---
 
+> До этого, 2026-12-14 — **каркас упражнений, только бэкенд** (`06_exercises_scaffold_backend`,
+> этап 7, D22: рецепты-данные + дневной набор + проверка попытки).
+> Модель: две таблицы — `exercise_recipes` (рецепт = строка: `key` unique, `title_ru`,
+> `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`) и `exercise_attempts`
+> (одна строка на задание попытки: `attempt_id`, `item_id`, `recipe_key`, `lexeme_id`,
+> `answer`, `correct`, `expected`, `created_at`; `UQ_exercise_attempts_attempt_item` по
+> `(attempt_id, item_id)` — идемпотентность); миграция `1797300000000-AddExercises`.
+> Новый модуль `apps/backend/src/exercises/`: `exercises.recipes.ts` (контракт: примитивы
+> `mask`/`choice`/`typing`/`order`, материалы, схема шага, `parseRecipeSteps()`,
+> `isStepCorrect()`), `exercises.build.ts` (чистые функции сборки, сид
+> `date|recipeKey|lexemeId|stepIndex` → `itemId`), `exercises.service.ts` (сид рецептов
+> `upsert` по `key` при старте, сборка дня, проверка попытки), `recipes.seed.ts` (три
+> рецепта v1: `cloze_context`/`mask`, `order_sentence`/`order`, `translate_choice`/`choice`).
+> Ручки под JWT: `GET /api/exercises/daily` (`{ date, reason?: 'no_lexemes', items }` — ≤10
+> заданий, ≤2 на лексему, приоритет карточкам `learning`/`review`, **без правильных
+> ответов**, набор детерминирован по `date`) и `POST /api/exercises/attempt`
+> (`{ attemptId, startedAt?, answers[] }` → `{ results: [{ itemId, correct, expected }],
+> correct, total, percent }`; идемпотентно по `attemptId`; мягкая проверка — те же
+> `normalizeAnswer`/`isAnswerCorrect`, для `order` — последовательность слов). Дневной
+> набор в БД не хранится: пересобирается при попытке по дате из `startedAt`. Модель не
+> зовётся (v1 детерминированный). `/api/drills*` не тронут; фронт — задача 07
+> (`07_exercises_screen_ui`, см. выше).
+> e2e: `exercises.spec.ts` (3 кейса, чистый API): 401, `/daily` без эталона, `attempt`
+> мягко и идемпотентно, `no_lexemes`. Доки: новый `areas/exercises.md` и
+> `areas/database-entities-exercises.md` (таблицы вынесены из `database-entities-learning.md`,
+> чтобы та осталась ≤ 300 строк); `areas/{backend-api-structure,backend-modules,database-structure,
+> database-entities,database-entities-learning}.md`, `testing.md`, `context-index.md`,
+> `tutor/10-decisions.md` (D22 — «Реализация»).
+> Код: `exercises/*`, `migrations/1797300000000-AddExercises.ts`,
+> `database/entities.ts`, `app.module.ts`.
+>
+> До этого, 2026-12-14 — **цикл сочинений** (`05_essays_full_cycle`, этап 6: таблица
+> `essays`, тема от репетитора, разбор, слова из сочинения → карточки).
+> Модель: новая таблица `essays` (миграция `1797200000000-AddEssays`) — тема (`topic ≤200`,
+> `topic_source` `llm|manual`), текст целиком (`text ≤8000`, `word_count`), кэш статуса
+> (`draft|submitted|reviewed|failed`), ссылка на задачу разбора `distill_job_id`,
+> контекст задания (`hint`, `target_words` 80–150) и `feedback` модели. Миграция переносит
+> легаси-сочинения из `distill_jobs` с сохранением `id = source_id` (иначе ошибки старого
+> сочинения попали бы в чужую карточку), в postgres двигает последовательность.
+> Новый модуль `apps/backend/src/essays/`: `POST /api/essays/topic` (профиль + «темы в
+> фокусе» + последние темы, `LlmService.json` + Zod, `purpose: 'essay_topic'`, повтор на
+> дефолтной модели при 404; без модели — честная деградация `503`/`429`/`502`), `POST
+> /api/essays`, `PATCH /api/essays/:id` (только `draft`, иначе `409 essay_not_draft`),
+> `POST /api/essays/:id/submit` (<30 слов → `400 essay_too_short`, `reviewed` без `force` →
+> `409 essay_already_reviewed`, `{ force: true }` — новый разбор, `failed` — повтор,
+> `pending` идемпотентен), `GET /api/essays` (список с `errorCount` и листанием), `GET
+> /api/essays/:id` (текст, ошибки `error_events` `source='essay'` с подписями тем,
+> `feedback`, `failure` русским текстом, `canRetry`), `DELETE` (физическое — уносит задачу
+> и события), `POST /api/essays/:id/lexeme-candidates`. Статус на чтении считается из
+> `distill_jobs` (истина), колонка — кэш; `DistillService.enqueueEssay`/`reenqueueEssay`,
+> `applyEssayOutcome()` (статус + `feedback`), `resetFailedEssays()` на старте;
+> `POST /api/progress/essay` остаётся для совместимости и теперь тоже пишет в `essays`.
+> Извлечение лексики вынесено в общий `lexemes/lexeme-candidates.service.ts`
+> (`source: 'session' | 'essay'`) — промпты не дублируются.
+> Фронт: `/essays` (список, статусы, пустое состояние) и `/essays/:id` (тема + подсказка +
+> `targetWords`, `UTextarea` ≤8000 со счётчиком, автосохранение черновика debounce 1,5 с
+> только для `draft`, «Отправить на разбор» + `Cmd/Ctrl+Enter` + подтверждение <30 слов,
+> опрос статуса раз в 4 с до `reviewed`/`failed` со стопом при уходе и лимитом 30 попыток,
+> блок «тема · было → надо» + `feedback`, `failed` → «Попробовать снова», `reviewed` →
+> «Разобрать снова» с `force`, удаление с подтверждением); общий диалог лексики
+> `components/lexemes/ExtractionDialog.vue` (занятие — тонкая обёртка, источник в
+> `ChatLexemeCandidates`); пункт «Сочинения» в рейле сразу после «Занятий»
+> (`app/utils/app-nav.ts`). Исправлен SSR-баг `setInterval` в immediate-вотчере статуса
+> (таймеры — только при `import.meta.client`).
+> e2e: новая `essays.spec.ts` (14 кейсов: 11 API + 3 UI; 2 модельных скипаются без фейкового
+> LLM), `helpers/fake-llm.ts` расширен сценариями `essay-topic`, `extraction`,
+> `essay-distill`. Грабли — в `testing.md`: `waitForLoadState('networkidle')` в dev не
+> наступает никогда из-за HMR-websocket Vite — ждать `waitForHydration`; `page.route` видит
+> только клиентские запросы, поэтому список открывается `goto`, а сочинение — кликом по строке.
+> Доки: новый `areas/essays.md`; `areas/{backend-api-structure,backend-modules,errors,lexemes,llm,
+> database-structure,database-entities-learning,frontend-structure,chat}.md`, `testing.md`,
+> `context-index.md`, `agents.md`, `tutor/10-decisions.md` (D29), `DESIGN.md` не менялся.
+> Код: `essays/{essays.controller,essays.service,essays.module}.ts`, `essays/{dto,prompts,entities}/`,
+> `essay.limits.ts`, `lexemes/lexeme-candidates.service.ts`, `errors/{distill.service,progress.controller}.ts`,
+> миграция; `app/pages/essays/{index,[id]}.vue`, `app/components/essays/*`,
+> `app/components/lexemes/ExtractionDialog.vue`, `app/utils/{essays,app-nav}.ts`.
+>
+> До этого, 2026-12-13 — **офлайн-повторения** (`04_offline_review_snapshot_outbox`, этап 5, D23).
+> Снимок due-карточек: `GET /api/cards/snapshot` (JWT) — `{ generatedAt, newPerDay, cards: [{ id,
+> direction, front, back, choices? }] }`, только узнавание, ≤ `QUEUE_LIMIT`, строится из `queue()`
+> без `srsJson`/`state`/`options`. Идемпотентность: колонка `reviews.client_event_id` (nullable,
+> уникальный индекс, миграция `1797100000000-AddReviewClientEventId`) + `clientEventId?` в обычном `POST
+> /api/reviews` (два механизма: ключ и прежнее окно 5 с — для двух оценок одной карточки подряд окно
+> не применяется). Пачка: `POST /api/reviews/batch` (≤50 событий, последовательно в одной транзакции,
+> всегда `200 { applied, skipped }`, reasons — `duplicate`/`card_not_found`; 51 событие → `400
+> invalid_batch`). Фронт: `utils/offline-cards.ts` (IndexedDB без библиотек — снимок с `version` =
+> `buildId` и outbox `{ clientEventId, cardId, rating, mode, answeredAt }`, мягкая деградация),
+> `composables/useReviewOutbox.ts` (пачки ≤50 по `answeredAt`, backoff 2→5→15→30→60 с, при `5xx` события
+> не теряются, после успеха — один `GET /api/cards/queue`), `useOnline.ts` + `plugins/online.client.ts`
+> (`useState('online')`). Экран `/cards`: снимок пишется при каждом успешном онлайн-ответе очереди
+> (включая холодную SSR-загрузку — через `onMounted`), офлайн-ветки — баннер «Оценки сохранятся и
+> отправятся…», «N оценок ждут связи», «Сначала откройте повторение с интернетом…», «На сегодня всё
+> повторено», «Оценки не отправились» + «Отправить снова»; продукция офлайн недоступна с кнопками
+> возврата. Оболочка: `public/sw.js` кэширует app-shell и `/cards`, версия кэша — `?v=<buildId>` из
+> `plugins/pwa.client.ts`, `/api/**` не кэшируется, регистрация только в проде; `manifest.webmanifest`
+> и `/sw.js` — `no-cache`.
+> e2e: новая `cards-offline.spec.ts` (5 кейсов: 3 API + 2 UI), прогон — 18 passed / 4 skipped / 0 failed
+> (кейс оболочки честно пропускается в dev — там воркер не регистрируется). Грабли стенда в
+> `testing.md`: без `NO_PROXY='localhost,127.0.0.1,::1'` dev-прокси nitro ломает API (`502` на
+> `/api/auth/login`); офлайн в dev проверяется программной эмуляцией (`context.setOffline`), а не
+> DevTools Offline.
+> Доки: новый `areas/cards-offline.md`; `areas/{cards,backend-api-structure,database-entities,database-structure,frontend-structure}.md`,
+> `testing.md`, `context-index.md`, `tutor/10-decisions.md` (D23).
+> Код: `cards/{cards.controller,cards.service}.ts`, `cards/dto/{create-review,review-batch}.dto.ts`,
+> `cards/entities/review.entity.ts`, миграция; `app/utils/offline-cards.ts`,
+> `app/composables/{useReviewOutbox,useOnline}.ts`, `app/plugins/{online,pwa}.client.ts`,
+> `app/pages/cards/index.vue`, `app/utils/cards.ts`, `public/sw.js`, `server/routes/manifest.webmanifest.ts`.
+>
+
 > До этого, 2026-12-13 — **продуктивное повторение, экран** (`03_cards_production_review_ui`, D26).
 > Третий режим `production` в `composables/useCardsMode.ts` (cookie `cards-mode`, SSR без прыжка);
 > `CARDS_MODE_OPTIONS` — один источник подписей для сегмента и витрины `/design`. Переключатель

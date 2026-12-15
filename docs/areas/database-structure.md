@@ -8,7 +8,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 
 `DB_TYPE=postgres` — опциональность, унаследованная от шаблона `vibecode-setup` (включая `ensure-database.ts`). В текущем проекте **не используется** (D7: SQLite везде); код ветки оставлен как задел.
 
-Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`), сочинения — Essay (тема, текст, статус-кэш, `feedback`; семантика — `docs/areas/essays.md`), профили вида — ThemeProfile (кастомизация темы, D30 — `docs/areas/backend-api-structure.md` §Theme Profiles).
+Сущности: User (авторизация/управление), File (мета файлов в файловом сервисе), AppOpen (счётчик открытий), три таблицы библиотеки чтения — Books / BookChapter / ReadingProgress, словарь слов из книг — Lexeme (семантика — `docs/areas/books.md` и `docs/areas/lexemes.md`), карточки повторения — Card / Review, пользовательские настройки — Setting (семантика, FSRS и API — `docs/areas/cards.md`), журнал вызовов LLM — LlmCall (расход токенов и дневной лимит, `apps/backend/src/llm/`), профиль ученика — LearnerProfile и занятия — Session / SessionMessage (семантика и API — `docs/areas/chat.md`), учёт ошибок — ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob (семантика и API — `docs/areas/errors.md`), сочинения — Essay (тема, текст, статус-кэш, `feedback`; семантика — `docs/areas/essays.md`), профили вида — ThemeProfile (кастомизация темы, D30 — `docs/areas/backend-api-structure.md` §Theme Profiles), время активности — PlannerActivityTime (`planner_activity_time`, агрегат «день + модуль» — `docs/areas/planner.md`).
 
 ## Ключевые файлы
 
@@ -19,7 +19,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/database/entities.ts` | Единый `ENTITIES` — общий для Nest-модуля, DataSource и reset-db |
 | `apps/backend/src/database/datetime.ts` | `parseDbDate()` / `toSqlDateTime()` — единое представление дат колонок `datetime` (SQLite пишет локальное время строкой, с мс): им пользуются карточки и словарь, чтобы `due` и «сегодня» считались одинаково |
 | `apps/backend/src/data-source.ts` | Standalone DataSource для TypeORM CLI (synchronize:false, migrationsRun:false) |
-| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`, `AddEssays`, `AddExercises`) |
+| `apps/backend/src/migrations/` | Папка миграций (`InitSchema`, `AddFileEntity`, `AddAppOpens`, `AddBooks`, `AddLexemes`, `AddLexemeManualSource`, `AddCards`, `AddLlmCalls`, `AddChatSessionsProfile`, `AddErrorTracking`, `AddDrillAttempts`, `AddThemeProfiles`, `AddReviewLlmRating`, `AddReviewClientEventId`, `AddEssays`, `AddExercises`, `AddPlanner`) |
 | `apps/backend/src/database/reset-db.ts` | Dev-утилита: db:reset (drop + synchronize) |
 | `apps/backend/src/database/recreate-db.ts` | Prod-prep: db:recreate (drop + накат миграций с нуля) |
 | `apps/backend/src/users/entities/user.entity.ts` | User entity |
@@ -34,6 +34,7 @@ TypeORM + **SQLite** (и dev, и прод — D7). Два режима рабо�
 | `apps/backend/src/errors/entities/` | ErrorTopic / ErrorEvent / ProgressSnapshot / DistillJob entity (учёт ошибок и очередь разбора, D29) |
 | `apps/backend/src/essays/entities/essay.entity.ts` | Essay entity (сочинения: тема/`topic_source`, текст, `word_count`, `status` — кэш разбора, `distill_job_id`, `hint`/`target_words`, `feedback`) |
 | `apps/backend/src/theme-profiles/entities/theme-profile.entity.ts` | ThemeProfile entity (профили вида: `user_id`, `name`, `settings_json`; ≤ 3 на пользователя) |
+| `apps/backend/src/planner/entities/activity-time.entity.ts` | PlannerActivityTime entity (`planner_activity_time`: `day`, `module`, `seconds` — агрегат «день + модуль» для времени активности этапа 8.1) |
 
 ## Сущности
 
@@ -89,6 +90,7 @@ npm-скрипты (зеркальные в корне и в `apps/backend`):
 - `1797100000000-AddReviewClientEventId.ts` — `reviews.client_event_id` varchar(64) nullable + уникальный индекс `UQ_reviews_client_event_id` (идемпотентность офлайн-пачек, D23). SQLite не умеет `UNIQUE` в `ADD COLUMN`, поэтому уникальность — отдельным индексом.
 - `1797200000000-AddEssays.ts` — таблица `essays` (+ `IDX_essays_created_at`, `IDX_essays_status`) — сочинения (этап 6). Колонки — `database-entities-learning.md` §Essay, семантика — `docs/areas/essays.md`. В `up` есть **данные**: легаси-сочинения из `distill_jobs` (`source = 'essay'`) переносятся с сохранением `id = source_id` (иначе ошибки старого сочинения попали бы в чужую карточку); в postgres после переноса двигается последовательность (`setval`), в SQLite `AUTOINCREMENT` учитывает явные вставки сам. `down` снимает индексы и таблицу (перенесённые строки не возвращаются в `distill_jobs`).
 - `1797300000000-AddExercises.ts` — `exercise_recipes` (`key` unique `UQ_exercise_recipes_key`, `title_ru`, `renderer`, `steps_json`, `prompt_template`, `enabled`, `sort`) и `exercise_attempts` (`UQ_exercise_attempts_attempt_item` по `(attempt_id, item_id)`, `IDX_exercise_attempts_attempt_id`, `IDX_exercise_attempts_created_at`) — упражнения на чанках (D22, этап 7). Сид рецептов в миграцию не входит (его делает `ExercisesService.onModuleInit`). Диалект-агностик, `down` снимает индексы и таблицы. Колонки — `database-entities-exercises.md` §ExerciseRecipe/§ExerciseAttempt, семантика — `docs/areas/exercises.md`.
+- `1797400000000-AddPlanner.ts` — таблица `planner_activity_time` (`day` varchar(10), `module` varchar(16), `seconds` integer default 0, `updated_at`; уникальный индекс `UQ_planner_activity_time_day_module` по `(day, module)` — рабочий ключ для `INSERT ... ON CONFLICT DO UPDATE`). Время активности «Плана» (этап 8.1); `planner_items` и таблицы под интенсивность не заводятся (интенсивность пересчитывается из таблиц модулей). Диалект-агностик (SQLite/Postgres ветки), `down` снимает индекс и таблицу. Колонки — `database-entities.md` §PlannerActivityTime, семантика — `docs/areas/planner.md`.
 
 ## Seeding
 

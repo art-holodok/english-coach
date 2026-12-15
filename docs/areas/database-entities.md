@@ -147,10 +147,34 @@ source_offset, text)`: повторный тап по тому же слову �
 | llm_rating | varchar(16) | nullable — что предложила модель в продуктивном режиме (D26); `rating` остаётся итоговой оценкой владельца (`migrations/1797000000000-AddReviewLlmRating.ts`) |
 | client_event_id | varchar(64) | nullable, уникальный индекс `UQ_reviews_client_event_id` — ключ идемпотентности офлайн-события (uuid с клиента, D23); `NULL` у онлайн-оценок и не конфликтует в уникальном индексе (`migrations/1797100000000-AddReviewClientEventId.ts`) |
 
+## PlannerActivityTime
+
+Таблица `planner_activity_time` — время активности «Плана» (этап 8.1; семантика, API и экран —
+`docs/areas/planner.md`, миграция `migrations/1797400000000-AddPlanner.ts`).
+
+Единица хранения — **агрегат «день + модуль»**, а не событие: одна строка на пару
+`(day, module)`, поэтому таблица не растёт от каждого тика таймера на клиенте. Запись —
+`INSERT ... ON CONFLICT (day, module) DO UPDATE` (`PlannerService.addTime`) — секунды
+складывает БД.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| day | varchar(10) | not null — календарный день сервера `YYYY-MM-DD` (`date('now','localtime')`) |
+| module | varchar(16) | not null — `cards` \| `exercises` \| `essays` \| `chat` \| `drills` |
+| seconds | integer | not null, default 0 — секунды активного времени за день в модуле |
+| updated_at | datetime | not null — когда строку обновили (`datetime('now')`) |
+
+Уникальный индекс `UQ_planner_activity_time_day_module` по `(day, module)` — не только
+ограничение, но и рабочий ключ `ON CONFLICT`. **Интенсивность в БД не хранится** — она
+всегда пересчитывается из `reviews`, `exercise_attempts`, `drill_attempts`, `essays`,
+`session_messages` (`planner.intensity.ts`), поэтому смена весов миграции не требует.
+
 ## Занятия, ошибки, упражнения и служебные таблицы
 
 `settings`, `llm_calls`, `learner_profile`, `sessions`/`session_messages` и таблицы
 учёта ошибок (D29) — в **`database-entities-learning.md`**: они описывают занятия,
 прогресс и уровень, а не библиотеку/словарь. Упражнения на чанках (D22: `exercise_recipes`,
 `exercise_attempts`) — **`database-entities-exercises.md`**; контракт —
-`docs/areas/exercises.md`.
+`docs/areas/exercises.md`. Время активности «Плана» (`planner_activity_time`) — выше,
+семантика — `docs/areas/planner.md`.

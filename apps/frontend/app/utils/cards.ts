@@ -6,6 +6,7 @@
  * Никакой логики FSRS на клиенте нет — интервалы под кнопками приходят готовыми
  * строками с сервера (иначе SSR и браузер разойдутся в часовых поясах).
  */
+import { emptyPlannerGoal, type PlannerGoal } from '~/utils/planner';
 
 /** Оценка FSRS. */
 export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
@@ -179,6 +180,8 @@ export interface AppSettings {
     last: Record<string, string>;
   };
   llm: LlmSettings;
+  /** Цель «Плана» (этап 8.1): секция `planner`, правится `PATCH /api/planner/goal`. */
+  planner: PlannerGoal;
 }
 
 /** Настройки до загрузки с сервера: значения по умолчанию, каталог пуст. */
@@ -188,6 +191,7 @@ export function emptySettings(): AppSettings {
     chat: { coaching: true },
     drills: { last: {} },
     llm: { brain: '', chat: '', catalog: [] },
+    planner: emptyPlannerGoal(),
   };
 }
 

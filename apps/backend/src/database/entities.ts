@@ -22,6 +22,7 @@ import { TranslationEntity } from '../translation/entities/translation.entity';
 import { EssayEntity } from '../essays/entities/essay.entity';
 import { ExerciseRecipeEntity } from '../exercises/entities/exercise-recipe.entity';
 import { ExerciseAttemptEntity } from '../exercises/entities/exercise-attempt.entity';
+import { PlannerActivityTimeEntity } from '../planner/entities/activity-time.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -63,4 +64,7 @@ export const ENTITIES = [
   // `(attempt_id, item_id)`).
   ExerciseRecipeEntity,
   ExerciseAttemptEntity,
+  // «План» (этап 8.1): агрегат «сколько секунд активности в модуле за день».
+  // Интенсивность сюда не попадает — она считается из таблиц модулей.
+  PlannerActivityTimeEntity,
 ];

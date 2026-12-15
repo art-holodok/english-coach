@@ -65,6 +65,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   ├── index.vue       # «Прогресс»: сводка навыков, неделя, счётчики, список тем, деталь темы
 │   │   │   └── drill/
 │   │   │       └── [topic].vue # Мини-отработка: по одному заданию, Enter — проверить/далее, итог
+│   │   ├── plan/
+│   │   │   └── index.vue       # «План» (этап 8.1): сегодня/цель, итоги (streak, дни без занятий, открытия), неделя с двумя показателями, микс, форма цели; один `useAsyncData` `planner-stats`
 │   │   ├── settings.vue        # «Настройки» (`/settings`): повторение, занятия (режим + модель общения), модели LLM, аккаунт, вид (один `useAsyncData`)
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
@@ -87,7 +89,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
 │   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
-│   │   └── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
+│   │   ├── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
+│   │   ├── plan/               # WeekIntensity (недельный график: два показателя на день, `role="img"` + `aria-label`, скелетон), GoalForm (интенсивность в день + доли разделов, `PATCH /api/planner/goal`, режим `demo` для витрины)
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -97,6 +100,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
 │   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
+│   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
@@ -112,13 +116,14 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── exercises.ts        # Типы `/api/exercises/*` (набор дня, попытка, разбор), подписи примитивов, `isExerciseAnswerReady`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()`
+│   │   ├── planner.ts          # Типы `/api/planner/*` (`PlannerStats`/`PlannerDay`/`PlannerGoal`), `PLANNER_MODULES`/`PLANNER_MIX_MODULES`/`PLANNER_MIX_LABELS`, границы `0..500`, `emptyPlannerStats`, `intensityLabel`/`pointsWord`/`minutesLabel`, `weekMixPoints`/`weekMixShares`/`mixSum`, `plannerErrorText`
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`
 │   │   ├── lookup.ts           # «Слово в контексте»: нормализация, слово под тапом, предложение, леммы
 │   │   ├── stardict-core.ts    # Разбор StarDict (.idx/.syn) и поиск — чистый код, без DOM
 │   │   ├── stardict.ts         # Загрузка словаря, gzip через DecompressionStream, санитайз статьи
-│   │   └── app-nav.ts          # Разделы оболочки (8 пунктов; активны «Дашборд», «Чтение», «Занятия», «Сочинения», «Карточки», «Упражнения», «Словарь») + типы палитры команд
+│   │   └── app-nav.ts          # Разделы оболочки (8 пунктов; активны все: «Дашборд», «Чтение», «Занятия», «Сочинения», «Карточки», «Упражнения», «Словарь», «План» — `soon` снят на этапе 8.1) + типы палитры команд
 │   ├── middleware/
 │   │   ├── auth.ts             # Защита /admin и /reading: редирект /login без cookie
 │   │   ├── shell.ts            # /, /design, /reading: вошедшему — оболочка (app), гостю — прежний вид
@@ -343,6 +348,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/essays/:id` | `app/pages/essays/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress` | `app/pages/progress/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress/drill/:topic` | `app/pages/progress/drill/[topic].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/plan` | `app/pages/plan/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/settings` | `app/pages/settings.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/admin` | `app/pages/admin/index.vue` | `admin` | Yes (`middleware/auth`) |
 | `/admin/files` | `app/pages/admin/files.vue` | `admin` | Yes (`middleware/auth`) |
@@ -371,7 +377,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры; меню профиля (`accountLinks`) — «Прогресс» и «Настройки» (`i-lucide-settings` → `/settings`): их название и описание автоматически попадают в шапку и палитру `Cmd+K` |
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
-| `utils/app-nav.ts` | Разделы (`Дашборд`, `Чтение`, `Занятия`, `Сочинения`, `Карточки`, `Упражнения`, `Словарь` активны; остальные — `soon`) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись. «Сочинения» стоят **сразу после «Занятий»**: это второй способ поработать с репетитором (сначала разговор, потом письменный текст). «Упражнения» (`i-lucide-pen-line`) стоят после «Карточек» и до «Словаря»: это второй шаг повторения (слова в деле), а словарь — вход в повторение, а не отчёт после него |
+| `utils/app-nav.ts` | Разделы — **все 8 активны** (`Дашборд`, `Чтение`, `Занятия`, `Сочинения`, `Карточки`, `Упражнения`, `Словарь`, `План`; `soon` снят у «Плана» на этапе 8.1) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись. «Сочинения» стоят **сразу после «Занятий»**: это второй способ поработать с репетитором (сначала разговор, потом письменный текст). «Упражнения» (`i-lucide-pen-line`) стоят после «Карточек» и до «Словаря»: это второй шаг повторения (слова в деле), а словарь — вход в повторение, а не отчёт после него. «План» (`i-lucide-calendar-check`) — последний пункт: отчёт по усилию за день и неделю |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) и там **гибкий по высоте**: корень `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1` с полом 96px (`week_activity_panel_scale`, подробности — ниже) |
 | `components/today/*` | Экран «Дашборд» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
@@ -454,15 +460,16 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `@media (height<=820px)` идёт после брейкпоинтов (`sm` — `@media
   (width>=40rem)`), поэтому `short:py-*` перекрывает `sm:p-*`. Обратное
   (полагаться на `!important` или на порядок классов в атрибуте) не нужно.
-- **Разделов продукта пока мало:** в рейле 8 пунктов. Активны «Дашборд» (`/`,
-  «Чтение» (`/reading`, иконка `i-lucide-book-open`), «Занятия» (`/chat`,
+- **Разделов продукта — восемь, и все активны:** в рейле 8 пунктов. «Дашборд» (`/`,
+  `i-lucide-sparkles`), «Чтение» (`/reading`, `i-lucide-book-open`), «Занятия» (`/chat`,
   `i-lucide-message-circle`, между «Чтением» и «Сочинениями»), «Сочинения» (`/essays`,
-  `i-lucide-feather`, сразу после «Занятий»), «Карточки» (`/cards`,
-  `i-lucide-layers`), «Упражнения» (`/exercises`, `i-lucide-pen-line`, после «Карточек»
-  и до «Словаря») и «Словарь» (`/dictionary`, `i-lucide-library-big`, после
-  «Упражнений»); остальные выключены и помечены «скоро». Когда появляется
-  раздел — в `utils/app-nav.ts` у пункта снимается `soon` и добавляется `to`;
-  рейл и палитра подхватывают сами. Экран `/exercises` — `docs/areas/exercises.md`.
+  `i-lucide-feather`, сразу после «Занятий»), «Карточки» (`/cards`, `i-lucide-layers`),
+  «Упражнения» (`/exercises`, `i-lucide-pen-line`, после «Карточек» и до «Словаря»),
+  «Словарь» (`/dictionary`, `i-lucide-library-big`) и «План» (`/plan`,
+  `i-lucide-calendar-check`, последний — включён на этапе 8.1, `soon` снят). Новый
+  раздел добавляется снятием `soon` и полем `to` в `utils/app-nav.ts` — рейл и
+  палитра подхватывают сами. Экраны `/exercises` — `docs/areas/exercises.md`,
+  `/plan` — `docs/areas/planner.md`.
 - **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
   `/reading/12` подсвечивает «Чтение» (у самих страниц название раздела — скрытый `h1`).
 - **Шапка — панель** (`surface-panel px-4 py-2`, 54px на всех разделах): слева

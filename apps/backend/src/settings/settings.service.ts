@@ -11,6 +11,7 @@ import {
 import { isFreeModel } from '../llm/llm.config';
 import { SettingEntity } from './entities/setting.entity';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
+import { PLANNER_MIX_MODULES, type PlannerMixModule } from '../planner/planner.intensity';
 
 /** Настройки повторения карточек. */
 export interface CardsSettings {
@@ -53,7 +54,25 @@ export interface DrillSettings {
 }
 
 /**
- * Модели LLM, выбранные владельцем (раздел `llm`).
+ * Цель «Плана» — секция `planner` (этап 8.1, `docs/areas/planner.md`).
+ *
+ * `dailyIntensity` — сколько баллов интенсивности владелец хочет набирать за
+ * день; `0` — «цель не задана» (это же значение по умолчанию). Почему не
+ * секунды: баллы — та метрика, которую видно на недельном графике (веса — в
+ * `planner/planner.intensity.ts`), и «30 минут» карточек и «30 минут» сочинения
+ * в минутах равны, а по усилию — нет.
+ *
+ * `mix` — желаемые доли четырёх разделов (проценты, целые 0..100): в сумме либо
+ * `0` («микс не задан», дефолт), либо `100`. Промежуточные суммы запрещены: цель
+ * «карточки 40 %» без остального — это не микс, а обрывок, и считать доли было
+ * бы не от чего.
+ */
+export interface PlannerSettings {
+  dailyIntensity: number;
+  mix: Record<PlannerMixModule, number>;
+}
+
+/** Модели LLM, выбранные владельцем (раздел `llm`).
  *
  * `brain` — «мозг программы»: разбор ошибок и извлечение лексики (дистилляция
  * зовёт её с `response_format`, поэтому у модели обязателен `supportsJson`).
@@ -73,6 +92,7 @@ export interface AppSettings {
   chat: ChatSettings;
   drills: DrillSettings;
   llm: LlmSettings;
+  planner: PlannerSettings;
 }
 
 /**
@@ -102,16 +122,38 @@ export const PRODUCTION_PER_DAY_MIN = 0;
 export const PRODUCTION_PER_DAY_MAX = 50;
 
 /**
+ * Границы дневной цели по интенсивности (секция `planner`): 0..500 баллов.
+ *
+ * Ноль осмыслен — это «цель не задана» (дефолт): экран «План» тогда показывает
+ * факт без процентов. 500 — потолок «правдоподобного дня»: даже плотная сессия
+ * повторений с продукцией и сочинением на 200 слов даёт около 80–120 баллов,
+ * поэтому 500 сверху — это не запрет, а защита от опечатки.
+ */
+export const PLANNER_DAILY_INTENSITY_MIN = 0;
+export const PLANNER_DAILY_INTENSITY_MAX = 500;
+
+/** Сумма микса, когда он задан; `0` — «микс не задан». */
+export const PLANNER_MIX_TOTAL = 100;
+
+/**
  * Значения по умолчанию: 10 новых карточек в день, 5 продуктивных повторов
  * (с запасом на бесплатную квоту), разбор в чате включён,
  * «мозг» и общение — Nemotron 3.5 Super: единственная модель, проверенная
  * с отключёнными рассуждениями и быстрым ответом (см. `llm-catalog.ts`).
  */
+/** Микс «не задан»: все доли нули (сумма 0 — допустимое состояние). */
+function emptyPlannerMix(): Record<PlannerMixModule, number> {
+  return { cards: 0, exercises: 0, essays: 0, chat: 0 };
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   cards: { newPerDay: 10, productionPerDay: 5 },
   chat: { coaching: true },
   drills: { last: {} },
   llm: { brain: DEFAULT_BRAIN_MODEL, chat: DEFAULT_CHAT_MODEL },
+  // Цель «Плана» по умолчанию не задана: продукт не навязывает план, пока
+  // владелец сам его не поставит.
+  planner: { dailyIntensity: 0, mix: emptyPlannerMix() },
 };
 
 /** Настройки + каталог моделей — ответ API (`GET`/`PATCH /api/settings`). */
@@ -131,7 +173,8 @@ export function todayDate(now: Date = new Date()): string {
  * Пользовательские настройки (`settings`).
  *
  * Хранятся как пары «раздел → JSON»: `cards` → `{ newPerDay, productionPerDay }`,
- * `chat` → `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`. Чтение всегда
+ * `chat` → `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`,
+ * `planner` → `{ dailyIntensity, mix }`. Чтение всегда
  * возвращает полный корректный объект: неизвестные разделы игнорируются, битое
  * или выходящее за границы значение заменяется дефолтом. Так ручная правка БД
  * не может «сломать» ни экран повторения, ни занятие — она просто вернёт
@@ -173,6 +216,25 @@ export class SettingsService {
   async getDrills(): Promise<DrillSettings> {
     const settings = await this.get();
     return settings.drills;
+  }
+
+  /** Цель «Плана»: дневная интенсивность и доли разделов (секция `planner`). */
+  async getPlanner(): Promise<PlannerSettings> {
+    const settings = await this.get();
+    return settings.planner;
+  }
+
+  /**
+   * Сохраняет цель «Плана» (секция `planner`).
+   *
+   * Отдельный путь, а не `update(dto)`: цель правит `PATCH /api/planner/goal`, у
+   * неё своя валидация (сумма микса), и она не должна проходить через DTO общих
+   * настроек. Значение приходит уже проверенным (`PlannerService`).
+   */
+  async savePlanner(next: PlannerSettings): Promise<PlannerSettings> {
+    const rows = await this.settingsRepo.find();
+    await this.writeSection('planner', next, rows.find((row) => row.key === 'planner'));
+    return next;
   }
 
   /**
@@ -222,6 +284,9 @@ export class SettingsService {
       chat: { ...current.chat, ...this.pickChat(dto) },
       drills: current.drills,
       llm: { ...current.llm, ...llmPatch },
+      // `planner` тоже не правится через `PATCH /api/settings`: у цели своя
+      // ручка (`PATCH /api/planner/goal`) со своей проверкой суммы микса.
+      planner: current.planner,
     };
 
     if (dto.cards) {
@@ -335,7 +400,44 @@ export class SettingsService {
         last: this.readDrillLast(byKey.get('drills')),
       },
       llm: this.readLlm(byKey.get('llm')),
+      planner: this.readPlanner(byKey.get('planner')),
     };
+  }
+
+  /**
+   * Раздел `planner`: цель по интенсивности и доли разделов.
+   *
+   * Битое значение читается дефолтом («цель не задана»), как и остальные
+   * секции: ручная правка БД не должна ломать экран «План». Микс с суммой, не
+   * равной 0 или 100, — тоже дефолт: доли, которые не складываются в целое,
+   * в прогресс-полосах выглядели бы случайными числами.
+   */
+  private readPlanner(row: SettingEntity | undefined): PlannerSettings {
+    const fallback: PlannerSettings = {
+      dailyIntensity: DEFAULT_SETTINGS.planner.dailyIntensity,
+      mix: emptyPlannerMix(),
+    };
+    if (!row) return fallback;
+
+    const parsed = this.parseSection(row, 'planner');
+    if (parsed === undefined) return fallback;
+
+    const section = (parsed ?? {}) as Partial<PlannerSettings>;
+    const dailyIntensity = readInt(
+      section.dailyIntensity,
+      PLANNER_DAILY_INTENSITY_MIN,
+      PLANNER_DAILY_INTENSITY_MAX,
+      fallback.dailyIntensity,
+    );
+
+    const rawMix = (section.mix ?? {}) as Record<string, unknown>;
+    const mix = emptyPlannerMix();
+    for (const module of PLANNER_MIX_MODULES) {
+      mix[module] = readInt(rawMix[module], 0, 100, 0);
+    }
+    const sum = PLANNER_MIX_MODULES.reduce((total, module) => total + mix[module], 0);
+
+    return { dailyIntensity, mix: sum === 0 || sum === PLANNER_MIX_TOTAL ? mix : emptyPlannerMix() };
   }
 
   /**

@@ -10,7 +10,7 @@
 ## Setting
 
 Таблица `settings` — пары «ключ → JSON». Часть поведения принадлежит владельцу,
-а не коду. Сейчас четыре раздела: `cards`, `chat`, `drills`, `llm`.
+а не коду. Сейчас пять разделов: `cards`, `chat`, `drills`, `llm`, `planner`.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
@@ -26,11 +26,13 @@
 | `chat` | `{ coaching: true }` — «Разбор» / «Свободный разговор»: во втором режиме промпт не получает «темы в фокусе» (D29) | владелец тумблером в занятии |
 | `drills` | `{ last: { articles: '2026-12-04' } }` — когда тему отрабатывали (`YYYY-MM-DD`, Москва) | только сервер (`POST /api/drills/attempt`) |
 | `llm` | `{ brain: 'nvidia/nemotron-3.5-super-vl:free', chat: 'nvidia/nemotron-3.5-super-vl:free' }` — id моделей из каталога (`llm-catalog.ts`); битое/чужое/без-JSON («мозг») значение читается дефолтом | владелец на `/settings` |
+| `planner` | `{ dailyIntensity: 0, mix: { cards: 0, exercises: 0, essays: 0, chat: 0 } }` — цель «Плана»: баллы в день (`0..500`, `0` = не задана) и доли разделов (`0..100`, в сумме `0` или `100`) | владелец на `/plan` (`PATCH /api/planner/goal`, не через `PATCH /api/settings`) |
 
 Валидация значений — в `SettingsService`: при чтении битое или выходящее за
 границы значение заменяется дефолтом, поэтому ручная правка БД не ломает экран.
 Раздела `drills` нет в `PATCH /api/settings` — клиент отметки не правит
-(`whitelist: true` его отбрасывает).
+(`whitelist: true` его отбрасывает); `planner` тоже вне `PATCH /api/settings` — у цели
+своя ручка и своя проверка суммы микса (`docs/areas/planner.md`).
 
 ## LlmCall
 
