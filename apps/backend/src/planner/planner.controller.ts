@@ -21,8 +21,8 @@ import type { PlannerPlan, PlannerProposal } from './planner.plan';
  *                                      секунды к сегодняшнему локальному дню сервера
  *   GET   /api/planner/goal         → `{ dailyIntensity, mix }`
  *   PATCH /api/planner/goal         → то же после частичного обновления
- *   GET   /api/planner/plan         → анкета «зачем вы учите язык» + последнее
- *                                      предложение модели (`proposed`)
+ *   GET   /api/planner/plan         → анкета «зачем вы учите язык» (`skills` —
+ *                                      приоритеты 0..10) + `proposed`
  *   PATCH /api/planner/plan         → анкета после частичного обновления
  *   POST  /api/planner/plan/propose → `{ dailyIntensity, mix, rationale, generatedAt }`
  *                                      — предложение модели (только черновик)
@@ -71,7 +71,7 @@ export class PlannerController {
     return this.plannerService.getPlan();
   }
 
-  /** Частичное обновление ответов анкеты (`kind`, `targetLevel`, `deadline`, `minutesPerDay`, `focus`). */
+  /** Частичное обновление ответов анкеты (`kind`, `targetLevel`, `deadline`, `minutesPerDay`, `skills`). */
   @Patch('plan')
   updatePlan(@Body() dto: UpdatePlannerPlanDto): Promise<PlannerPlan> {
     return this.plannerService.updatePlan(dto);

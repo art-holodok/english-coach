@@ -37,11 +37,79 @@ export type PlanKind = 'maintain' | 'level_up';
 /** Список режимов (он же порядок в форме и валидация `PATCH /api/planner/plan`). */
 export const PLAN_KINDS: readonly PlanKind[] = ['maintain', 'level_up'];
 
-/** Что ученику важнее: говорение, грамматика или и то и другое. */
-export type PlanFocus = 'speaking' | 'grammar' | 'both';
+/**
+ * Навык, приоритет которого задаёт владелец (шкала 0..10).
+ *
+ * Шесть навыков вместо прежнего `focus` (D35): шкала выражает **намерение** —
+ * «хочу больше заниматься этим», а не «сколько баллов набрать». Систему
+ * интересуют относительные значения: где балл больше — там больше мотивации и
+ * больше доля в плане.
+ */
+export type PlanSkill =
+  | 'vocabulary'
+  | 'grammar'
+  | 'speaking'
+  | 'writing'
+  | 'reading'
+  | 'listening';
 
-/** Список приоритетов (валидация `PATCH` и вариант «не отвечено» — `null`). */
-export const PLAN_FOCUSES: readonly PlanFocus[] = ['speaking', 'grammar', 'both'];
+/** Все шесть навыков в порядке показа (он же порядок валидации и подсказок). */
+export const PLAN_SKILLS: readonly PlanSkill[] = [
+  'vocabulary',
+  'grammar',
+  'speaking',
+  'writing',
+  'reading',
+  'listening',
+];
+
+/** Границы шкалы приоритетов: `0` — «не сейчас», `10` — «очень хочу». */
+export const PLAN_SKILL_MIN = 0;
+export const PLAN_SKILL_MAX = 10;
+
+/** Русские подписи навыков — один источник для формы, витрины и промптов. */
+export const PLAN_SKILL_LABELS: Readonly<Record<PlanSkill, string>> = {
+  vocabulary: 'Словарный запас',
+  grammar: 'Грамматика',
+  speaking: 'Разговорная практика',
+  writing: 'Письмо',
+  reading: 'Чтение',
+  listening: 'Понимание на слух',
+};
+
+/** Приоритеты навыков: шесть целых `0..10`. */
+export type PlanSkills = Record<PlanSkill, number>;
+
+/** Нули — «приоритеты не заданы» (дефолт анкеты и чтение битого значения). */
+export function emptyPlanSkills(): PlanSkills {
+  return { vocabulary: 0, grammar: 0, speaking: 0, writing: 0, reading: 0, listening: 0 };
+}
+
+/**
+ * Навык → модуль микса (`planner.mix`).
+ *
+ * Отработки (`drills`) в миксе нет и здесь: они следуют за грамматикой, как и
+ * раньше. **У «понимания на слух» модуля нет вовсе** (`null`): в микс оно не
+ * попадает, но уходит в промпт `propose` и в строку о цели репетитора (и в
+ * будущие подборки этапа 11).
+ */
+export const PLAN_SKILL_MIX_MODULE: Readonly<Record<PlanSkill, PlannerMixModule | null>> = {
+  vocabulary: 'cards',
+  grammar: 'exercises',
+  speaking: 'chat',
+  writing: 'essays',
+  reading: 'reading',
+  listening: null,
+};
+
+/** Обратное соответствие: модуль микса → навык, который его питает. */
+export const PLAN_MIX_MODULE_SKILL: Readonly<Record<PlannerMixModule, PlanSkill>> = {
+  cards: 'vocabulary',
+  exercises: 'grammar',
+  essays: 'writing',
+  chat: 'speaking',
+  reading: 'reading',
+};
 
 /**
  * Ступени, до которых можно поднять уровень: та же `CEFR_LADDER`, что в профиле.
@@ -93,15 +161,15 @@ export interface PlannerPlan {
   deadline?: string;
   /** Сколько минут в день готов заниматься (целое 5..480). */
   minutesPerDay?: number;
-  /** Что важнее; `null` — не отвечено. */
-  focus: PlanFocus | null;
+  /** Приоритеты навыков по шкале `0..10` (все нули — «не заданы»). */
+  skills: PlanSkills;
   /** Последнее предложение модели (или `null`). Никогда не применяется само. */
   proposed: PlannerProposal | null;
 }
 
 /** Пустая анкета — дефолт секции и то, что читается из битого значения в БД. */
 export function emptyPlannerPlan(): PlannerPlan {
-  return { kind: null, focus: null, proposed: null };
+  return { kind: null, skills: emptyPlanSkills(), proposed: null };
 }
 
 /** Значение — режим из списка. */
@@ -109,9 +177,119 @@ export function isPlanKind(value: unknown): value is PlanKind {
   return typeof value === 'string' && (PLAN_KINDS as readonly string[]).includes(value);
 }
 
-/** Значение — приоритет из списка. */
-export function isPlanFocus(value: unknown): value is PlanFocus {
-  return typeof value === 'string' && (PLAN_FOCUSES as readonly string[]).includes(value);
+/**
+ * Приоритеты навыков из чего угодно: битое/вне `0..10` → `0`.
+ *
+ * Санитизация при чтении (и в `PATCH`): старый `focus` не читается вовсе —
+ * миграция данных не нужна, дефолт — нули (D35). Дробное и строковое тоже
+ * отбрасывается: шкала целая, «7.5» — не ответ.
+ */
+export function readPlanSkills(value: unknown): PlanSkills {
+  const skills = emptyPlanSkills();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return skills;
+
+  const raw = value as Record<string, unknown>;
+  for (const skill of PLAN_SKILLS) {
+    const part = raw[skill];
+    if (typeof part !== 'number' || !Number.isInteger(part)) continue;
+    if (part < PLAN_SKILL_MIN || part > PLAN_SKILL_MAX) continue;
+    skills[skill] = part;
+  }
+  return skills;
+}
+
+/**
+ * Целые доли в сумме ровно `total` методом наибольших остатков.
+ *
+ * Общая механика для двух мест: пост-обработки ответа модели
+ * (`normalizeProposalMix`) и перевода приоритетов в микс (`skillsToMix`).
+ * Каждая доля получает `floor(значение × total / сумма)`, а оставшиеся единицы
+ * уходят самым большим остаткам (при равенстве — в порядке списка). Сумма
+ * значений `0` — все доли нули: делить не на что.
+ */
+export function allocateShares(values: readonly number[], total = PLAN_MIX_TOTAL): number[] {
+  const safe = values.map((part) => (Number.isFinite(part) && part > 0 ? part : 0));
+  const sum = safe.reduce((acc, part) => acc + part, 0);
+  if (sum <= 0 || !Number.isFinite(total) || total <= 0) return safe.map(() => 0);
+
+  const scaled = safe.map((part, index) => {
+    const exact = (part / sum) * total;
+    const floor = Math.floor(exact);
+    return { index, floor, remainder: exact - floor };
+  });
+  let left = total - scaled.reduce((acc, part) => acc + part.floor, 0);
+
+  const order = [...scaled].sort((a, b) =>
+    b.remainder === a.remainder ? a.index - b.index : b.remainder - a.remainder,
+  );
+  for (const item of order) {
+    if (left <= 0) break;
+    item.floor += 1;
+    left -= 1;
+  }
+  return scaled.map((item) => item.floor);
+}
+
+/**
+ * Приоритеты навыков → целевой микс (под капотом, без ручного ввода процентов).
+ *
+ * Доля модуля = балл навыка / сумма баллов **измеримых** навыков (тех, у кого
+ * модуль есть: `vocabulary → cards`, `grammar → exercises`, `speaking → chat`,
+ * `writing → essays`, `reading → reading`). «Понимание на слух» модуля не имеет и
+ * в микс не попадает. Сумма измеримых `0` — микс не задан (все доли нули).
+ */
+export function skillsToMix(skills: PlanSkills): Record<PlannerMixModule, number> {
+  const readable = readPlanSkills(skills);
+  const shares = allocateShares(
+    PLANNER_MIX_MODULES.map((module) => readable[PLAN_MIX_MODULE_SKILL[module]]),
+    PLAN_MIX_TOTAL,
+  );
+
+  const mix: Record<PlannerMixModule, number> = {
+    cards: 0,
+    exercises: 0,
+    essays: 0,
+    chat: 0,
+    reading: 0,
+  };
+  PLANNER_MIX_MODULES.forEach((module, index) => {
+    mix[module] = shares[index] ?? 0;
+  });
+  return mix;
+}
+
+/**
+ * Сколько навыков называем приоритетами в строке о цели: два самых высоких.
+ *
+ * Больше — уже перечисление всего списка, а не приоритеты. Два — ровно та
+ * фраза, которую читает репетитор: «приоритеты — разговорная практика и
+ * понимание на слух».
+ */
+export const PLAN_PRIORITY_SKILLS_MAX = 2;
+
+/**
+ * Приоритеты навыков словами (промпт и подсказки): два самых высоких балла.
+ *
+ * Шкала выражает **относительные** намерения, поэтому в строку о цели идут
+ * только верхние навыки (а не все шесть с числами). Все нули — приоритетов нет;
+ * все шесть равны — тоже нет (не из чего выбирать). Важно: сюда попадает и
+ * «понимание на слух» — у него нет модуля, но в промпте репетитора оно значимо.
+ */
+export function prioritySkills(skills: PlanSkills): PlanSkill[] {
+  const readable = readPlanSkills(skills);
+  const ranked = PLAN_SKILLS.map((skill) => ({ skill, score: readable[skill] })).filter(
+    (item) => item.score > 0,
+  );
+  if (ranked.length === 0) return [];
+
+  const top = ranked.reduce((max, item) => Math.max(max, item.score), 0);
+  if (ranked.length === PLAN_SKILLS.length && ranked.every((item) => item.score === top)) return [];
+
+  // `sort` стабильный: равные баллы остаются в порядке списка навыков.
+  return [...ranked]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, PLAN_PRIORITY_SKILLS_MAX)
+    .map((item) => item.skill);
 }
 
 /** Значение — ступень CEFR из лестницы. */
@@ -249,12 +427,16 @@ export function formatPlanDate(date: string): string {
   return `${parts[3]}.${parts[2]}.${parts[1]}`;
 }
 
-/** Приоритет словами для промпта и подсказок. */
-export function planFocusLabel(focus: PlanFocus | null): string | null {
-  if (focus === 'speaking') return 'разговорная практика';
-  if (focus === 'grammar') return 'грамматика';
-  if (focus === 'both') return 'и разговор, и грамматика';
-  return null;
+/** Подпись навыка строчными — для строки промпта (там она внутри предложения). */
+export function skillLabelPlain(skill: PlanSkill): string {
+  const label = PLAN_SKILL_LABELS[skill];
+  return label ? `${label.charAt(0).toLowerCase()}${label.slice(1)}` : String(skill);
+}
+
+/** Перечисление по-русски: «A», «A и B», «A, B и C». */
+function joinRu(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} и ${items[items.length - 1]}`;
 }
 
 /** Режим словами. */
@@ -269,8 +451,10 @@ export function planKindLabel(kind: PlanKind | null): string | null {
  *
  * `null` — анкета не заполнена (`kind: null`): строки в промпте нет совсем, и
  * репетитор о цели ничего не знает (как и раньше). Строка собирается только из
- * ответов анкеты: «Цель ученика: поднять уровень до B2 к 15.03.2026, приоритет —
- * разговорная практика». Личных заметок владельца здесь нет и быть не может.
+ * ответов анкеты: «Цель ученика: поднять уровень до B2 к 15.03.2026, приоритеты —
+ * разговорная практика и понимание на слух». Приоритеты — два самых высоких
+ * балла шкалы `0..10` (`prioritySkills`, включая аудирование, у которого модуля
+ * нет). Личных заметок владельца здесь нет и быть не может.
  */
 export function planGoalLine(plan: PlannerPlan | null | undefined): string | null {
   if (!plan || !isPlanKind(plan.kind)) return null;
@@ -287,8 +471,10 @@ export function planGoalLine(plan: PlannerPlan | null | undefined): string | nul
     parts.push(`${mode}${deadline ? ` к ${deadline}` : ''}`);
   }
 
-  const focus = planFocusLabel(isPlanFocus(plan.focus) ? plan.focus : null);
-  if (focus) parts.push(`приоритет — ${focus}`);
+  const priorities = prioritySkills(plan.skills).map(skillLabelPlain);
+  if (priorities.length > 0) {
+    parts.push(`${priorities.length > 1 ? 'приоритеты' : 'приоритет'} — ${joinRu(priorities)}`);
+  }
 
   const minutes = readPlanMinutes(plan.minutesPerDay);
   if (minutes !== null) {
@@ -359,9 +545,18 @@ export interface PlanProposalFact {
 /** Длина окна факта: две недели — достаточно, чтобы увидеть привычку, и не «год». */
 export const PLAN_FACT_DAYS = 14;
 
-/** Русская подпись приоритета для промпта. */
-function focusLine(focus: PlanFocus | null): string {
-  return planFocusLabel(focus) ?? 'не указано';
+/** Строка приоритетов для промпта: все шесть навыков с баллами шкалы `0..10`. */
+function skillsLine(skills: PlanSkills): string {
+  const readable = readPlanSkills(skills);
+  return PLAN_SKILLS.map((skill) => `${skillLabelPlain(skill)} ${readable[skill]}`).join(', ');
+}
+
+/** Ориентир долей из приоритетов (для промпта) или `null`, если измеримых нет. */
+function prioritiesMixLine(skills: PlanSkills): string | null {
+  const mix = skillsToMix(skills);
+  const sum = PLANNER_MIX_MODULES.reduce((acc, module) => acc + mix[module], 0);
+  if (sum <= 0) return null;
+  return PLANNER_MIX_MODULES.map((module) => `${module} ${mix[module]}%`).join(', ');
 }
 
 /**
@@ -404,10 +599,13 @@ export function buildPlanProposalMessages(
     '3. Опирайся на факт последних недель: если ученик занимается мало, не ставь план,',
     '   который он заведомо не выполнит; если занимается больше — нагрузку можно поднять',
     '   умеренно (не больше чем в полтора раза от привычной).',
-    '4. Учитывай ответы анкеты: режим (поддерживать уровень или поднять), срок, сколько',
-    '   минут в день он готов заниматься и что ему важнее.',
-    '5. Если важнее говорение — больше доля chat; если грамматика — больше exercises и',
-    '   essays; если и то и другое — распредели разумно между всеми разделами.',
+    '4. Учитывай ответы анкеты: режим (поддерживать уровень или поднять), срок и сколько',
+    '   минут в день он готов заниматься.',
+    '5. Микс разделов опирается на приоритеты ученика (шкала 0..10: больше балл — больше',
+    '   хочется заниматься этим навыком): словарный запас → cards, грамматика → exercises,',
+    '   разговорная практика → chat, письмо → essays, чтение → reading. У «понимания на',
+    '   слух» модуля нет: в миксе его не выделяй, но упомяни его в rationale, если балл высокий.',
+    '   Если приоритеты не заданы (все нули) — распредели разделы по факту и цели.',
     '6. rationale — по-русски, 1–2 предложения: объясни выбор простыми словами, без',
     '   обещаний и без упрёков.',
     '7. Никакого текста вокруг JSON, только сам JSON.',
@@ -420,11 +618,13 @@ export function buildPlanProposalMessages(
   const deadline = formatPlanDate(plan.deadline ?? '');
   const minutes = readPlanMinutes(plan.minutesPerDay);
 
+  const prioritiesMix = prioritiesMixLine(plan.skills);
   const survey = [
     `- Режим: ${mode}`,
     `- Срок: ${deadline || 'не указан'}`,
     `- Готов заниматься: ${minutes !== null ? `${minutes} минут в день` : 'не указано'}`,
-    `- Что важнее: ${focusLine(plan.focus)}`,
+    `- Приоритеты навыков (0–10): ${skillsLine(plan.skills)}`,
+    `- Доли по приоритетам: ${prioritiesMix ?? 'не заданы (все нули)'}`,
   ];
 
   const goals = profile.goals
@@ -502,8 +702,8 @@ function intensityText(value: number): string {
  *
  * План не должен «пропадать» из-за странного ответа: нагрузка 20 баллов и
  * распределение 40/15/15/20/10 (карточки/упражнения/сочинения/занятия/чтение) —
- * безопасная середина, которую владелец дальше правит руками в форме цели
- * (предложение — черновик, а не приказ).
+ * безопасная середина, которую владелец дальше подправляет шагом ±20 %
+ * («Полегче»/«Амбициознее»): предложение — черновик, а не приказ.
  */
 export const PLAN_PROPOSAL_FALLBACK = {
   dailyIntensity: 20,
@@ -555,9 +755,8 @@ export function normalizeProposalIntensity(value: unknown): number {
  *
  * Модель часто ошибается в сумме (99, 101, «97»), а `PATCH /api/planner/goal`
  * принимает только 0 или 100 — иначе черновик нельзя сохранить одним нажатием.
- * Поэтому доли приводятся к 100 методом наибольших остатков: каждая получает
- * `floor(доля × 100 / сумма)`, а оставшиеся единицы уходят модулям с самым
- * большим остатком (при равенстве — в порядке списка). Пустой/нулевой микс —
+ * Поэтому доли приводятся к 100 методом наибольших остатков (`allocateShares`:
+ * та же механика, что у микса из приоритетов — `skillsToMix`). Пустой/нулевой микс —
  * дефолт: «ничего не предложить» хуже, чем середина.
  */
 export function normalizeProposalMix(value: unknown): Record<PlannerMixModule, number> {
@@ -570,28 +769,15 @@ export function normalizeProposalMix(value: unknown): Record<PlannerMixModule, n
     if (parsed === null || parsed <= 0) return 0;
     return Math.min(100, parsed);
   });
-  const sum = values.reduce((total, part) => total + part, 0);
-
-  if (sum <= 0) return { ...PLAN_PROPOSAL_FALLBACK.mix };
-
-  const scaled = values.map((part, index) => {
-    const exact = (part / sum) * PLAN_MIX_TOTAL;
-    const floor = Math.floor(exact);
-    return { index, floor, remainder: exact - floor };
-  });
-  let left = PLAN_MIX_TOTAL - scaled.reduce((total, part) => total + part.floor, 0);
-
-  const order = [...scaled].sort((a, b) =>
-    b.remainder === a.remainder ? a.index - b.index : b.remainder - a.remainder,
-  );
-  for (const item of order) {
-    if (left <= 0) break;
-    item.floor += 1;
-    left -= 1;
+  const shares = allocateShares(values, PLAN_MIX_TOTAL);
+  if (shares.reduce((total, part) => total + part, 0) <= 0) {
+    return { ...PLAN_PROPOSAL_FALLBACK.mix };
   }
 
   const mix = { ...PLAN_PROPOSAL_FALLBACK.mix };
-  for (const item of scaled) mix[PLANNER_MIX_MODULES[item.index]] = item.floor;
+  PLANNER_MIX_MODULES.forEach((module, index) => {
+    mix[module] = shares[index] ?? 0;
+  });
   return mix;
 }
 

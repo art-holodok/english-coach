@@ -2,7 +2,6 @@
 import { useApi } from '~/composables/useApi';
 import {
   PLANNER_DAILY_INTENSITY_MAX,
-  PLANNER_DAILY_INTENSITY_MIN,
   PLANNER_MIX_LABELS,
   PLANNER_MIX_MODULES,
   emptyPlannerGoal,
@@ -10,45 +9,41 @@ import {
   plannerErrorText,
   type PlannerGoal,
   type PlannerMix,
-  type PlannerMixModule,
 } from '~/utils/planner';
 
 /**
- * Форма цели «Плана»: интенсивность в день и доли разделов.
+ * Цель «Плана» — показ, а не ввод (D35).
  *
- * Сохранение — явной кнопкой (`PATCH /api/planner/goal`): цель ставят редко, и
- * «сохраняется на каждую цифру» здесь только мешало бы — пока набираешь «120»,
- * успевает уйти «1» и «12». Кнопка блокируется, пока черновик не изменился или
- * пока значения не проходят проверку (те же границы, что в DTO сервера: 0..500
- * и целые 0..100, сумма микса 0 или 100).
+ * Раньше здесь были поля ручного ввода: «интенсивность в день» в баллах и пять
+ * долей в процентах с суммой ровно 100. И то и другое — внутренняя валюта
+ * системы: пользователю числа ничего не говорят. Теперь цель **задаётся только
+ * предложением репетитора** («Предложить план» в анкете выше → черновик →
+ * «Сохранить цель»), а форма показывает её по-человечески:
+ *  - прогресс дня в процентах от цели (`UProgress`, без «баллов» в тексте);
+ *  - разделы цели — словами («Карточки 35 %…»), чтобы было с чем сравнить
+ *    панель «Микс разделов».
  *
- * Черновики — строкой или числом: `UInput` с `type="number"` отдаёт в `v-model`
- * **число** (`looseToNumber` в самом компоненте), а очистку поля — пустую строку.
- * Поэтому значение поля всегда нормализуется через `String(value ?? '').trim()`:
- * ждать там строку нельзя (`TypeError: value.trim is not a function`). Сумма
- * микса проверяется по **всем** пяти полям сразу: «карточки 40 %» без
- * остальных — не микс, и сервер такую цель отвергнет (`400`).
+ * **Черновик (`draft`)** — ответ `POST /api/planner/plan/propose` (или из
+ * `plan.proposed`): он не меняет цель, пока владелец не нажал «Сохранить цель».
+ * Кнопки «Полегче»/«Амбициознее» — вместо ручного ввода: шаг ±20 % от значения
+ * черновика (или текущей цели, если черновика ещё нет) с округлением до целого.
  *
- * Ответ сервера (`{ dailyIntensity, mix }`) отдаётся наверх событием `saved`:
- * страница подставляет его в `useAsyncData`, чтобы блок «Сегодня» и прогресс
- * цели показали новое значение без перезагрузки.
- *
- * **Черновик из предложения репетитора (этап 8.2).** Проп `draft` — числа из
- * `plan.proposed` (или из ответа `POST /api/planner/plan/propose`): они только
- * заполняют поля формы, а не меняют цель. Сохраняет владелец — той же кнопкой
- * «Сохранить цель», и только тогда уходит `PATCH /api/planner/goal`. Так
- * предложение модели остаётся черновиком, пока человек не нажал кнопку.
+ * Сохранение — `PATCH /api/planner/goal` (`{ dailyIntensity, mix }` — тот же
+ * контракт, что у `propose`): ответ отдаётся наверх событием `saved`, страница
+ * подставляет его в `useAsyncData`, и блок «Сегодня» пересчитывается без
+ * перезагрузки.
  */
 const props = defineProps<{
   /** Текущая цель с сервера (`dailyIntensity: 0` — цель не задана). */
   goal: PlannerGoal;
+  /** Факт дня по интенсивности — из него считается прогресс к цели в процентах. */
+  todayIntensity?: number;
   /**
-   * Черновик из предложения репетитора: числа, которые надо подставить в поля.
-   * `null`/не передан — поля берутся из `goal`.
+   * Черновик из предложения репетитора: `{ dailyIntensity, mix }`.
+   * `null`/не передан — черновика нет.
    *
-   * Меняем по ссылке: одна и та же ссылка дважды не применяется (страница
-   * передаёт новый объект на каждое предложение), поэтому владелец может
-   * править поля после подстановки и его правка не затрётся.
+   * Меняем по ссылке: страница передаёт новый объект на каждое предложение,
+   * поэтому правка владельца («Полегче») не затирается.
    */
   draft?: PlannerGoal | null;
   /**
@@ -62,158 +57,146 @@ const emit = defineEmits<{ saved: [goal: PlannerGoal] }>();
 
 const api = useApi();
 
-const MIX_PERCENT_MIN = 0;
-const MIX_PERCENT_MAX = 100;
+/** Шаг кнопок «Полегче»/«Амбициознее»: ±20 % от значения (с округлением). */
+const ADJUST_STEP = 0.2;
 
-/**
- * Черновик интенсивности: с сервера — строкой. В рантайме сюда попадает и
- * число (`UInput type="number"` отдаёт его в `v-model`), поэтому всё чтение
- * черновика идёт через `parseIntInRange(value: unknown)`.
- */
-const intensityDraft = ref(String(props.goal.dailyIntensity));
+/** Минимум, до которого можно «облегчить» цель: ноль — это «цель не задана». */
+const INTENSITY_FLOOR = 1;
 
-/** Черновики долей — тоже строкой; число из поля приходит только в рантайме. */
-const mixDrafts = reactive<Record<PlannerMixModule, string>>({
-  cards: String(props.goal.mix.cards),
-  exercises: String(props.goal.mix.exercises),
-  essays: String(props.goal.mix.essays),
-  chat: String(props.goal.mix.chat),
-  reading: String(props.goal.mix.reading),
-});
-
+/** Черновик цели: пришёл из предложения или собран кнопками «Полегче»/«Амбициознее». */
+const draftGoal = ref<PlannerGoal | null>(props.draft ? cloneGoal(props.draft) : null);
 const saving = ref(false);
 const error = ref<string | null>(null);
 const saved = ref(false);
 
-/** Сервер прислал новую цель (загрузка/повтор) — подтягиваем черновики. */
+function cloneGoal(goal: PlannerGoal): PlannerGoal {
+  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
+  for (const module of PLANNER_MIX_MODULES) mix[module] = Number(goal.mix?.[module] ?? 0);
+  return { dailyIntensity: Number(goal.dailyIntensity ?? 0), mix };
+}
+
+/** Цель задана (`0` — «цель не задана»). */
+const hasGoal = computed(() => Number(props.goal.dailyIntensity ?? 0) > 0);
+
+/** Целевой микс задан (сумма долей 100). */
+const hasMix = computed(() => mixSum(props.goal.mix) > 0);
+
+/** Прогресс дня в процентах от цели (не больше 100 — полоса не «переполняется»). */
+const percent = computed(() => {
+  if (!hasGoal.value) return 0;
+  const fact = Number(props.todayIntensity ?? 0);
+  const value = Number.isFinite(fact) ? fact : 0;
+  return Math.min(100, Math.max(0, Math.round((value / props.goal.dailyIntensity) * 100)));
+});
+
+/**
+ * Предложение изменит цель по-человечески: «впервые», «останется прежней»,
+ * «на 20 % больше/меньше». Никаких баллов в тексте.
+ */
+const draftDelta = computed(() => {
+  const next = draftGoal.value;
+  if (!next) return '';
+  const current = Number(props.goal.dailyIntensity ?? 0);
+  const value = Number(next.dailyIntensity ?? 0);
+
+  if (!hasGoal.value) return 'Цель дня появится впервые';
+  if (value === current) return 'Цель дня останется прежней';
+  const delta = Math.round(((value - current) / current) * 100);
+  if (delta === 0) return 'Почти как сейчас';
+  return delta > 0 ? `Цель дня вырастет на ${delta} %` : `Цель дня станет на ${Math.abs(delta)} % меньше`;
+});
+
+/** Цель совпадает с черновиком — сохранять нечего. */
+const draftChanged = computed(() => {
+  const next = draftGoal.value;
+  if (!next) return false;
+  if (Number(next.dailyIntensity ?? 0) !== Number(props.goal.dailyIntensity ?? 0)) return true;
+  return PLANNER_MIX_MODULES.some(
+    (module) => Number(next.mix?.[module] ?? 0) !== Number(props.goal.mix?.[module] ?? 0),
+  );
+});
+
+/** База для «Полегче»/«Амбициознее»: черновик, а если его нет — текущая цель. */
+const adjustBase = computed(() => {
+  const base = draftGoal.value ?? props.goal;
+  return Number(base?.dailyIntensity ?? 0);
+});
+
+/** Есть ли что облегчать/усиливать (нулевая цель — нечего менять). */
+const canAdjust = computed(() => adjustBase.value > 0 && !saving.value);
+
+const canSave = computed(() => draftGoal.value !== null && draftChanged.value && !saving.value);
+
+/** Сервер прислал новую цель (загрузка/повтор) — черновик не трогаем. */
 watch(
   () => props.goal,
-  (goal) => {
-    // Цель совпадает с черновиком (эхо нашего же `PATCH` — страница подставляет
-    // ответ в `:goal`): поля не трогаем и «Цель сохранена» не гасим.
-    const sameAsDraft =
-      intensityValue.value === goal.dailyIntensity &&
-      PLANNER_MIX_MODULES.every((module) => mixValues.value[module] === goal.mix[module]);
-    if (sameAsDraft) return;
-
-    intensityDraft.value = String(goal.dailyIntensity);
-    for (const module of PLANNER_MIX_MODULES) mixDrafts[module] = String(goal.mix[module]);
+  () => {
+    // Эхо нашего же `PATCH` — черновик совпал с целью, «Цель сохранена» не гасим.
+    if (!draftChanged.value) return;
     saved.value = false;
   },
   { deep: true },
 );
 
-/** Правка любого поля снимает «Сохранено» и прошлую ошибку. */
-watch([intensityDraft, () => ({ ...mixDrafts })], () => {
-  saved.value = false;
-  error.value = null;
-});
-
-/**
- * Пришло предложение репетитора — подставляем его числа в поля формы.
- *
- * Цель при этом НЕ меняется: черновик ждёт «Сохранить цель». Сохранённое
- * значение после подстановки изменилось, поэтому кнопка сразу активна.
- */
-function applyDraft(next: PlannerGoal | null | undefined): void {
-  if (!next) return;
-  intensityDraft.value = String(next.dailyIntensity);
-  for (const module of PLANNER_MIX_MODULES) mixDrafts[module] = String(next.mix[module]);
-  saved.value = false;
-  error.value = null;
-}
-
+/** Пришло новое предложение репетитора — подставляем его в черновик. */
 watch(
   () => props.draft,
-  (next) => applyDraft(next),
+  (next) => {
+    if (!next) return;
+    draftGoal.value = cloneGoal(next);
+    saved.value = false;
+    error.value = null;
+  },
   { immediate: true },
 );
 
 /**
- * Целое в границах или `null` (пустое поле, дробное, вне диапазона).
+ * «Полегче»/«Амбициознее»: шаг ±20 % от базы (черновика или текущей цели).
  *
- * Вход — `unknown`: `UInput type="number"` кладёт в `v-model` число, очистка
- * поля даёт `''`, а с сервера черновик приходит строкой.
+ * Округление до целого: цель в баллах — целое число (`PATCH /goal` принимает
+ * только целое). Ниже единицы не опускаемся: ноль — это «цель не задана», и
+ * «полегче» не должно случайно стирать цель.
  */
-function parseIntInRange(value: unknown, min: number, max: number): number | null {
-  const text = String(value ?? '').trim();
-  if (text === '') return null;
-  const parsed = Number(text);
-  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return null;
-  return parsed;
+function adjust(direction: 'lighter' | 'harder'): void {
+  const base = adjustBase.value;
+  if (base <= 0) return;
+
+  const factor = direction === 'lighter' ? 1 - ADJUST_STEP : 1 + ADJUST_STEP;
+  let value = Math.round(base * factor);
+  // Шаг обязан быть шагом: на маленькой цели округление возвращало бы то же
+  // число, и кнопка выглядела бы сломанной.
+  if (direction === 'lighter' && value >= base) value = base - 1;
+  if (direction === 'harder' && value <= base) value = base + 1;
+  value = Math.min(PLANNER_DAILY_INTENSITY_MAX, Math.max(INTENSITY_FLOOR, value));
+
+  const source = draftGoal.value ?? props.goal;
+  draftGoal.value = { ...cloneGoal(source), dailyIntensity: value };
+  saved.value = false;
+  error.value = null;
 }
-
-const intensityValue = computed(() =>
-  parseIntInRange(intensityDraft.value, PLANNER_DAILY_INTENSITY_MIN, PLANNER_DAILY_INTENSITY_MAX),
-);
-const intensityError = computed(() =>
-  intensityValue.value === null
-    ? `Введите целое число от ${PLANNER_DAILY_INTENSITY_MIN} до ${PLANNER_DAILY_INTENSITY_MAX}`
-    : undefined,
-);
-
-const mixValues = computed<PlannerMix>(() => {
-  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
-  for (const module of PLANNER_MIX_MODULES) {
-    mix[module] =
-      parseIntInRange(mixDrafts[module], MIX_PERCENT_MIN, MIX_PERCENT_MAX) ?? Number.NaN;
-  }
-  return mix;
-});
-
-/** Все ли пять долей — целые 0..100. */
-const mixFieldsValid = computed(() =>
-  PLANNER_MIX_MODULES.every((module) => Number.isFinite(mixValues.value[module])),
-);
-
-/** Сумма микса, когда все поля разобраны (`null` — есть нечисловое поле). */
-const mixTotal = computed(() => (mixFieldsValid.value ? mixSum(mixValues.value) : null));
-
-/** Сумма обязана быть `0` («микс не задан») или `100`. */
-const mixSumValid = computed(() => mixTotal.value === 0 || mixTotal.value === 100);
-
-const mixSumError = computed(() => {
-  if (!mixFieldsValid.value || mixSumValid.value) return undefined;
-  return `В сумме должно быть 100 % (или все нули — «микс не задан»), сейчас ${mixTotal.value} %`;
-});
-
-/** Ошибка одного поля долей. */
-function mixFieldError(module: PlannerMixModule): string | undefined {
-  return Number.isFinite(mixValues.value[module])
-    ? undefined
-    : `Введите целое число от ${MIX_PERCENT_MIN} до ${MIX_PERCENT_MAX}`;
-}
-
-const changed = computed(() => {
-  if (intensityValue.value === null || !mixFieldsValid.value) return false;
-  if (intensityValue.value !== props.goal.dailyIntensity) return true;
-  return PLANNER_MIX_MODULES.some((module) => mixValues.value[module] !== props.goal.mix[module]);
-});
-
-const canSave = computed(() => changed.value && mixSumValid.value && !saving.value);
 
 async function save(): Promise<void> {
-  if (!canSave.value || intensityValue.value === null) return;
+  const next = draftGoal.value;
+  if (!next || !canSave.value) return;
 
   saving.value = true;
   error.value = null;
   saved.value = false;
 
-  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
-  for (const module of PLANNER_MIX_MODULES) mix[module] = mixValues.value[module];
+  const payload = cloneGoal(next);
 
   try {
     if (props.demo) {
       // Витрина: показываем состояние «сохранено» без запроса — `PATCH` из
       // витрины менял бы настоящую цель владельца.
       saved.value = true;
-      emit('saved', { dailyIntensity: intensityValue.value, mix });
+      emit('saved', payload);
       return;
     }
 
     const result = await api.request<PlannerGoal>('/planner/goal', {
       method: 'PATCH',
-      body: { dailyIntensity: intensityValue.value, mix },
+      body: payload,
     });
     saved.value = true;
     emit('saved', result ?? emptyPlannerGoal());
@@ -227,72 +210,103 @@ async function save(): Promise<void> {
 
 <template>
   <div class="space-y-3">
-    <UFormField
-      label="Интенсивность в день"
-      name="plan-goal-intensity"
-      :error="intensityError"
-      description="Сколько баллов хотите набирать за день. Балл — это усилие: повторение карточки 1, продукция 3, задание упражнения 2, сообщение в занятии 1, сочинение — 0,15 за слово, дочитанная глава книги — 2. Ноль — цель не задана."
-    >
-      <UInput
-        v-model="intensityDraft"
-        type="number"
-        :min="PLANNER_DAILY_INTENSITY_MIN"
-        :max="PLANNER_DAILY_INTENSITY_MAX"
-        step="1"
-        size="lg"
-        inputmode="numeric"
-        class="w-full sm:w-32"
-        aria-label="Интенсивность в день, баллов"
-      />
-    </UFormField>
-
-    <div class="space-y-2">
-      <p class="text-sm text-muted">
-        Доли разделов — от 100 % недели. В сумме 0 (микс не задан) или 100.
+    <!-- Цель по-человечески: прогресс дня в процентах, без баллов -->
+    <div class="space-y-2" data-plan-goal-current>
+      <template v-if="hasGoal">
+        <p class="text-sm text-muted">
+          Сегодня <span class="font-medium tabular-nums text-highlighted">{{ percent }} %</span> от
+          цели дня
+        </p>
+        <UProgress
+          :model-value="percent"
+          size="sm"
+          :aria-label="`Прогресс дня: ${percent}% от цели`"
+        />
+        <ul v-if="hasMix" class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-highlighted">
+          <li v-for="module in PLANNER_MIX_MODULES" :key="`goal-mix-${module}`">
+            {{ PLANNER_MIX_LABELS[module] }} —
+            <span class="tabular-nums">{{ goal.mix[module] }} %</span>
+          </li>
+        </ul>
+      </template>
+      <p v-else class="text-sm text-muted">
+        Цель пока не задана. Нажмите «Предложить план» в анкете выше — репетитор соберёт
+        черновик, а вы его сохраните.
       </p>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <UFormField
-          v-for="module in PLANNER_MIX_MODULES"
-          :key="module"
-          :label="`${PLANNER_MIX_LABELS[module]}, %`"
-          :name="`plan-goal-mix-${module}`"
-          :error="mixFieldError(module)"
-        >
-          <UInput
-            v-model="mixDrafts[module]"
-            type="number"
-            :min="MIX_PERCENT_MIN"
-            :max="MIX_PERCENT_MAX"
-            step="1"
-            size="lg"
-            inputmode="numeric"
-            class="w-full"
-            :aria-label="`Доля раздела «${PLANNER_MIX_LABELS[module]}», процентов`"
-          />
-        </UFormField>
-      </div>
-      <p v-if="mixSumError" class="text-sm text-error" role="alert">{{ mixSumError }}</p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <!-- Черновик из предложения: цель изменится только после «Сохранить цель» -->
+    <div v-if="draftGoal" class="surface-row space-y-3 p-3" data-plan-goal-draft>
+      <div class="space-y-1">
+        <p class="text-sm text-highlighted">Черновик цели: {{ draftDelta }}</p>
+        <p class="text-sm text-muted">
+          Нажмите «Сохранить цель» — или подправьте шаг кнопками «Полегче»/«Амбициознее»
+          (±20 %). Доли разделов — как в черновике.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          color="primary"
+          size="lg"
+          icon="i-lucide-check"
+          label="Сохранить цель"
+          :loading="saving"
+          :disabled="!canSave"
+          @click="save"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="lg"
+          icon="i-lucide-minus"
+          label="Полегче"
+          :disabled="!canAdjust"
+          aria-label="Полегче — цель на 20 % меньше"
+          @click="adjust('lighter')"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="lg"
+          icon="i-lucide-plus"
+          label="Амбициознее"
+          :disabled="!canAdjust"
+          aria-label="Амбициознее — цель на 20 % больше"
+          @click="adjust('harder')"
+        />
+        <span v-if="saved" class="flex items-center gap-1.5 text-sm text-success">
+          <UIcon name="i-lucide-circle-check" class="size-4" aria-hidden="true" />
+          Цель сохранена
+        </span>
+      </div>
+    </div>
+
+    <!-- Без черновика цель всё равно можно подправить на ±20 % (кнопки вместо полей) -->
+    <div v-else-if="hasGoal" class="flex flex-wrap items-center gap-2">
       <UButton
-        color="primary"
+        color="neutral"
+        variant="outline"
         size="lg"
-        icon="i-lucide-check"
-        label="Сохранить цель"
-        :loading="saving"
-        :disabled="!canSave"
-        @click="save"
+        icon="i-lucide-minus"
+        label="Полегче"
+        :disabled="!canAdjust"
+        aria-label="Полегче — цель на 20 % меньше"
+        @click="adjust('lighter')"
+      />
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="lg"
+        icon="i-lucide-plus"
+        label="Амбициознее"
+        :disabled="!canAdjust"
+        aria-label="Амбициознее — цель на 20 % больше"
+        @click="adjust('harder')"
       />
       <span v-if="saved" class="flex items-center gap-1.5 text-sm text-success">
         <UIcon name="i-lucide-circle-check" class="size-4" aria-hidden="true" />
         Цель сохранена
-      </span>
-      <span v-else-if="draft && changed" class="text-sm text-muted">
-        Черновик из предложения репетитора — цель изменится только после «Сохранить цель».
-      </span>
-      <span v-else class="text-sm text-muted">
-        Цель видит только этот экран — на остальные разделы она не влияет.
       </span>
     </div>
 

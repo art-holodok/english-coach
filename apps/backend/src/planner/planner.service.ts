@@ -35,13 +35,17 @@ import {
   PLAN_FACT_DAYS,
   PLAN_PROPOSAL_MAX_TOKENS,
   PLAN_PROPOSAL_TEMPERATURE,
+  PLAN_SKILLS,
   buildPlanProposalMessages,
   computeDrift,
   emptyPlannerPlan,
+  emptyPlanSkills,
   isPlanDate,
   normalizePlanProposal,
   readPlanMinutes,
+  readPlanSkills,
   type PlanProposalFact,
+  type PlanSkills,
   type PlannerDrift,
   type PlannerPlan,
   type PlannerProposal,
@@ -136,13 +140,13 @@ const planProposalSchema = z.object({
  *
  * То же, что у темы сочинения (`essays.service.ts`): `502` — модель ответила не
  * по формату, `503` — модель недоступна, `429` — дневной лимит токенов. Без
- * модели анкета не теряется: она уже сохранена, а план можно поставить руками.
+ * модели анкета не теряется: она уже сохранена, план можно попросить ещё раз.
  */
 const PLAN_LLM_ERRORS: Record<string, { status: number; message: string }> = {
   llm_budget_exceeded: {
     status: 429,
     message:
-      'Дневной лимит токенов исчерпан — предложение плана вернётся завтра. Ответы анкеты сохранены, цель можно поставить руками.',
+      'Дневной лимит токенов исчерпан — предложение плана вернётся завтра. Ответы анкеты сохранены — попробуйте ещё раз позже.',
   },
   llm_unavailable: {
     status: 503,
@@ -373,13 +377,19 @@ export class PlannerService {
    * сохранить всю секцию `planner` (цель и микс не трогаем).
    *
    * `null` в поле — осознанное «стёр ответ»: `kind: null` возвращает анкету к
-   * дефолту (`kind: null`, `focus: null`), и тогда ни строки о цели в промпте
-   * репетитора, ни кнопки «Предложить план» нет.
+   * дефолту (`kind: null`, нулевые приоритеты), и тогда ни строки о цели в
+   * промпте репетитора, ни кнопки «Предложить план» нет.
+   *
+   * `skills` — частично: присланные навыки накладываются на сохранённые
+   * (шкала `0..10`, санитизация — `readPlanSkills`). Проценты микса рукой больше
+   * не вводятся: целевой микс считается из приоритетов чистой функцией
+   * `skillsToMix` (идёт в промпт `propose`), а сама цель по-прежнему сохраняется
+   * ручкой `PATCH /api/planner/goal`.
    */
   async updatePlan(dto: UpdatePlannerPlanDto): Promise<PlannerPlan> {
     const current = await this.settingsService.getPlanner();
     const source = current.plan ?? emptyPlannerPlan();
-    const plan: PlannerPlan = { ...source };
+    const plan: PlannerPlan = { ...source, skills: readPlanSkills(source.skills) };
 
     if (dto.kind !== undefined) {
       plan.kind = dto.kind ?? null;
@@ -399,7 +409,14 @@ export class PlannerService {
       if (dto.minutesPerDay === null) delete plan.minutesPerDay;
       else plan.minutesPerDay = dto.minutesPerDay;
     }
-    if (dto.focus !== undefined) plan.focus = dto.focus ?? null;
+    if (dto.skills) {
+      const merged: PlanSkills = { ...emptyPlanSkills(), ...plan.skills };
+      for (const skill of PLAN_SKILLS) {
+        const value = dto.skills[skill];
+        if (typeof value === 'number' && Number.isFinite(value)) merged[skill] = value;
+      }
+      plan.skills = readPlanSkills(merged);
+    }
 
     // Ступень «до какого уровня» — только в режиме «поднять уровень»:
     // «поддерживать A2» — не ответ, а путаница, и в промпте она читалась бы

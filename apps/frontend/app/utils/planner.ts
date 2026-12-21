@@ -246,11 +246,64 @@ export type PlanKind = 'maintain' | 'level_up';
 /** Список режимов — тот же порядок, что в API. */
 export const PLAN_KINDS: PlanKind[] = ['maintain', 'level_up'];
 
-/** Что важнее: говорение, грамматика или и то и другое. */
-export type PlanFocus = 'speaking' | 'grammar' | 'both';
+/**
+ * Навык, приоритет которого задаёт владелец (шкала `0..10`) вместо прежнего
+ * `focus` (D35): шкала выражает намерение — «хочу больше заниматься этим».
+ */
+export type PlanSkill =
+  | 'vocabulary'
+  | 'grammar'
+  | 'speaking'
+  | 'writing'
+  | 'reading'
+  | 'listening';
 
-/** Список приоритетов — тот же порядок, что в API. */
-export const PLAN_FOCUSES: PlanFocus[] = ['speaking', 'grammar', 'both'];
+/** Все шесть навыков — тот же порядок, что в API. */
+export const PLAN_SKILLS: PlanSkill[] = [
+  'vocabulary',
+  'grammar',
+  'speaking',
+  'writing',
+  'reading',
+  'listening',
+];
+
+/** Границы шкалы приоритетов — те же, что в DTO сервера (`update-plan.dto.ts`). */
+export const PLAN_SKILL_MIN = 0;
+export const PLAN_SKILL_MAX = 10;
+
+/** Русские подписи навыков (один источник для формы и витрины). */
+export const PLAN_SKILL_LABELS: Record<PlanSkill, string> = {
+  vocabulary: 'Словарный запас',
+  grammar: 'Грамматика',
+  speaking: 'Разговорная практика',
+  writing: 'Письмо',
+  reading: 'Чтение',
+  listening: 'Понимание на слух',
+};
+
+/** Приоритеты навыков: шесть целых `0..10` (все нули — «не заданы»). */
+export type PlanSkills = Record<PlanSkill, number>;
+
+/** Нули — «приоритеты не заданы» (дефолт анкеты и битого ответа). */
+export function emptyPlanSkills(): PlanSkills {
+  return { vocabulary: 0, grammar: 0, speaking: 0, writing: 0, reading: 0, listening: 0 };
+}
+
+/** Приоритеты из ответа сервера: битое/вне `0..10` → `0` (как в `SettingsService`). */
+export function normalizePlanSkills(raw: unknown): PlanSkills {
+  const skills = emptyPlanSkills();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return skills;
+
+  const source = raw as Record<string, unknown>;
+  for (const skill of PLAN_SKILLS) {
+    const value = source[skill];
+    if (typeof value !== 'number' || !Number.isInteger(value)) continue;
+    if (value < PLAN_SKILL_MIN || value > PLAN_SKILL_MAX) continue;
+    skills[skill] = value;
+  }
+  return skills;
+}
 
 /**
  * Ступени, до которых можно поднять уровень: `CEFR_LADDER` бэкенда.
@@ -270,18 +323,11 @@ export const PLAN_KIND_LABELS: Record<PlanKind, string> = {
   level_up: 'Поднять уровень',
 };
 
-/** Короткие подписи приоритетов. */
-export const PLAN_FOCUS_LABELS: Record<PlanFocus, string> = {
-  speaking: 'Говорение',
-  grammar: 'Грамматика',
-  both: 'И то и другое',
-};
-
 /**
  * Предложение модели: нагрузка, микс и «почему так».
  *
- * Предложение **не применяется само**: оно только предзаполняет черновик
- * формы цели, сохраняет владелец кнопкой «Сохранить цель».
+ * Предложение **не применяется само**: оно только заполняет черновик цели,
+ * сохраняет владелец кнопкой «Сохранить цель».
  */
 export interface PlannerProposal {
   dailyIntensity: number;
@@ -296,13 +342,14 @@ export interface PlannerPlan {
   targetLevel?: string;
   deadline?: string;
   minutesPerDay?: number;
-  focus: PlanFocus | null;
+  /** Приоритеты навыков `0..10` (все нули — не заданы). */
+  skills: PlanSkills;
   proposed: PlannerProposal | null;
 }
 
 /** Анкета не заполнена: так выглядит ответ по умолчанию. */
 export function emptyPlannerPlan(): PlannerPlan {
-  return { kind: null, focus: null, proposed: null };
+  return { kind: null, skills: emptyPlanSkills(), proposed: null };
 }
 
 /**
@@ -354,7 +401,8 @@ export function planAnswered(plan: PlannerPlan): boolean {
  * Ответ сервера `GET/PATCH /api/planner/plan` → полная анкета.
  *
  * Старый/частичный ответ не должен ломать экран: недостающие поля берутся из
- * пустой анкеты, а `kind`/`focus` проверяются по спискам.
+ * пустой анкеты, а `kind` проверяется по списку, `skills` — по шкале `0..10`
+ * (старый `focus` не читается вовсе).
  */
 export function normalizePlannerPlan(raw: unknown): PlannerPlan {
   const fallback = emptyPlannerPlan();
@@ -363,7 +411,7 @@ export function normalizePlannerPlan(raw: unknown): PlannerPlan {
   const source = raw as Partial<PlannerPlan>;
   const plan: PlannerPlan = { ...fallback };
   plan.kind = PLAN_KINDS.includes(source.kind as PlanKind) ? (source.kind as PlanKind) : null;
-  plan.focus = PLAN_FOCUSES.includes(source.focus as PlanFocus) ? (source.focus as PlanFocus) : null;
+  plan.skills = normalizePlanSkills(source.skills);
 
   if (plan.kind === 'level_up' && PLAN_TARGET_LEVELS.includes(String(source.targetLevel ?? ''))) {
     plan.targetLevel = String(source.targetLevel);

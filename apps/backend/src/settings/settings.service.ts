@@ -18,10 +18,10 @@ import {
   PLAN_MIX_TOTAL,
   emptyPlannerPlan,
   isPlanDate,
-  isPlanFocus,
   isPlanKind,
   isPlanTargetLevel,
   readPlanMinutes,
+  readPlanSkills,
   readProposal,
   type PlannerPlan,
 } from '../planner/planner.plan';
@@ -82,7 +82,8 @@ export interface DrillSettings {
  *
  * `plan` — анкета «зачем вы учите язык» и последнее предложение модели (этап
  * 8.2, `docs/areas/planner.md`): режим, `targetLevel`, срок, минуты в день,
- * приоритет и `proposed`. Живёт подсекцией `planner`, а не отдельной таблицей:
+ * приоритеты навыков (`skills`, шкала 0..10) и `proposed`. Живёт подсекцией
+ * `planner`, а не отдельной таблицей:
  * владелец один, анкета — его настройки. Правит её только
  * `PATCH /api/planner/plan` (у неё своя валидация), `PATCH /api/settings` — нет.
  */
@@ -472,10 +473,11 @@ export class SettingsService {
   /**
    * Подсекция `planner.plan` — анкета «зачем вы учите язык» и предложение.
    *
-   * Битое значение читается дефолтом (`kind: null`, `focus: null`,
+   * Битое значение читается дефолтом (`kind: null`, нулевые `skills`,
    * `proposed: null`), как и остальные секции: ручная правка БД не должна
    * ломать ни экран «План», ни промпт репетитора. Каждое поле проверяется своей
-   * формой: режим и приоритет — из списков, ступень — из `CEFR_LADDER` и только
+   * формой: режим — из списка, приоритеты — целые `0..10` (битое/вне границ →
+   * нули, старый `focus` не читается вовсе), ступень — из `CEFR_LADDER` и только
    * при «поднять уровень», срок — настоящая дата, минуты — целое 5..480,
    * предложение — контракт `PATCH /goal` (0..500, микс 0/100).
    */
@@ -485,7 +487,7 @@ export class SettingsService {
 
     const raw = value as Record<string, unknown>;
     plan.kind = isPlanKind(raw.kind) ? raw.kind : null;
-    plan.focus = isPlanFocus(raw.focus) ? raw.focus : null;
+    plan.skills = readPlanSkills(raw.skills);
 
     if (plan.kind === 'level_up' && isPlanTargetLevel(raw.targetLevel)) {
       plan.targetLevel = raw.targetLevel;

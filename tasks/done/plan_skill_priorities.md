@@ -88,3 +88,14 @@
 - Приёмка вида (`design-tester`, полный): `/plan` (приоритеты, цель без чисел, предложение, дрейф,
   ошибки) и `/design`, 390/768/1440, светлая/тёмная.
 - Доки обновляет `docs-maintainer`.
+
+---
+
+## Реализация (batch, 2026-12-21)
+
+- **Что сделано**: приоритеты навыков 1–10 вместо баллов и процентов — `skills` (6 навыков, 0..10, русские подписи) в `settings.planner.plan` вместо `focus` (санитизация при чтении, миграция не нужна); микс считается под капотом чистой функцией `skillsToMix` (наибольшие остатки через вынесенный `allocateShares`; аудирование — модуля нет, только в промпты propose и `planGoalLine`); `GoalForm` без ручного ввода баллов/процентов («Сегодня N % от цели дня», «Полегче»/«Амбициознее» ±20 %, единственный путь задать цель — «Предложить план»); новая панель «Приоритеты» `SkillsPanel.vue` (степпер −/+ 36×36, aria); `PATCH /api/planner/plan` — частичные `skills` с валидацией 0..10, `focus` убран (whitelist: 200 + игнор); `planGoalLine` упоминает приоритеты; витрина `/design` под новую форму. Факт-метрики D33 («Баллы за усилие», «Интенсивность, баллы») остаются как измерение факта; контракт: `skills` питают промпт propose, цель (`dailyIntensity`+`mix`) — только через `PATCH /api/planner/goal` (анкета не затирает цель).
+- **Файлы**: backend — planner.plan.ts, planner.service.ts, update-plan.dto.ts, planner.controller.ts, settings.service.ts; frontend — utils/planner.ts, components/plan/{SkillsPanel.vue (новый), PlanSurvey.vue, GoalForm.vue, ProposalCard.vue}, pages/plan/index.vue, pages/design.vue; e2e — planner-plan.spec.ts, planner-ui.spec.ts, helpers/fake-llm.ts; docs — 8 файлов (D35).
+- **E2E**: planner-plan.spec.ts + planner-ui.spec.ts переписаны; прогон 4 спек — 40 passed / 0 failed / 4 skipped (модельные ветки propose — условные, требуют fake-LLM, как cards-production).
+- **Docs**: обновлены (areas/planner.md, backend-api-structure.md, backend-modules.md, frontend-structure.md, testing.md, context-index.md, tutor/{10-decisions (D35), 90-state, 40-scope}).
+- **Коммит**: b33fa0503d0ea8916cd89b06bee30e4671c64ced.
+- **Проверка**: tsc/vue-tsc OK, build OK, e2e зелёное (40/0/4), приёмка вида PASS (полный уровень, итерация 1: починены «в анкете ниже» и показ цели без «баллов» в «Сегодня»/ProposalCard).

@@ -111,10 +111,18 @@ export type FakeScenario =
   /** Та же ручка, но модель вернула не JSON: деградация `llm_invalid_json`. */
   | 'planner-plan-malformed';
 
-/** Один вызов модели: сценарий и время (для проверок «модель реально звали»). */
+/** Один вызов модели: сценарий, время и текст запроса. */
 export interface FakeLlmHit {
   scenario: FakeScenario;
   at: number;
+  /**
+   * Текст запроса к модели (системная + пользовательская части).
+   *
+   * Нужен там, где проверяется **содержимое промпта**, а не только ответ:
+   * например, что предложение плана получает приоритеты навыков анкеты
+   * (`planner-plan.spec.ts`). Ничего не логирует и наружу не уходит.
+   */
+  text: string;
 }
 
 /** Поднятый фейковый провайдер. */
@@ -407,7 +415,7 @@ export async function startFakeLlm(
         .map((message) => String(message?.content ?? ''))
         .join('\n');
       const { scenario, content } = replyFor(text, planReply);
-      hits.push({ scenario, at: Date.now() });
+      hits.push({ scenario, at: Date.now(), text });
 
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(

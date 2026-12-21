@@ -22,6 +22,7 @@ import type { CardOption, ProductionGrade, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
 import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
+import { emptyPlanSkills } from '~/utils/planner';
 import type { PlannerDay, PlannerGoal, PlannerPlan, PlannerProposal } from '~/utils/planner';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
@@ -616,14 +617,14 @@ const demoPlanProposal: PlannerProposal = {
   generatedAt: '2026-12-16T09:00:00.000Z',
 };
 
-const demoPlanEmpty: PlannerPlan = { kind: null, focus: null, proposed: null };
+const demoPlanEmpty: PlannerPlan = { kind: null, skills: emptyPlanSkills(), proposed: null };
 
 const demoPlanFilled: PlannerPlan = {
   kind: 'level_up',
   targetLevel: 'B2',
   deadline: '2026-03-15',
   minutesPerDay: 20,
-  focus: 'speaking',
+  skills: { vocabulary: 4, grammar: 7, speaking: 9, writing: 2, reading: 5, listening: 8 },
   proposed: demoPlanProposal,
 };
 </script>
@@ -1741,26 +1742,18 @@ const demoPlanFilled: PlannerPlan = {
         </div>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-2">
-        <div class="space-y-3 rounded-xl border border-default p-4">
-          <p class="text-xs uppercase tracking-wider text-muted">Форма цели: цель задана</p>
-          <PlanGoalForm :goal="demoPlanGoal" demo />
-          <p class="text-sm text-muted">
-            Поля <code class="font-mono text-xs">size="lg"</code> с описанием (баллы — это усилие,
-            а не оценка), кнопка-пилюля одна на экран (акцент). На витрине сохранение не
-            отправляется: показывается состояние «Цель сохранена».
-          </p>
-        </div>
-
-        <div class="space-y-3 rounded-xl border border-default p-4">
-          <p class="text-xs uppercase tracking-wider text-muted">Форма цели: цель не задана</p>
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Цель: задана и не задана</p>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <PlanGoalForm :goal="demoPlanGoal" :today-intensity="26" demo />
           <PlanGoalForm :goal="demoPlanNoGoal" demo />
-          <p class="text-sm text-muted">
-            Ноль — «цель не задана»: экран «План» тогда показывает факт без процентов,
-            а не пустую полосу прогресса. Сумма долей — 0 или 100 %: другая сумма
-            подсвечивается текстом ошибки у полей (и отвергается сервером).
-          </p>
         </div>
+        <p class="text-sm text-muted">
+          Ручного ввода баллов и процентов больше нет (D35): цель показывает прогресс дня в
+          процентах от цели (<code class="font-mono text-xs">UProgress</code>) и доли разделов
+          словами. Задать цель можно только предложением репетитора: черновик даёт кнопку
+          «Сохранить цель», а шаг ±20 % («Полегче»/«Амбициознее») — вместо ручного ввода.
+        </p>
       </div>
 
       <!-- «План», шаг 8.2: анкета «зачем вы учите язык» и карточка предложения -->
@@ -1771,8 +1764,9 @@ const demoPlanFilled: PlannerPlan = {
           <p class="text-sm text-muted">
             Пока режим не выбран, кнопка «Предложить план» выключена (сервер без ответа
             вернёт <code class="font-mono text-xs">400</code>), а «Зачем вы учите язык» — единственная
-            обязательная развилка. Поля <code class="font-mono text-xs">size="lg"</code>, сегменты
-            — кнопки-пилюли с <code class="font-mono text-xs">aria-pressed</code>.
+            обязательная развилка. Панель «Приоритеты» — шесть навыков по шкале 0..10:
+            степперы <code class="font-mono text-xs">size="lg" square</code> (зона 36×36) с
+            <code class="font-mono text-xs">aria-label</code>.
           </p>
         </div>
 
@@ -1780,9 +1774,10 @@ const demoPlanFilled: PlannerPlan = {
           <p class="text-xs uppercase tracking-wider text-muted">Анкета заполненная и предложение репетитора</p>
           <PlanSurvey :plan="demoPlanFilled" demo />
           <p class="text-sm text-muted">
-            «Поднять уровень» открывает список ступеней CEFR (A1…C2). Карточка
-            предложения показывает нагрузку, доли и «почему так»; само предложение цель не
-            меняет — числа уезжают в черновик формы цели и сохраняются «Сохранить цель».
+            «Поднять уровень» открывает список ступеней CEFR (A1…C2). Приоритеты (0..10) уходят в
+            промпт репетитора-планировщика и в строку о цели в занятии; доли разделов сервер
+            считает из них сам. Карточка предложения показывает нагрузку, доли и «почему так»;
+            само предложение цель не меняет — оно уезжает в черновик блока «Цель».
           </p>
         </div>
       </div>

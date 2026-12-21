@@ -2,18 +2,19 @@ import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 // Экран «План» `/plan` — UI-часть задач `tasks/todo/08.1_planner_activity.md`,
-// `08.2_planner_tutor.md` и `plan_reading_activity.md` (чтение в «Плане»:
-// строка «Чтение» в миксе, пятое поле «Чтение» в форме цели, доля чтения в
-// карточке предложения и в черновике).
+// `08.2_planner_tutor.md`, `plan_reading_activity.md` и `plan_skill_priorities.md`
+// (приоритеты навыков вместо баллов и процентов: шкала 0..10 по шести навыкам,
+// в форме цели — только показ и кнопки «Полегче»/«Амбициознее»).
 //
 // Контракт ручек (`GET /api/planner/stats`, `PATCH /api/planner/goal`,
 // `POST /api/planner/time`, `GET/PATCH /api/planner/plan`, `POST
 // /api/planner/plan/propose`) уже покрыт `planner.spec.ts` и `planner-plan.spec.ts`
 // (API-стиль, живой backend). Здесь проверяется то, что видит и делает владелец:
-// «сегодня против цели», недельный график с ДВУМЯ показателями на день (баллы и
-// минуты), серия дней и дни без занятий, открытия (D25) отдельной строкой, микс
-// разделов, сохранение цели, анкета «зачем вы учите язык» с сохранением и
-// предложением плана (карточка + черновик в форме цели), дрейф-подсказка,
+// «сегодня против цели» в процентах, недельный график с ДВУМЯ показателями на
+// день (баллы и минуты), серия дней и дни без занятий, открытия (D25) отдельной
+// строкой, микс разделов, цель без ручных чисел (шаг ±20 % и «Сохранить цель»),
+// анкета «зачем вы учите язык» с панелью приоритетов (6 навыков, степперы 0..10)
+// и предложением плана (карточка + черновик в форме цели), дрейф-подсказка,
 // состояние ошибки с «Повторить», ошибка модели без «поломки» экрана и телефон 390.
 //
 // ПОЧЕМУ МОКИ (`page.route`). Числа «Плана» считаются по живым таблицам
@@ -58,6 +59,29 @@ const MOBILE = { width: 390, height: 844 };
 type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills' | 'reading';
 type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'reading';
 
+/** Шесть навыков шкалы приоритетов (D35) — те же имена, что в API и в форме. */
+type PlanSkillStub = 'vocabulary' | 'grammar' | 'speaking' | 'writing' | 'reading' | 'listening';
+type PlanSkillsStub = Record<PlanSkillStub, number>;
+
+const PLAN_SKILLS: PlanSkillStub[] = [
+  'vocabulary',
+  'grammar',
+  'speaking',
+  'writing',
+  'reading',
+  'listening',
+];
+
+/** Русские подписи навыков — из них собраны `aria-label` степперов. */
+const SKILL_LABELS: Record<PlanSkillStub, string> = {
+  vocabulary: 'Словарный запас',
+  grammar: 'Грамматика',
+  speaking: 'Разговорная практика',
+  writing: 'Письмо',
+  reading: 'Чтение',
+  listening: 'Понимание на слух',
+};
+
 interface PlannerDayStub {
   date: string;
   intensity: number;
@@ -95,7 +119,8 @@ interface PlannerPlanStub {
   targetLevel?: string;
   deadline?: string;
   minutesPerDay?: number;
-  focus: 'speaking' | 'grammar' | 'both' | null;
+  /** Приоритеты навыков по шкале 0..10 (шесть штук, все нули — «не заданы»). */
+  skills: PlanSkillsStub;
   proposed: PlannerProposalStub | null;
 }
 
@@ -212,29 +237,52 @@ function statsQuiet(): PlannerStatsStub {
 
 /* ───────────────────────── стабы анкеты и предложения (8.2) ───────────────────────── */
 
+/** Нули по всем шести навыкам — «приоритеты не заданы». */
+function zeroSkills(): PlanSkillsStub {
+  return { vocabulary: 0, grammar: 0, speaking: 0, writing: 0, reading: 0, listening: 0 };
+}
+
 /** Пустая анкета: так она выглядит до первого ответа владельца. */
-const PLAN_EMPTY: PlannerPlanStub = { kind: null, focus: null, proposed: null };
+const PLAN_EMPTY: PlannerPlanStub = { kind: null, skills: zeroSkills(), proposed: null };
+
+/**
+ * Приоритеты заполненной анкеты: сильнее всего — разговорная практика (9) и
+ * понимание на слух (8), слабее всего — письмо (2).
+ */
+const FILLED_SKILLS: PlanSkillsStub = {
+  vocabulary: 6,
+  grammar: 4,
+  speaking: 9,
+  writing: 2,
+  reading: 3,
+  listening: 8,
+};
 
 /**
  * Заполненная анкета: «поднять уровень до B2 к 15.03.2026, 20 минут в день,
- * важнее говорение». Срок — в будущем относительно 2026-12-14 (день недели
- * выше), поэтому он проходит серверную проверку «строго позже сегодня».
+ * приоритеты — говорение и аудирование». Срок — в будущем относительно
+ * 2026-12-14 (день недели выше), поэтому он проходит серверную проверку
+ * «строго позже сегодня».
  */
 const PLAN_FILLED: PlannerPlanStub = {
   kind: 'level_up',
   targetLevel: 'B2',
   deadline: '2027-03-15',
   minutesPerDay: 20,
-  focus: 'speaking',
+  skills: FILLED_SKILLS,
   proposed: null,
 };
 
-/** Что вернула модель: числа ОТЛИЧНЫЕ от сохранённой цели (40), чтобы было видно подмену. */
+/**
+ * Что вернула модель: числа ОТЛИЧНЫЕ от сохранённой цели (40), чтобы было видно
+ * подмену. В «почему так» нет баллов: карточка предложения больше их не показывает
+ * (баллы — внутренняя величина, D35).
+ */
 const PROPOSAL_STUB: PlannerProposalStub = {
   dailyIntensity: 75,
   mix: { cards: 40, exercises: 20, essays: 20, chat: 10, reading: 10 },
   rationale:
-    'За две недели вы занимались 9 дней из 14. Нагрузка 75 баллов и упор на разговор — посильный шаг к цели.',
+    'За две недели вы занимались 9 дней из 14. Нагрузка посильная, упор — на разговор и чтение.',
   generatedAt: '2026-12-16T09:00:00.000Z',
 };
 
@@ -477,6 +525,31 @@ function alertWithTitle(root: Locator, title: string): Locator {
   });
 }
 
+/** Строка навыка в панели «Приоритеты» (группа с `role="group"`). */
+function skillRow(root: Locator, skill: PlanSkillStub): Locator {
+  return root.locator(`[data-plan-skill="${skill}"]`);
+}
+
+/**
+ * Число навыка между «−» и «+».
+ *
+ * Селектор по классу (`tabular-nums`), а не по тексту: в строке есть ещё
+ * `sr-only`-фраза «Словарный запас: 3 из 10», и текстовый локатор совпал бы с ней.
+ */
+function skillValue(root: Locator, skill: PlanSkillStub): Locator {
+  return skillRow(root, skill).locator('.tabular-nums');
+}
+
+/** Кнопка-степпер навыка: `Меньше: …` / `Больше: …` (подпись — из `aria-label`). */
+function skillButton(
+  root: Locator,
+  skill: PlanSkillStub,
+  direction: 'less' | 'more',
+): Locator {
+  const prefix = direction === 'less' ? 'Меньше' : 'Больше';
+  return skillRow(root, skill).getByRole('button', { name: `${prefix}: ${SKILL_LABELS[skill]}` });
+}
+
 /** Строка итогов: подпись слева, число справа (`surface-row`). */
 function totalsRow(main: Locator, label: string): Locator {
   return main.locator('.surface-row').filter({ hasText: label });
@@ -528,14 +601,14 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
       'в разметке ровно один h1 раздела',
     ).toHaveCount(1, { timeout: 20_000 });
 
-    /* ── Сегодня: интенсивность против цели ── */
+    /* ── Сегодня: интенсивность против цели (в процентах, без «баллов» у цели) ── */
     const today = panel(main, 'Сегодня');
     await expect(today, 'панель «Сегодня»').toBeVisible();
     await expect(today.getByText('12,5 балла', { exact: true }), 'факт за сегодня').toBeVisible();
     await expect(
-      today.getByText('из 40 баллов — цель дня', { exact: true }),
-      'знаменатель — цель из настроек',
-    ).toBeVisible();
+      today,
+      'цель дня — процентами от неё, без «из N баллов» в интерфейсе',
+    ).toContainText('31 % от цели дня');
     // Цель 40, факт 12,5 → 31 % (полоса не переполнена и подписана словами).
     await expect(
       progressByLabel(today, 'Прогресс дня: 31% от цели'),
@@ -614,7 +687,7 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
     /* ── Микс разделов: фактические доли недели против цели ── */
     const mix = panel(main, 'Микс разделов');
     await expect(mix, 'панель «Микс разделов»').toBeVisible();
-    const mixRows: Array<[string, string]> = [
+    const mixRows: Array<[string, string, string]> = [
       ['Карточки', '61 % · цель 40 %', 'Карточки: 61 процентов недели'],
       ['Упражнения', '7 % · цель 30 %', 'Упражнения: 7 процентов недели'],
       ['Сочинения', '25 % · цель 20 %', 'Сочинения: 25 процентов недели'],
@@ -633,7 +706,7 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
     }
   });
 
-  test('сохранение цели: один PATCH с формой, «Сегодня» сразу считает по новой цели', async ({
+  test('цель без ручных чисел: прогресс дня в процентах, «Полегче»/«Амбициознее» и «Сохранить цель»', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -642,7 +715,7 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
     await openDashboard(page, DESKTOP);
 
     // Первый `PATCH` — успешный (эхо присланной цели), второй — отказ `400`:
-    // так на одном экране проверяются оба состояния формы — «сохранено» и ошибка.
+    // так на одном экране проверяются оба состояния — «сохранено» и ошибка.
     let patches = 0;
     const calls = await stubPlannerApi(page, {
       stats: statsWithGoal(),
@@ -653,8 +726,8 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
           status: 400,
           json: {
             statusCode: 400,
-            code: 'planner_mix_sum',
-            message: 'Доли разделов должны в сумме давать 100 % — или быть нулями, если микс не задан',
+            code: 'planner_goal_intensity',
+            message: 'Цель дня должна быть целым числом от 0 до 500',
           },
         };
       },
@@ -664,49 +737,68 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
     const main = page.getByRole('main');
     const goal = panel(main, 'Цель');
 
-    // ── Форма показывает сохранённую цель: 40 баллов и микс 40/30/20/10/0 ──
-    const intensityInput = main.getByLabel('Интенсивность в день, баллов');
-    await expect(intensityInput, 'поле «интенсивность в день»').toHaveValue('40');
-    const cardsInput = main.getByLabel('Доля раздела «Карточки», процентов');
-    const readingInput = main.getByLabel('Доля раздела «Чтение», процентов');
-    await expect(cardsInput, 'доля карточек').toHaveValue('40');
-    await expect(main.getByLabel('Доля раздела «Упражнения», процентов')).toHaveValue('30');
-    await expect(main.getByLabel('Доля раздела «Сочинения», процентов')).toHaveValue('20');
-    await expect(main.getByLabel('Доля раздела «Занятия», процентов')).toHaveValue('10');
-    // Чтение (этап 9) — пятое поле формы цели: та же доля, что и у остальных.
-    await expect(readingInput, 'новое поле «Чтение» в форме цели').toBeVisible();
-    await expect(readingInput, 'сохранённая доля чтения — ноль').toHaveValue('0');
+    // ── Ручного ввода баллов и процентов больше нет (D35) ──
+    await expect(
+      goal.locator('input'),
+      'в блоке «Цель» нет полей ввода — только показ и кнопки',
+    ).toHaveCount(0);
+    await expect(
+      main.getByLabel('Интенсивность в день, баллов'),
+      'поля «интенсивность в день» больше нет',
+    ).toHaveCount(0);
+    await expect(main.getByLabel(/Доля раздела/), 'полей процентов больше нет').toHaveCount(0);
 
-    const saveButton = main.getByRole('button', { name: 'Сохранить цель' });
-    await expect(saveButton, 'пока ничего не изменилось, сохранять нечего').toBeDisabled();
+    // ── Цель показана по-человечески: 12,5 из 40 → 31 % от цели дня ──
+    await expect(goal, 'прогресс дня в процентах').toContainText('31 % от цели дня');
+    await expect(
+      progressByLabel(goal, 'Прогресс дня: 31% от цели'),
+      'полоса прогресса дня',
+    ).toBeVisible();
+    await expect(goal, 'в блоке цели нет «баллов» в тексте').not.toContainText('баллов');
+    // Доли разделов цели — словами, чтобы было с чем сравнить «Микс разделов».
+    for (const text of [
+      'Карточки — 40 %',
+      'Упражнения — 30 %',
+      'Сочинения — 20 %',
+      'Занятия — 10 %',
+      'Чтение — 0 %',
+    ]) {
+      await expect(goal, `доля цели «${text}»`).toContainText(text);
+    }
+
+    // ── Без черновика сохранять нечего: кнопки «Сохранить цель» нет ──
+    await expect(
+      goal.getByRole('button', { name: 'Сохранить цель' }),
+      'без черновика кнопки сохранения нет',
+    ).toHaveCount(0);
     expect(calls.goalPatches, 'до клика PATCH не отправлялся').toHaveLength(0);
 
-    // ── Меняем интенсивность 40 → 60 и отдаём чтению 10 % (карточки 40 → 30) ──
-    await intensityInput.fill('60');
-    await cardsInput.fill('30');
-    await readingInput.fill('10');
+    // ── «Полегче»: шаг −20 % от текущей цели (40 → 32), без ручного ввода ──
+    await goal.getByRole('button', { name: 'Полегче' }).click();
+    const draft = goal.locator('[data-plan-goal-draft]');
+    await expect(draft, 'черновик цели появился').toBeVisible();
+    await expect(
+      draft,
+      'черновик объясняет изменение по-человечески (процентами, без баллов)',
+    ).toContainText('Цель дня станет на 20 % меньше');
+
+    const saveButton = goal.getByRole('button', { name: 'Сохранить цель' });
     await expect(saveButton, 'черновик изменился — кнопка активна').toBeEnabled();
     await saveButton.click();
 
-    // ── Ровно один PATCH с полным телом (интенсивность + микс из пяти долей) ──
+    // ── Ровно один PATCH: шаг −20 % и микс без изменений (внутренний контракт /goal) ──
     await expect
       .poll(() => calls.goalPatches.length, { message: 'PATCH /api/planner/goal ушёл один раз' })
       .toBe(1);
-    expect(calls.goalPatches[0], 'в теле — новая интенсивность и микс с долей чтения').toEqual({
-      dailyIntensity: 60,
-      mix: { cards: 30, exercises: 30, essays: 20, chat: 10, reading: 10 },
+    expect(calls.goalPatches[0], 'в теле — цель после «Полегче» и тот же микс').toEqual({
+      dailyIntensity: 32,
+      mix: { cards: 40, exercises: 30, essays: 20, chat: 10, reading: 0 },
     });
 
-    // ── «Сегодня» пересчиталось без перезагрузки: знаменатель и процент ──
+    // ── «Сегодня» пересчиталось без перезагрузки: 12,5 из 32 → 39 % ──
     const today = panel(main, 'Сегодня');
-    await expect(
-      today.getByText('из 60 баллов — цель дня', { exact: true }),
-      'новая цель сразу в блоке «Сегодня»',
-    ).toBeVisible();
-    await expect(
-      progressByLabel(today, 'Прогресс дня: 21% от цели'),
-      '12,5 из 60 → 21 %',
-    ).toBeVisible();
+    await expect(today, 'новая цель сразу в блоке «Сегодня»').toContainText('39 % от цели дня');
+    await expect(progressByLabel(today, 'Прогресс дня: 39% от цели')).toBeVisible();
 
     // ── Состояние «сохранено» (AC: «сохранено»/ошибка) ──
     // ВНИМАНИЕ на возможную находку: страница подставляет новую цель обратно в
@@ -718,21 +810,22 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
       'после успешного PATCH форма показывает «Цель сохранена»',
     ).toBeVisible();
 
-    // ── Ошибка сохранения: русское сообщение сервера, без «сохранено» ──
-    await intensityInput.fill('90');
-    await expect(saveButton, 'правка черновика снова включает кнопку').toBeEnabled();
+    // ── «Амбициознее» от черновика (32 → 38) и отказ сервера ──
+    await goal.getByRole('button', { name: 'Амбициознее' }).click();
+    await expect(draft, 'черновик вырос на 19 %').toContainText('Цель дня вырастет на 19 %');
+    await expect(saveButton, 'новый черновик — кнопка снова активна').toBeEnabled();
     await saveButton.click();
     await expect
-      .poll(() => calls.goalPatches.length, { message: 'второй PATCH после правки черновика' })
+      .poll(() => calls.goalPatches.length, { message: 'второй PATCH после шага «Амбициознее»' })
       .toBe(2);
-    expect(calls.goalPatches[1], 'во втором теле — новая интенсивность').toMatchObject({
-      dailyIntensity: 90,
+    expect(calls.goalPatches[1], 'во втором теле — цель после «Амбициознее»').toMatchObject({
+      dailyIntensity: 38,
     });
 
     const failure = goal.getByRole('alert').filter({ hasText: 'Цель не сохранилась' });
     await expect(failure, 'отказ сервера — алерт формы').toBeVisible({ timeout: 15_000 });
     await expect(failure, 'текст ошибки по-русски').toContainText(
-      'Доли разделов должны в сумме давать 100 %',
+      'Цель дня должна быть целым числом от 0 до 500',
     );
     await expect(
       goal.getByText('Цель сохранена'),
@@ -836,7 +929,7 @@ uiDescribe('Экран /plan: цель не задана и активности
     await expect(today.getByText('0 баллов', { exact: true })).toBeVisible();
     await expect(today.getByText('цель не задана', { exact: true })).toBeVisible();
     await expect(
-      today.getByText('Поставьте цель ниже, и здесь появится полоса прогресса.'),
+      today.getByText('Цель появится, когда вы нажмёте «Предложить план» в анкете ниже.'),
       'вместо пустой полосы — подсказка словами',
     ).toBeVisible();
     await expect(today.getByRole('progressbar'), 'при цели 0 полосы прогресса нет').toHaveCount(0);
@@ -865,17 +958,27 @@ uiDescribe('Экран /plan: цель не задана и активности
     await expect(mix.getByText('За неделю активности нет — делить пока нечего.')).toBeVisible();
     await expect(mix.getByRole('progressbar'), 'полос микса без активности нет').toHaveCount(0);
 
-    // ── Форма цели показывает нули и неактивную кнопку ──
-    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('0');
-    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('0');
+    // ── Блок «Цель» без цели: подсказка и ни одного поля ввода ──
+    const goal = panel(main, 'Цель');
+    await expect(goal.locator('input'), 'ручного ввода баллов и процентов нет').toHaveCount(0);
+    await expect(goal, 'вместо нулей — подсказка, откуда возьмётся цель').toContainText(
+      'Цель пока не задана',
+    );
+    await expect(goal, 'подсказка ведёт к анкете').toContainText(
+      'Нажмите «Предложить план» в анкете выше',
+    );
     await expect(
-      main.getByLabel('Доля раздела «Чтение», процентов'),
-      'поле чтения есть и в нулевой цели',
-    ).toHaveValue('0');
+      goal.getByRole('button', { name: 'Сохранить цель' }),
+      'нулевая цель — ни черновика, ни кнопки сохранения',
+    ).toHaveCount(0);
     await expect(
-      main.getByRole('button', { name: 'Сохранить цель' }),
-      'нулевая цель — сохранять нечего',
-    ).toBeDisabled();
+      goal.getByRole('button', { name: 'Полегче' }),
+      'нулевую цель облегчать нечего',
+    ).toHaveCount(0);
+    await expect(
+      goal.getByRole('button', { name: 'Амбициознее' }),
+      'и усиливать нечего — шаг считается от непустой цели',
+    ).toHaveCount(0);
 
     // ── Дрейф-подсказки без цели нет ──
     // Цель `0` — «не задана»: говорить «план великоват» нечего, и дрейф в ответе `null`.
@@ -894,7 +997,7 @@ function surveyPanel(main: Locator): Locator {
 }
 
 uiDescribe('Экран /plan: анкета «зачем вы учите язык» (UI)', () => {
-  test('анкета: режим, ступень, срок, минуты, приоритет → один PATCH с полной анкетой', async ({
+  test('анкета: режим, ступень, срок, минуты и приоритеты → один PATCH с полной анкетой', async ({
     connectedPage,
   }) => {
     test.setTimeout(120_000);
@@ -934,29 +1037,65 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
     await listbox.getByRole('option', { name: 'B2', exact: true }).click();
     await expect(levelSelect, 'выбранная ступень видна в селекте').toContainText('B2');
 
-    // ── Срок, минуты, приоритет ──
+    // ── Срок, минуты, приоритеты ──
     await survey.getByLabel('Срок').fill('2027-03-15');
     await survey.getByLabel('Минут в день').fill('20');
-    await survey.getByRole('button', { name: 'Говорение' }).click();
+
+    // Панель «Приоритеты» (D35): шесть навыков, у каждого — степпер «−/+» 0..10.
     await expect(
-      survey.getByRole('button', { name: 'Говорение' }),
-      'выбранный приоритет озвучен aria-pressed',
-    ).toHaveAttribute('aria-pressed', 'true');
+      survey.locator('[data-slot="label"]').filter({ hasText: 'Приоритеты' }),
+      'подпись панели «Приоритеты»',
+    ).toBeVisible();
+    await expect(
+      survey,
+      'подсказка объясняет шкалу',
+    ).toContainText('Поставьте больше там, чего хочется больше');
+    await expect(
+      survey.locator('[data-plan-skill]'),
+      'в панели ровно шесть навыков',
+    ).toHaveCount(PLAN_SKILLS.length);
+    for (const skill of PLAN_SKILLS) {
+      await expect(skillRow(survey, skill), `строка «${SKILL_LABELS[skill]}»`).toContainText(
+        SKILL_LABELS[skill],
+      );
+      await expect(skillValue(survey, skill), `стартовое значение «${SKILL_LABELS[skill]}»`).toHaveText(
+        '0',
+      );
+    }
+
+    // Прежнего поля «Что важнее» больше нет.
+    await expect(survey.getByRole('button', { name: 'Говорение' })).toHaveCount(0);
+    await expect(survey.getByText('Что важнее')).toHaveCount(0);
+
+    // Степпер разговорной практики: на нуле «−» выключено, «+» — работает.
+    await expect(
+      skillButton(survey, 'speaking', 'less'),
+      'на нуле «меньше» выключено',
+    ).toBeDisabled();
+    for (let click = 0; click < 3; click += 1) {
+      await skillButton(survey, 'speaking', 'more').click();
+    }
+    await expect(skillValue(survey, 'speaking'), 'три нажатия «+» → 3').toHaveText('3');
+    await expect(
+      skillButton(survey, 'speaking', 'less'),
+      'после прибавления «меньше» доступно',
+    ).toBeEnabled();
 
     await expect(saveAnswers, 'черновик изменился — кнопка активна').toBeEnabled();
     await saveAnswers.click();
 
-    // ── Ровно один PATCH с полной анкетой ──
+    // ── Ровно один PATCH с полной анкетой (включая все шесть приоритетов) ──
     await expect
       .poll(() => calls.planPatches.length, { message: 'PATCH /api/planner/plan ушёл один раз' })
       .toBe(1);
-    expect(calls.planPatches[0], 'в теле — все ответы анкеты').toEqual({
+    expect(calls.planPatches[0], 'в теле — все ответы анкеты и приоритеты навыков').toEqual({
       kind: 'level_up',
       targetLevel: 'B2',
       deadline: '2027-03-15',
       minutesPerDay: 20,
-      focus: 'speaking',
+      skills: { ...zeroSkills(), speaking: 3 },
     });
+    expect(calls.planPatches[0]).not.toHaveProperty('focus');
     expect(calls.goalPatches, 'цель анкетой не меняется').toHaveLength(0);
 
     await expect(
@@ -982,21 +1121,28 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
 
     const main = page.getByRole('main');
     const survey = surveyPanel(main);
+    const goal = panel(main, 'Цель');
     await expect(survey, 'панель анкеты').toBeVisible({ timeout: 20_000 });
 
-    // ── Сохранённые ответы видны в полях ──
+    // ── Сохранённые ответы видны в полях, приоритеты — в степперах ──
     await expect(
       survey.getByRole('button', { name: 'Поднять уровень' }),
       'режим из анкеты',
     ).toHaveAttribute('aria-pressed', 'true');
+    for (const skill of PLAN_SKILLS) {
+      await expect(
+        skillValue(survey, skill),
+        `сохранённый приоритет «${SKILL_LABELS[skill]}»`,
+      ).toHaveText(String(FILLED_SKILLS[skill]));
+    }
     await expect(
       survey.getByRole('button', { name: 'Сохранить ответы' }),
       'сохранённую анкету пересохранять нечего',
     ).toBeDisabled();
 
-    // ── До предложения — сохранённая цель 40/40/30/20/10 ──
-    const intensity = main.getByLabel('Интенсивность в день, баллов');
-    await expect(intensity, 'до предложения — цель из настроек').toHaveValue('40');
+    // ── До предложения — сохранённая цель: 31 % от цели дня и доли словами ──
+    await expect(goal, 'до предложения — цель из настроек').toContainText('31 % от цели дня');
+    await expect(goal, 'доли цели — словами').toContainText('Карточки — 40 %');
     await expect(main.locator('[data-plan-proposal]'), 'карточки предложения ещё нет').toHaveCount(0);
 
     // ── «Предложить план»: один запрос к модели ──
@@ -1004,33 +1150,82 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
     await expect.poll(() => calls.proposes, { message: 'POST /planner/plan/propose ушёл' }).toBe(1);
     expect(calls.planPatches, 'анкета уже сохранена — лишнего PATCH нет').toHaveLength(0);
 
-    // ── Карточка: «почему так» и предложенные числа ──
+    // ── Карточка: «почему так» и предложенные доли (без баллов в тексте) ──
     const card = survey.locator('[data-plan-proposal]');
     await expect(card, 'карточка предложения').toBeVisible({ timeout: 15_000 });
     await expect(card.locator('[data-plan-proposal-rationale]'), '«почему так» от модели').toContainText(
       'За две недели вы занимались 9 дней из 14',
     );
-    await expect(card, 'предложенная нагрузка').toContainText('75 баллов');
     await expect(card, 'предложенные доли разделов').toContainText('Карточки — 40 %');
     await expect(card, 'доля чтения в карточке предложения').toContainText('Чтение — 10 %');
-
-    // ── Черновик формы цели заполнен предложением (все пять долей) ──
-    await expect(intensity, 'нагрузка из предложения — в черновике').toHaveValue('75');
-    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('40');
-    await expect(main.getByLabel('Доля раздела «Упражнения», процентов')).toHaveValue('20');
-    await expect(main.getByLabel('Доля раздела «Сочинения», процентов')).toHaveValue('20');
-    await expect(main.getByLabel('Доля раздела «Занятия», процентов')).toHaveValue('10');
     await expect(
-      main.getByLabel('Доля раздела «Чтение», процентов'),
-      'доля чтения из предложения — в черновике формы',
-    ).toHaveValue('10');
+      card,
+      'блока «Интенсивность в день — N баллов» в карточке больше нет',
+    ).not.toContainText('Интенсивность в день');
+    await expect(card, 'баллов в карточке нет — только доли').not.toContainText('баллов');
 
-    // ── Предложение — черновик: цель не улетела на сервер сама ──
+    // ── Черновик блока «Цель» заполнен предложением (числа — от модели, не из полей) ──
+    const draft = goal.locator('[data-plan-goal-draft]');
+    await expect(draft, 'черновик цели из предложения').toBeVisible({ timeout: 15_000 });
     await expect(
-      main.getByRole('button', { name: 'Сохранить цель' }),
+      draft,
+      'черновик объясняет изменение процентами (75 против 40 — рост на 88 %)',
+    ).toContainText('Цель дня вырастет на 88 %');
+    await expect(
+      goal.getByRole('button', { name: 'Сохранить цель' }),
       'черновик отличается от цели — кнопка активна',
     ).toBeEnabled();
     expect(calls.goalPatches, 'без «Сохранить цель» цель не меняется').toHaveLength(0);
+  });
+
+  test('«Предложить план» → черновик → «Сохранить цель»: цель меняется одним PATCH, без ручных чисел', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubPlannerApi(page, { stats: statsWithGoal(), plan: PLAN_FILLED });
+    await openPlanDesktop(page, calls);
+
+    const main = page.getByRole('main');
+    const survey = surveyPanel(main);
+    const goal = panel(main, 'Цель');
+    await expect(survey, 'панель анкеты').toBeVisible({ timeout: 20_000 });
+
+    // 1. Просим план у репетитора: числа приходят от модели, а не из полей ввода.
+    await survey.getByRole('button', { name: 'Предложить план' }).click();
+    await expect.poll(() => calls.proposes, { message: 'POST /planner/plan/propose ушёл' }).toBe(1);
+
+    const draft = goal.locator('[data-plan-goal-draft]');
+    await expect(draft, 'черновик цели из предложения').toBeVisible({ timeout: 15_000 });
+
+    // Ни до, ни после черновика ручного ввода баллов и процентов нет.
+    await expect(goal.locator('input'), 'в блоке «Цель» нет полей ввода').toHaveCount(0);
+    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveCount(0);
+    await expect(main.getByLabel(/Доля раздела/)).toHaveCount(0);
+
+    // 2. «Сохранить цель» — один PATCH с черновиком (`/goal` — внутренний контракт).
+    await goal.getByRole('button', { name: 'Сохранить цель' }).click();
+    await expect
+      .poll(() => calls.goalPatches.length, { message: 'PATCH /api/planner/goal ушёл один раз' })
+      .toBe(1);
+    expect(calls.goalPatches[0], 'в теле — нагрузка и микс из предложения').toEqual({
+      dailyIntensity: 75,
+      mix: { cards: 40, exercises: 20, essays: 20, chat: 10, reading: 10 },
+    });
+
+    // 3. Экран пересчитался без перезагрузки: 12,5 из 75 → 17 % от цели дня.
+    const today = panel(main, 'Сегодня');
+    await expect(today, 'новая цель сразу в блоке «Сегодня»').toContainText('17 % от цели дня');
+    await expect(progressByLabel(today, 'Прогресс дня: 17% от цели')).toBeVisible();
+    await expect(goal.getByText('Цель сохранена'), 'состояние «сохранено»').toBeVisible();
+    await expect(goal, 'доли цели обновились из черновика').toContainText('Чтение — 10 %');
+    await expect(
+      goal.getByRole('button', { name: 'Сохранить цель' }),
+      'цель совпала с черновиком — сохранять снова нечего',
+    ).toBeDisabled();
   });
 
   test('дрейф-подсказка «план великоват» и кнопка «Пересобрать» ведёт к предложению', async ({
@@ -1063,7 +1258,10 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
     await expect(survey.locator('[data-plan-proposal]'), 'карточка предложения появилась').toBeVisible({
       timeout: 15_000,
     });
-    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('75');
+    // Числа предложения ушли в черновик блока «Цель» — без ручного ввода.
+    const draft = panel(main, 'Цель').locator('[data-plan-goal-draft]');
+    await expect(draft, 'черновик цели заполнен предложением').toBeVisible();
+    await expect(draft, 'черновик говорит о росте на 88 %').toContainText('Цель дня вырастет на 88 %');
     expect(calls.goalPatches, 'и снова цель не меняется без «Сохранить цель»').toHaveLength(0);
   });
 
@@ -1105,18 +1303,23 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
 
     // Экран не «сломался»: анкета и цель на месте, черновик не тронут.
     await expect(survey.getByRole('button', { name: 'Сохранить ответы' })).toBeVisible();
+    const goal = panel(main, 'Цель');
+    await expect(goal, 'цель не тронута: те же 31 % от цели дня').toContainText('31 % от цели дня');
     await expect(
-      main.getByRole('button', { name: 'Сохранить цель' }),
-      'форма цели осталась рабочей',
+      goal.locator('[data-plan-goal-draft]'),
+      'отказ модели ничего не подставил в черновик',
+    ).toHaveCount(0);
+    await expect(
+      goal.getByRole('button', { name: 'Амбициознее' }),
+      'кнопки шага цели остались на месте',
     ).toBeVisible();
-    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('40');
   });
 });
 
 /* ══════ телефон 390 (UI) ══════ */
 
 uiDescribe('Экран /plan на 390 (UI)', () => {
-  test('на 390 нет горизонтального скролла: график, микс и форма цели вписываются в экран', async ({
+  test('на 390 нет горизонтального скролла: график, микс и цель без ручных чисел вписываются в экран', async ({
     connectedPage,
   }) => {
     test.setTimeout(180_000);
@@ -1130,6 +1333,10 @@ uiDescribe('Экран /plan на 390 (UI)', () => {
 
     const main = page.getByRole('main');
     await expect(panel(main, 'Сегодня'), 'экран отрисовался').toBeVisible({ timeout: 20_000 });
+    // Анкета с панелью приоритетов — самая широкая часть экрана: ждём её до замера
+    // переполнения, иначе проверили бы скелетоны вместо настоящей разметки.
+    const survey = surveyPanel(main);
+    await expect(survey, 'панель анкеты на 390').toBeVisible({ timeout: 20_000 });
 
     await expectNoHorizontalOverflow(page, main, 'план целиком');
 
@@ -1150,29 +1357,53 @@ uiDescribe('Экран /plan на 390 (UI)', () => {
       ).toBeLessThanOrEqual(MOBILE.width + 1);
     }
 
-    // Поля формы цели — во всю ширину, но не шире экрана.
-    const fields = [
-      main.getByLabel('Интенсивность в день, баллов'),
-      main.getByLabel('Доля раздела «Карточки», процентов'),
-      main.getByLabel('Доля раздела «Упражнения», процентов'),
-      main.getByLabel('Доля раздела «Сочинения», процентов'),
-      main.getByLabel('Доля раздела «Занятия», процентов'),
-      main.getByLabel('Доля раздела «Чтение», процентов'),
-    ];
-    for (const [index, field] of fields.entries()) {
-      const box = await field.boundingBox();
-      expect(box, `поле цели №${index + 1} отрисовано`).not.toBeNull();
-      expect(box!.x, `поле цели №${index + 1} начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
-      expect(
-        box!.x + box!.width,
-        `поле цели №${index + 1} не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
-      ).toBeLessThanOrEqual(MOBILE.width + 1);
+    // Степперы приоритетов на 390: шесть строк, у каждой две кнопки ≥36×36 и в пределах экрана.
+    await expect(
+      survey.locator('[data-plan-skill]'),
+      'шесть навыков приоритетов на 390',
+    ).toHaveCount(PLAN_SKILLS.length);
+    for (const skill of PLAN_SKILLS) {
+      await expect(skillRow(survey, skill), `строка «${SKILL_LABELS[skill]}» на 390`).toBeVisible();
+      for (const direction of ['less', 'more'] as const) {
+        const button = skillButton(survey, skill, direction);
+        const name = `${direction === 'less' ? 'Меньше' : 'Больше'}: ${SKILL_LABELS[skill]}`;
+        const box = await button.boundingBox();
+        expect(box, `кнопка «${name}» отрисована`).not.toBeNull();
+        expect(box!.x, `кнопка «${name}» начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
+        expect(
+          box!.x + box!.width,
+          `кнопка «${name}» не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
+        ).toBeLessThanOrEqual(MOBILE.width + 1);
+        expect(Math.round(box!.width), `зона клика «${name}» ≥ 36px по ширине`).toBeGreaterThanOrEqual(
+          36,
+        );
+        expect(Math.round(box!.height), `зона клика «${name}» ≥ 36px по высоте`).toBeGreaterThanOrEqual(
+          36,
+        );
+      }
     }
 
-    // Кнопка сохранения тоже в пределах экрана и достаточно крупная (≥36×36).
-    await main.getByLabel('Интенсивность в день, баллов').fill('60');
-    const save = main.getByRole('button', { name: 'Сохранить цель' });
-    await expect(save, 'кнопка сохранения активна после правки').toBeEnabled();
+    // Кнопки шага цели — в пределах экрана и достаточно крупные (≥36px).
+    const goal = panel(main, 'Цель');
+    await expect(goal.locator('input'), 'ручного ввода баллов и процентов на 390 тоже нет').toHaveCount(
+      0,
+    );
+    for (const name of ['Полегче', 'Амбициознее']) {
+      const button = goal.getByRole('button', { name });
+      const box = await button.boundingBox();
+      expect(box, `кнопка «${name}» отрисована`).not.toBeNull();
+      expect(box!.x, `кнопка «${name}» начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
+      expect(
+        box!.x + box!.width,
+        `кнопка «${name}» не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
+      ).toBeLessThanOrEqual(MOBILE.width + 1);
+      expect(Math.round(box!.height), `зона клика «${name}» ≥ 36px`).toBeGreaterThanOrEqual(36);
+    }
+
+    // «Амбициознее» даёт черновик, «Сохранить цель» — тоже в пределах экрана и ≥36×36.
+    await goal.getByRole('button', { name: 'Амбициознее' }).click();
+    const save = goal.getByRole('button', { name: 'Сохранить цель' });
+    await expect(save, 'кнопка сохранения активна после шага').toBeEnabled();
     const saveBox = await save.boundingBox();
     expect(saveBox, 'кнопка «Сохранить цель» отрисована').not.toBeNull();
     expect(saveBox!.x).toBeGreaterThanOrEqual(0);
@@ -1201,6 +1432,10 @@ uiDescribe('Экран /plan на 390 (UI)', () => {
 
     // Карточка предложения из анкеты отрисована и не распирает экран.
     await expect(survey.locator('[data-plan-proposal]'), 'карточка предложения').toBeVisible();
+    await expect(
+      survey.locator('[data-plan-skill]'),
+      'шесть навыков приоритетов на месте',
+    ).toHaveCount(PLAN_SKILLS.length);
     await expectNoHorizontalOverflow(page, main, 'анкета и предложение');
 
     // Кнопки анкеты в пределах экрана и достаточно крупные (≥36px).

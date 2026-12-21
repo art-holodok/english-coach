@@ -14,11 +14,19 @@ import { FAKE_LLM_SETUP_HINT, startFakeLlm, type FakeLlm, type FakePlanReply } f
 //     соседние ручки «Плана») без JWT — 401 (это личные данные владельца);
 //   * `GET/PATCH /planner/plan` — форма ответа, частичность патча (`null` —
 //     «стёр ответ»), валидация по-русски: чужая ступень CEFR, ступень без
-//     режима «поднять уровень», прошедший срок, минуты вне 5..480, `focus` не
-//     из списка, `kind` не из списка; `proposed` через `PATCH` не правится;
+//     режима «поднять уровень», прошедший срок, минуты вне 5..480, приоритеты
+//     навыков (`skills`, шесть целых 0..10), `kind` не из списка; `proposed`
+//     через `PATCH` не правится;
+//   * приоритеты навыков вместо прежнего `focus` (D35,
+//     `tasks/todo/plan_skill_priorities.md`): `GET/PATCH /plan` отдают `skills`
+//     (шесть целых 0..10), ключа `focus` в ответе нет, а присланный `focus`
+//     (и любой другой лишний ключ) `whitelist` в `ValidationPipe` отбрасывает —
+//     это **200 и без изменений**, а не `400`;
 //   * `POST /planner/plan/propose` — по паттерну «фейковый провайдер» из
 //     `essays.spec.ts`: валидный ответ модели сохраняется в `plan.proposed` и
-//     возвращается, но **не меняет цель** (`GET /planner/goal` тот же); странные
+//     возвращается, но **не меняет цель** (`GET /planner/goal` тот же); промпт
+//     получает все шесть приоритетов (включая аудирование, у которого нет
+//     модуля), а доли разделов считаются под капотом из приоритетов (`skillsToMix`); странные
 //     числа доводятся до контракта `PATCH /goal` (0..500, сумма микса 100 по
 //     пяти долям вместе с чтением, непустое «почему так»); невалидный JSON модели — деградация `502` с кодом
 //     шлюза и русским текстом (никаких `500`); анкета пустая (`kind = null`) —
@@ -46,8 +54,38 @@ const API = { baseURL: API_URL, proxy: false as const, validateStatus: () => tru
 /** Список режимов цели (`planner.plan.ts`). */
 const PLAN_KINDS = ['maintain', 'level_up'] as const;
 
-/** Список приоритетов. */
-const PLAN_FOCUSES = ['speaking', 'grammar', 'both'] as const;
+/**
+ * Приоритеты навыков (шкала `0..10`, D35) — все шесть в порядке показа.
+ *
+ * Прежний `focus` (`speaking`/`grammar`/`both`) из контракта убран совсем:
+ * его место заняла шкала намерений.
+ */
+const PLAN_SKILLS = [
+  'vocabulary',
+  'grammar',
+  'speaking',
+  'writing',
+  'reading',
+  'listening',
+] as const;
+type PlanSkill = (typeof PLAN_SKILLS)[number];
+
+/** Границы шкалы приоритетов (`update-plan.dto.ts`). */
+const SKILL_MIN = 0;
+const SKILL_MAX = 10;
+
+/**
+ * Подписи навыков строчными — ровно так они уходят в промпт `propose`
+ * (`skillLabelPlain` в `planner.plan.ts`).
+ */
+const SKILL_PROMPT_LABELS: Record<PlanSkill, string> = {
+  vocabulary: 'словарный запас',
+  grammar: 'грамматика',
+  speaking: 'разговорная практика',
+  writing: 'письмо',
+  reading: 'чтение',
+  listening: 'понимание на слух',
+};
 
 /** Ступени CEFR (`CEFR_LADDER`) и заведомо чужая ступень. */
 const CEFR_LADDER = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'] as const;
@@ -92,7 +130,8 @@ interface PlannerPlan {
   targetLevel?: string;
   deadline?: string;
   minutesPerDay?: number;
-  focus: 'speaking' | 'grammar' | 'both' | null;
+  /** Приоритеты навыков: шесть целых `0..10` (все нули — «не заданы»). */
+  skills: Record<PlanSkill, number>;
   proposed: PlannerProposal | null;
 }
 
@@ -227,25 +266,45 @@ function mixSum(mix: Mix): number {
   return PLANNER_MIX_MODULES.reduce((total, module) => total + Number(mix?.[module] ?? 0), 0);
 }
 
+/** Нулевые приоритеты — «не заданы» (дефолт анкеты). */
+function zeroSkills(): Record<PlanSkill, number> {
+  return { vocabulary: 0, grammar: 0, speaking: 0, writing: 0, reading: 0, listening: 0 };
+}
+
 /** Пустая анкета — «стёр ответы» одним `PATCH`. */
 const EMPTY_ANSWERS = {
   kind: null,
   targetLevel: null,
   deadline: null,
   minutesPerDay: null,
-  focus: null,
+  skills: zeroSkills(),
 } as const;
 
 /**
+ * Приоритеты заполненной анкеты: сильнее всего — разговорная практика (9) и
+ * понимание на слух (8), слабее всего — письмо (2). Аудирование модуля не имеет,
+ * поэтому в микс оно не входит (доли считаются по сумме измеримых 6+4+9+2+3=24).
+ */
+const FILLED_SKILLS: Record<PlanSkill, number> = {
+  vocabulary: 6,
+  grammar: 4,
+  speaking: 9,
+  writing: 2,
+  reading: 3,
+  listening: 8,
+};
+
+/**
  * Заполненная анкета: «поднять уровень до B2 к будущему сроку, 20 минут в день,
- * важнее говорение». Одна на все модельные тесты — её же ждёт `propose`.
+ * приоритеты — говорение и аудирование». Одна на все модельные тесты — её же ждёт
+ * `propose`.
  */
 const FILLED_ANSWERS = {
   kind: 'level_up',
   targetLevel: 'B2',
   deadline: FUTURE_DEADLINE,
   minutesPerDay: 20,
-  focus: 'speaking',
+  skills: FILLED_SKILLS,
 } as const;
 
 /**
@@ -278,7 +337,7 @@ async function restoreOwner(): Promise<void> {
         targetLevel: originalPlan.targetLevel ?? null,
         deadline: originalPlan.deadline ?? null,
         minutesPerDay: originalPlan.minutesPerDay ?? null,
-        focus: originalPlan.focus,
+        skills: originalPlan.skills,
       });
     }
   } catch {
@@ -304,6 +363,17 @@ async function restoreOwner(): Promise<void> {
  */
 function setPlanReply(reply: FakePlanReply): void {
   fake?.setPlanReply(reply);
+}
+
+/**
+ * Текст последнего запроса к модели на предложение плана.
+ *
+ * `text` пишет сам фейк (`FakeLlmHit.text`) — так проверяется **содержимое
+ * промпта** (приоритеты навыков и доли из них), а не только ответ ручки.
+ */
+function lastPlanPrompt(): string {
+  const hits = (fake?.hits ?? []).filter((hit) => hit.scenario.startsWith('planner-plan'));
+  return hits[hits.length - 1]?.text ?? '';
 }
 
 test.beforeAll(async () => {
@@ -367,21 +437,37 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
     await restoreOwner();
   });
 
-  test('GET отдаёт анкету целиком: kind, focus, proposed; битых значений нет', async () => {
+  test('GET отдаёт анкету целиком: kind, skills, proposed; битых значений нет', async () => {
     const plan = await getPlan(token);
 
     expect(plan, 'ответ — объект анкеты').toBeTruthy();
-    expect(Object.keys(plan), 'в ответе есть режим, приоритет и предложение').toEqual(
-      expect.arrayContaining(['kind', 'focus', 'proposed']),
+    expect(Object.keys(plan), 'в ответе есть режим, приоритеты и предложение').toEqual(
+      expect.arrayContaining(['kind', 'skills', 'proposed']),
     );
+    expect(
+      Object.keys(plan),
+      'старого `focus` в ответе больше нет (D35: его место заняла шкала приоритетов)',
+    ).not.toContain('focus');
     expect(
       plan.kind === null || (PLAN_KINDS as readonly string[]).includes(plan.kind),
       `kind — из списка или null (пришло ${String(plan.kind)})`,
     ).toBe(true);
+
+    // Приоритеты — все шесть навыков, каждый целое 0..10.
+    expect(plan.skills, 'в анкете есть приоритеты навыков').toBeTruthy();
     expect(
-      plan.focus === null || (PLAN_FOCUSES as readonly string[]).includes(plan.focus),
-      `focus — из списка или null (пришло ${String(plan.focus)})`,
-    ).toBe(true);
+      Object.keys(plan.skills ?? {}).sort(),
+      'в приоритетах ровно шесть навыков',
+    ).toEqual([...PLAN_SKILLS].sort());
+    for (const skill of PLAN_SKILLS) {
+      const value = plan.skills?.[skill];
+      expect(
+        Number.isInteger(value),
+        `skills.${skill} — целое 0..10 (пришло ${String(value)})`,
+      ).toBe(true);
+      expect(value, `skills.${skill} не меньше ${SKILL_MIN}`).toBeGreaterThanOrEqual(SKILL_MIN);
+      expect(value, `skills.${skill} не больше ${SKILL_MAX}`).toBeLessThanOrEqual(SKILL_MAX);
+    }
 
     if (plan.targetLevel !== undefined) {
       expect(
@@ -411,7 +497,7 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
     }
   });
 
-  test('PATCH частичный: ответы сохраняются, не присланные поля остаются, null стирает', async () => {
+  test('PATCH частичный: ответы и приоритеты сохраняются, не присланные поля остаются, null стирает', async () => {
     // 1. Заполняем анкету целиком.
     const filled = await patchPlan(token, FILLED_ANSWERS);
     expect(filled.status, 'PATCH /planner/plan (полная анкета)').toBe(200);
@@ -420,18 +506,19 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
       targetLevel: 'B2',
       deadline: FUTURE_DEADLINE,
       minutesPerDay: 20,
-      focus: 'speaking',
+      skills: FILLED_SKILLS,
     });
+    expect(filled.data.focus, 'ключа `focus` в ответе нет').toBeUndefined();
 
-    // 2. Частичный патч: меняем только приоритет — остальное на месте.
-    const partial = await patchPlan(token, { focus: 'grammar' });
-    expect(partial.status, 'PATCH только focus').toBe(200);
+    // 2. Частичный патч: меняем один навык — остальные и анкета на месте.
+    const partial = await patchPlan(token, { skills: { grammar: 7 } });
+    expect(partial.status, 'PATCH только skills.grammar').toBe(200);
     expect(partial.data).toMatchObject({
       kind: 'level_up',
       targetLevel: 'B2',
       deadline: FUTURE_DEADLINE,
       minutesPerDay: 20,
-      focus: 'grammar',
+      skills: { ...FILLED_SKILLS, grammar: 7 },
     });
 
     // 3. Сохранённое видно в GET (анкета — в `settings`, а не в памяти запроса).
@@ -440,23 +527,55 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
       kind: 'level_up',
       targetLevel: 'B2',
       minutesPerDay: 20,
-      focus: 'grammar',
+    });
+    expect(stored.skills, 'приоритеты доехали до хранилища').toEqual({
+      ...FILLED_SKILLS,
+      grammar: 7,
     });
 
     // 4. Смена режима на «поддерживать» убирает ступень: «поддерживать B2» —
-    // не ответ, а путаница (и сервер такую анкету отвергает).
+    // не ответ, а путаница (и сервер такую анкету отвергает). Приоритеты целы.
     const maintain = await patchPlan(token, { kind: 'maintain' });
     expect(maintain.status, 'PATCH kind=maintain').toBe(200);
     expect(maintain.data.kind).toBe('maintain');
     expect(maintain.data.targetLevel, 'ступень при «поддерживать» не сохраняется').toBeUndefined();
+    expect(maintain.data.skills, 'смена режима не трогает приоритеты').toEqual({
+      ...FILLED_SKILLS,
+      grammar: 7,
+    });
 
-    // 5. `null` — осознанное «стёр ответ»: анкета возвращается к дефолту.
+    // 5. `null` + нули — осознанное «стёр ответ»: анкета возвращается к дефолту.
     const cleared = await patchPlan(token, EMPTY_ANSWERS);
-    expect(cleared.status, 'PATCH с null во всех полях').toBe(200);
-    expect(cleared.data).toMatchObject({ kind: null, focus: null });
+    expect(cleared.status, 'PATCH с null в полях и нулями в skills').toBe(200);
+    expect(cleared.data).toMatchObject({ kind: null, skills: zeroSkills() });
     expect(cleared.data.targetLevel).toBeUndefined();
     expect(cleared.data.deadline).toBeUndefined();
     expect(cleared.data.minutesPerDay).toBeUndefined();
+  });
+
+  test('приоритеты вне шкалы 0..10 и не целые → 400 с русским сообщением', async () => {
+    // Шкала целая: 11 и −1 — вне границ, 7.5 и мусор — не целое.
+    const badSkills: Array<Record<string, unknown>> = [
+      { vocabulary: SKILL_MAX + 1 },
+      { grammar: SKILL_MIN - 1 },
+      { speaking: 7.5 },
+      { listening: 'много' },
+    ];
+    for (const bad of badSkills) {
+      const label = `skills=${JSON.stringify(bad)}`;
+      const res = await patchPlan(token, { skills: bad });
+      expect(res.status, label).toBe(400);
+      expectRussianMessage(res.data, label);
+    }
+
+    // После отказов приоритеты не испорчены мусором.
+    const plan = await getPlan(token);
+    for (const skill of PLAN_SKILLS) {
+      const value = plan.skills?.[skill];
+      expect(Number.isInteger(value), `после отказов skills.${skill} — целое`).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(SKILL_MIN);
+      expect(value).toBeLessThanOrEqual(SKILL_MAX);
+    }
   });
 
   test('валидация анкеты: 400 с русским сообщением на каждое нарушение', async () => {
@@ -492,11 +611,6 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
       expectRussianMessage(bad.data, `minutesPerDay=${minutes}`);
     }
 
-    // Приоритет не из списка.
-    const badFocus = await patchPlan(token, { focus: 'reading' });
-    expect(badFocus.status, 'focus=reading').toBe(400);
-    expectRussianMessage(badFocus.data, 'focus=reading');
-
     // Режим не из списка.
     const badKind = await patchPlan(token, { kind: 'grow' });
     expect(badKind.status, 'kind=grow').toBe(400);
@@ -510,11 +624,44 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
     ).toBe(true);
   });
 
+  test('старый `focus` больше не принимается: whitelist отбрасывает его с 200 и без изменений', async () => {
+    // В `ValidationPipe` включён `whitelist: true` (без `forbidNonWhitelisted`),
+    // поэтому удалённое поле не даёт 400 — оно просто выбрасывается из тела.
+    // Анкета остаётся такой же, а в ответе ключа `focus` нет вовсе.
+    const before = await getPlan(token);
+
+    // 1. Только старое поле: тело после whitelist пустое — 200 и ни одного изменения.
+    const onlyFocus = await patchPlan(token, { focus: 'reading' });
+    expect(onlyFocus.status, 'PATCH { focus: "reading" } — 200, а не 400').toBe(200);
+    expect(onlyFocus.data.focus, '`focus` в ответе не появился').toBeUndefined();
+    expect(onlyFocus.data.skills, 'приоритеты не изменились').toEqual(before.skills);
+    expect(onlyFocus.data.kind, 'режим не изменился').toBe(before.kind);
+
+    // 2. Старое поле рядом с настоящим: настоящее применяется, `focus` — нет.
+    const withKind = await patchPlan(token, {
+      kind: 'level_up',
+      targetLevel: 'B2',
+      deadline: FUTURE_DEADLINE,
+      focus: 'both',
+    });
+    expect(withKind.status, 'PATCH с `focus` рядом с настоящими полями').toBe(200);
+    expect(withKind.data).toMatchObject({ kind: 'level_up', targetLevel: 'B2' });
+    expect(withKind.data.focus, '`focus` не сохранился').toBeUndefined();
+    expect(withKind.data.skills, '`focus` не превратился в приоритеты').toEqual(before.skills);
+
+    // 3. Старое имя внутри `skills`: вложенный DTO тоже чистится whitelist’ом.
+    const legacyInside = await patchPlan(token, { skills: { focus: 5 } });
+    expect(legacyInside.status, 'PATCH { skills: { focus: 5 } }').toBe(200);
+    expect(legacyInside.data.skills, 'мусорный ключ внутри skills проигнорирован').toEqual(
+      before.skills,
+    );
+  });
+
   test('proposed через PATCH не правится: предложение пишет только модель', async () => {
     const before = await getPlan(token);
 
     const res = await patchPlan(token, {
-      focus: 'both',
+      skills: { vocabulary: 9 },
       proposed: {
         dailyIntensity: 1,
         mix: { cards: 100, exercises: 0, essays: 0, chat: 0, reading: 0 },
@@ -524,7 +671,7 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
     });
 
     expect(res.status, 'лишнее поле не ломает запрос (whitelist)').toBe(200);
-    expect(res.data.focus, 'присланный приоритет применился').toBe('both');
+    expect(res.data.skills.vocabulary, 'присланный навык применился').toBe(9);
     expect(res.data.proposed, 'предложение через PATCH не изменилось').toEqual(before.proposed);
   });
 });
@@ -616,10 +763,53 @@ test.describe('Предложение плана: POST /api/planner/plan/propose
     const plan = await getPlan(token);
     expect(plan.proposed, 'proposed сохранён в settings.planner.plan').toEqual(proposal);
     expect(plan.kind, 'ответы анкеты на месте').toBe('level_up');
+    expect(plan.skills, 'приоритеты анкеты на месте').toEqual(FILLED_SKILLS);
 
     // Главное правило: предложение — черновик, цель сама не меняется.
     const goalAfter = await getGoal(token);
     expect(goalAfter, 'цель после propose не изменилась').toEqual(goalBefore);
+
+    // Промпт получил все шесть приоритетов — включая аудирование, у которого нет
+    // модуля: оно не входит в микс, но в промпте и строке о цели значимо.
+    const prompt = lastPlanPrompt();
+    expect(prompt, 'в промпте есть строка приоритетов').toContain('Приоритеты навыков');
+    for (const skill of PLAN_SKILLS) {
+      expect(
+        prompt,
+        `промпт называет навык «${SKILL_PROMPT_LABELS[skill]}» с баллом ${FILLED_SKILLS[skill]}`,
+      ).toContain(`${SKILL_PROMPT_LABELS[skill]} ${FILLED_SKILLS[skill]}`);
+    }
+
+    // Доли разделов считаются под капотом из приоритетов (`skillsToMix`):
+    // измеримые 6+4+2+9+3=24 → cards 25, exercises 17, essays 8, chat 38, reading 12
+    // (наибольшие остатки), аудирование (8) в микс не входит.
+    expect(
+      prompt,
+      'доли из приоритетов: аудирование в микс не входит, сумма 100',
+    ).toContain('Доли по приоритетам: cards 25%, exercises 17%, essays 8%, chat 38%, reading 12%');
+  });
+
+  test('propose: приоритеты только в аудировании → доли не заданы, но навык в промпте есть', async () => {
+    test.skip(!wired, FAKE_LLM_SETUP_HINT);
+    test.setTimeout(120_000);
+
+    // У «понимания на слух» модуля нет: сумма измеримых 0 → микс из приоритетов
+    // не построить (все нули), и промпт честно говорит «не заданы».
+    const onlyListening = await patchPlan(token, {
+      kind: 'level_up',
+      skills: { vocabulary: 0, grammar: 0, speaking: 0, writing: 0, reading: 0, listening: 10 },
+    });
+    expect(onlyListening.status, 'анкета с одним аудированием').toBe(200);
+
+    const res = await proposePlan(token);
+    expect(res.status, 'propose всё равно работает').toBe(200);
+
+    const prompt = lastPlanPrompt();
+    expect(prompt, 'аудирование в промпте есть').toContain('понимание на слух 10');
+    expect(
+      prompt,
+      'сумма измеримых 0 → доли из приоритетов не заданы',
+    ).toContain('Доли по приоритетам: не заданы (все нули)');
   });
 
   test('странные числа модели доводятся до контракта PATCH /goal', async () => {

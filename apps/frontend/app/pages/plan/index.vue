@@ -8,6 +8,7 @@ import {
   emptyPlannerStats,
   intensityLabel,
   minutesLabel,
+  mixSum,
   normalizePlannerPlan,
   plannerErrorText,
   weekMixPoints,
@@ -22,9 +23,9 @@ import {
  * /plan — «План» (этапы 8.1 + 8.2): сколько сделано, сколько хочется и зачем.
  *
  * Что здесь есть и почему именно это:
- *  1. **Сегодня** — интенсивность за день против цели (числом и полосой). Цель
- *     `0` — это «цель не задана», а не «ноль процентов»: экран не рисует
- *     пустую полосу, а пишет словами.
+ *  1. **Сегодня** — усилие за день (баллы — факт) и прогресс к цели дня полосой
+ *     в процентах. Цель `0` — это «цель не задана», а не «ноль процентов»:
+ *     экран не рисует пустую полосу, а пишет словами.
  *  2. **Неделя** — график с двумя показателями на день (`PlanWeekIntensity`):
  *     баллы и минуты. Пустые дни — нули, а не пропуск: ряд всегда ровно 7 дней.
  *  3. **Итоги** — серия дней с занятиями, дни без занятий и счётчик открытий
@@ -32,10 +33,13 @@ import {
  *     «активность» не подмешивается (`streak` считается по интенсивности > 0).
  *  4. **Микс** — фактические доли разделов за неделю против цели (если задана).
  *  5. **Зачем вы учите язык** — анкета (`PlanSurvey`, шаг 8.2): режим, срок,
- *     минуты в день, приоритет. Кнопка «Предложить план» просит модель собрать
- *     черновик цели (`POST /api/planner/plan/propose`) — его числа подставляются
- *     в форму цели, а сохраняет владелец кнопкой «Сохранить цель».
- *  6. **Цель** — форма (`PlanGoalForm`): интенсивность в день и доли разделов.
+ *     минуты в день и приоритеты навыков по шкале `0..10` (`PlanSkillsPanel`,
+ *     D35). Кнопка «Предложить план» просит модель собрать черновик цели
+ *     (`POST /api/planner/plan/propose`) — он подставляется в форму цели, а
+ *     сохраняет владелец кнопкой «Сохранить цель».
+ *  6. **Цель** — (`PlanGoalForm`): показ цели по-человечески (прогресс дня в
+ *     процентах) и черновик из предложения; ручного ввода баллов и процентов
+ *     больше нет (D35).
  *
  * Дрейф (`stats.drift`) — мягкая подсказка («план, видимо, великоват —
  * пересобрать?»): она только предлагает пересобрать план кнопкой; цель сама не
@@ -148,9 +152,7 @@ const goalPercent = computed(() => {
 const mixShares = computed(() => weekMixShares(stats.value.days));
 
 /** Целевой микс задан (сумма долей 100). */
-const hasMixGoal = computed(() =>
-  PLANNER_MIX_MODULES.reduce((sum, module) => sum + Number(stats.value.goal.mix[module] ?? 0), 0) > 0,
-);
+const hasMixGoal = computed(() => mixSum(stats.value.goal.mix) > 0);
 
 /** Активность за неделю по модулям микса (без отработок). */
 const weekPoints = computed(() => weekMixPoints(stats.value.days));
@@ -264,7 +266,7 @@ function onGoalSaved(goal: PlannerGoal): void {
               {{ intensityLabel(today.intensity) }}
             </p>
             <p v-if="hasGoal" class="text-sm text-muted">
-              из {{ intensityLabel(goalIntensity) }} — цель дня
+              <span class="tabular-nums">{{ goalPercent }} %</span> от цели дня
             </p>
             <p v-else class="text-sm text-muted">цель не задана</p>
           </div>
@@ -276,7 +278,7 @@ function onGoalSaved(goal: PlannerGoal): void {
             :aria-label="`Прогресс дня: ${goalPercent}% от цели`"
           />
           <p v-else class="text-sm text-muted">
-            Поставьте цель ниже, и здесь появится полоса прогресса.
+            Цель появится, когда вы нажмёте «Предложить план» в анкете ниже.
           </p>
 
           <p class="text-sm text-muted">
@@ -332,7 +334,7 @@ function onGoalSaved(goal: PlannerGoal): void {
         <div>
           <h2 id="plan-mix-title" class="text-base font-medium text-highlighted">Микс разделов</h2>
           <p class="mt-1 text-sm text-muted">
-            Какая доля занятий на этой неделе пришлась на какой раздел — и как это
+            Какую долю занятий на этой неделе пришлось на какой раздел — и как это
             соотносится с целью.
           </p>
         </div>
@@ -372,7 +374,7 @@ function onGoalSaved(goal: PlannerGoal): void {
             Зачем вы учите язык
           </h2>
           <p class="mt-1 text-sm text-muted">
-            Ответы на четыре вопроса — что репетитор и модель знают о вашей цели. По ним
+            Ответы на вопросы о цели — что репетитор и модель знают о ваших намерениях. По ним
             собирается предложение плана, а в занятии у репетитора появляется одна строка о
             цели.
           </p>
@@ -412,12 +414,17 @@ function onGoalSaved(goal: PlannerGoal): void {
         <div>
           <h2 id="plan-goal-title" class="text-base font-medium text-highlighted">Цель</h2>
           <p class="mt-1 text-sm text-muted">
-            Сколько баллов в день и в каких разделах. Цель — ориентир, а не дедлайн: она
-            ничего не блокирует.
+            Ориентир на день, который собрал репетитор по вашим приоритетам. Цель — не
+            дедлайн: она ничего не блокирует.
           </p>
         </div>
 
-        <PlanGoalForm :goal="stats.goal" :draft="goalDraft" @saved="onGoalSaved" />
+        <PlanGoalForm
+          :goal="stats.goal"
+          :today-intensity="today.intensity"
+          :draft="goalDraft"
+          @saved="onGoalSaved"
+        />
       </section>
     </template>
   </div>

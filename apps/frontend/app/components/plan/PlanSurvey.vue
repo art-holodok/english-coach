@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi';
 import {
-  PLAN_FOCUSES,
-  PLAN_FOCUS_LABELS,
   PLAN_KINDS,
   PLAN_KIND_LABELS,
   PLAN_MINUTES_MAX,
   PLAN_MINUTES_MIN,
+  PLAN_SKILLS,
   PLAN_TARGET_LEVELS,
   normalizePlannerPlan,
+  normalizePlanSkills,
   normalizeProposal,
   plannerErrorText,
-  type PlanFocus,
   type PlanKind,
+  type PlanSkills,
   type PlannerPlan,
   type PlannerProposal,
 } from '~/utils/planner';
@@ -20,10 +20,11 @@ import {
 /**
  * Анкета «Зачем вы учите язык» (этап 8.2).
  *
- * Зачем она нужна. Цель (`dailyIntensity` + `mix`) — это «сколько», а анкета —
- * «зачем»: режим (поддерживать уровень или поднять), срок, минуты в день и что
- * важнее. По ней репетитор понимает, к чему ученик идёт (одна строка в промпте
- * занятия), а модель — каким может быть план (`POST /api/planner/plan/propose`).
+ * Зачем она нужна. Цель — это «сколько», а анкета — «зачем» и «куда»: режим
+ * (поддерживать уровень или поднять), срок, минуты в день и приоритеты навыков
+ * (`skills`, шкала `0..10`, D35). По ней репетитор понимает, к чему ученик идёт
+ * (одна строка в промпте занятия), а модель — каким может быть план
+ * (`POST /api/planner/plan/propose`).
  *
  * Сохранение — явной кнопкой (`PATCH /api/planner/plan`): ответы меняют редко, и
  * «сохраняется на каждый клик» здесь только мешало бы (как у формы цели рядом).
@@ -35,12 +36,12 @@ import {
  * несохранённые ответы сохраняются: иначе модель собирала бы план по старой
  * анкете. Ответ модели показывается карточкой (`PlanProposalCard`) и через
  * событие `proposed` уходит наверх — страница подставляет его в черновик формы
- * цели. Само предложение цель **не меняет**: владелец правит числа и нажимает
- * «Сохранить цель».
+ * цели. Само предложение цель **не меняет**: владелец нажимает «Сохранить цель»
+ * (или «Полегче»/«Амбициознее»).
  *
  * Ошибки модели (нет ключа, лимит токенов, ответ не по формату) показываются
  * по-русски в `UAlert` и не «ломают» экран: ответы анкеты уже сохранены, план
- * можно поставить руками.
+ * можно попросить ещё раз.
  */
 const props = defineProps<{
   /** Ответы анкеты и последнее предложение модели (`GET /api/planner/plan`). */
@@ -70,7 +71,7 @@ const minutesDraft = ref(
     ? ''
     : String(props.plan.minutesPerDay),
 );
-const focus = ref<PlanFocus | null>(props.plan.focus);
+const skills = ref<PlanSkills>(normalizePlanSkills(props.plan.skills));
 
 /** Последнее предложение: своё (после `propose`) или сохранённое на сервере. */
 const proposal = ref<PlannerProposal | null>(props.plan.proposed);
@@ -84,15 +85,10 @@ const proposeError = ref<string | null>(null);
 /** Пункты списка ступеней: подпись = значение (как в профиле, `CEFR_LADDER`). */
 const LEVEL_ITEMS = PLAN_TARGET_LEVELS.map((level) => ({ label: level, value: level }));
 
-/** Иконки сегментов — по смыслу режима и приоритета. */
+/** Иконки сегментов — по смыслу режима. */
 const KIND_ICONS: Record<PlanKind, string> = {
   maintain: 'i-lucide-repeat',
   level_up: 'i-lucide-trending-up',
-};
-const FOCUS_ICONS: Record<PlanFocus, string> = {
-  speaking: 'i-lucide-message-circle',
-  grammar: 'i-lucide-spell-check',
-  both: 'i-lucide-layers',
 };
 
 /**
@@ -125,8 +121,14 @@ const draft = computed(() => ({
   targetLevel: kind.value === 'level_up' ? (targetLevelDraft.value ?? null) : null,
   deadline: deadlineDraft.value.trim() || null,
   minutesPerDay: minutesValue.value,
-  focus: focus.value,
+  skills: { ...skills.value },
 }));
+
+/** Приоритеты изменились (по любому из шести навыков). */
+const skillsChanged = computed(() => {
+  const stored = normalizePlanSkills(props.plan.skills);
+  return PLAN_SKILLS.some((skill) => Number(draft.value.skills[skill]) !== stored[skill]);
+});
 
 /** Черновик отличается от сохранённого (кнопка «Сохранить ответы» оживает). */
 const changed = computed(() => {
@@ -136,7 +138,7 @@ const changed = computed(() => {
     draft.value.targetLevel !== (stored.targetLevel ?? null) ||
     draft.value.deadline !== (stored.deadline ?? null) ||
     draft.value.minutesPerDay !== (stored.minutesPerDay ?? null) ||
-    draft.value.focus !== stored.focus
+    skillsChanged.value
   );
 });
 
@@ -161,14 +163,14 @@ watch(
       plan.minutesPerDay === undefined || plan.minutesPerDay === null
         ? ''
         : String(plan.minutesPerDay);
-    focus.value = plan.focus;
+    skills.value = normalizePlanSkills(plan.skills);
     saved.value = false;
   },
   { deep: true },
 );
 
 /** Правка любого ответа снимает «Сохранено» и прошлые ошибки. */
-watch([kind, targetLevelDraft, deadlineDraft, minutesDraft, focus], () => {
+watch([kind, targetLevelDraft, deadlineDraft, minutesDraft, skills], () => {
   saved.value = false;
   error.value = null;
 });
@@ -181,9 +183,9 @@ function chooseKind(next: PlanKind): void {
   if (next !== 'level_up') targetLevelDraft.value = undefined;
 }
 
-/** Сегмент приоритета; повторный клик — «стёр ответ» (приоритет не выбран). */
-function chooseFocus(next: PlanFocus): void {
-  focus.value = focus.value === next ? null : next;
+/** Приоритеты из панели — в черновик анкеты (сохранятся вместе с ней). */
+function setSkills(next: PlanSkills): void {
+  skills.value = normalizePlanSkills(next);
 }
 
 /** Анкета «как её увидят другие блоки» — после успешного сохранения. */
@@ -365,26 +367,9 @@ defineExpose({ propose });
       </UFormField>
     </div>
 
-    <UFormField
-      label="Что важнее"
-      name="plan-focus"
-      description="Приоритет подсказки: говорение — больше занятий, грамматика — больше упражнений и сочинений. Нажмите ещё раз, чтобы снять выбор."
-    >
-      <div class="flex flex-wrap gap-2" role="group" aria-label="Что важнее">
-        <UButton
-          v-for="option in PLAN_FOCUSES"
-          :key="option"
-          color="neutral"
-          :variant="focus === option ? 'soft' : 'outline'"
-          size="lg"
-          :icon="FOCUS_ICONS[option]"
-          :aria-pressed="focus === option"
-          @click="chooseFocus(option)"
-        >
-          {{ PLAN_FOCUS_LABELS[option] }}
-        </UButton>
-      </div>
-    </UFormField>
+    <!-- Приоритеты навыков (D35): шкала 0..10 вместо прежнего «что важнее» →
+         из неё сервер сам считает доли разделов (`skillsToMix`). -->
+    <PlanSkillsPanel :skills="skills" @update:skills="setSkills" />
 
     <!-- Действия панели: оба нейтральные — главный акцент экрана у «Сохранить
          цель» ниже (DESIGN.md §2: один экран — один primary). -->
@@ -428,7 +413,7 @@ defineExpose({ propose });
       role="alert"
     />
 
-    <!-- Ошибка модели: анкета цела, план можно поставить руками. -->
+    <!-- Ошибка модели: анкета цела, план можно попросить ещё раз. -->
     <UAlert
       v-if="proposeError"
       color="error"
