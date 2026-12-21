@@ -282,7 +282,7 @@ async function propose(): Promise<void> {
 /** Витрине нужно что-то показать после нажатия — сервера там нет. */
 const DEMO_PROPOSAL: PlannerProposal = {
   dailyIntensity: 40,
-  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  mix: { cards: 35, exercises: 25, essays: 15, chat: 15, reading: 10 },
   rationale:
     'За две недели вы занимались 9 дней из 14 и в среднем набирали 18 баллов в день. Начинать с 40 баллов и упора на разговор — посильный шаг к цели, а не рывок.',
   generatedAt: '2026-12-16T09:00:00.000Z',

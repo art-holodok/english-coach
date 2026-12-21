@@ -578,30 +578,30 @@ const demoWordStates: { label: string; state: WordLookupState; note: string }[] 
    масштабов двух метрик (у каждой своя шкала). На витрине ничего не считается
    и никуда не уходит: компонент — только представление, данные — проп `days`. */
 const demoPlanDays: PlannerDay[] = [
-  { date: '2026-12-09', intensity: 0, seconds: 0, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 } },
-  { date: '2026-12-10', intensity: 18, seconds: 660, byModule: { cards: 10, exercises: 0, essays: 0, chat: 8, drills: 0 } },
-  { date: '2026-12-11', intensity: 34.5, seconds: 1320, byModule: { cards: 12, exercises: 10, essays: 4.5, chat: 8, drills: 0 } },
-  { date: '2026-12-12', intensity: 8, seconds: 300, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 8 } },
-  { date: '2026-12-13', intensity: 52, seconds: 1980, byModule: { cards: 22, exercises: 20, essays: 10, chat: 0, drills: 0 } },
-  { date: '2026-12-14', intensity: 12, seconds: 420, byModule: { cards: 4, exercises: 0, essays: 0, chat: 0, drills: 8 } },
-  { date: '2026-12-15', intensity: 26, seconds: 900, byModule: { cards: 6, exercises: 10, essays: 0, chat: 10, drills: 0 } },
+  { date: '2026-12-09', intensity: 0, seconds: 0, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0, reading: 0 } },
+  { date: '2026-12-10', intensity: 18, seconds: 660, byModule: { cards: 10, exercises: 0, essays: 0, chat: 8, drills: 0, reading: 0 } },
+  { date: '2026-12-11', intensity: 36.5, seconds: 1320, byModule: { cards: 12, exercises: 10, essays: 4.5, chat: 8, drills: 0, reading: 2 } },
+  { date: '2026-12-12', intensity: 8, seconds: 300, byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 8, reading: 0 } },
+  { date: '2026-12-13', intensity: 54, seconds: 1980, byModule: { cards: 22, exercises: 20, essays: 10, chat: 0, drills: 0, reading: 2 } },
+  { date: '2026-12-14', intensity: 12, seconds: 420, byModule: { cards: 4, exercises: 0, essays: 0, chat: 0, drills: 8, reading: 0 } },
+  { date: '2026-12-15', intensity: 26, seconds: 900, byModule: { cards: 6, exercises: 10, essays: 0, chat: 10, drills: 0, reading: 0 } },
 ];
 
 const demoPlanEmptyDays: PlannerDay[] = demoPlanDays.map((day) => ({
   ...day,
   intensity: 0,
   seconds: 0,
-  byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 },
+  byModule: { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0, reading: 0 },
 }));
 
 /** Цель для витрины: форма в режиме `demo` ничего не отправляет на сервер. */
 const demoPlanGoal: PlannerGoal = {
   dailyIntensity: 60,
-  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  mix: { cards: 35, exercises: 25, essays: 15, chat: 15, reading: 10 },
 };
 const demoPlanNoGoal: PlannerGoal = {
   dailyIntensity: 0,
-  mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+  mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 },
 };
 
 /* ── «План»: анкета «зачем вы учите язык» и карточка предложения (этап 8.2) ──
@@ -610,7 +610,7 @@ const demoPlanNoGoal: PlannerGoal = {
    `demo` запросов нет (анкета ничего не сохраняет, модель не зовётся). */
 const demoPlanProposal: PlannerProposal = {
   dailyIntensity: 40,
-  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  mix: { cards: 35, exercises: 25, essays: 15, chat: 15, reading: 10 },
   rationale:
     'За две недели вы занимались 9 дней из 14 и в среднем набирали 18 баллов в день. Начинать с 40 баллов и упора на разговор — посильный шаг к цели, а не рывок.',
   generatedAt: '2026-12-16T09:00:00.000Z',

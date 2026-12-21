@@ -40,13 +40,20 @@ export class PlannerMixDto {
   @Min(0, { message: 'mix.chat не может быть меньше 0' })
   @Max(100, { message: 'mix.chat не может быть больше 100' })
   chat?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt({ message: 'mix.reading должен быть целым числом процентов' })
+  @Min(0, { message: 'mix.reading не может быть меньше 0' })
+  @Max(100, { message: 'mix.reading не может быть больше 100' })
+  reading?: number;
 }
 
 /**
  * Тело `PATCH /api/planner/goal` — цель «Плана».
  *
  * `dailyIntensity` — целое 0..500: `0` это «цель не задана» (владелец может
- * снять цель, а не только поставить). `mix` — четыре доли 0..100; сумма либо
+ * снять цель, а не только поставить). `mix` — пять долей 0..100; сумма либо
  * `0` (микс не задан), либо `100` — иначе `400` с русским сообщением.
  *
  * Патч частичный: можно прислать только `dailyIntensity` (микс останется как
@@ -65,7 +72,9 @@ export class UpdatePlannerGoalDto {
   dailyIntensity?: number;
 
   @IsOptional()
-  @IsObject({ message: 'mix должен быть объектом с долями cards, exercises, essays, chat' })
+  @IsObject({
+    message: 'mix должен быть объектом с долями cards, exercises, essays, chat, reading',
+  })
   @ValidateNested()
   @Type(() => PlannerMixDto)
   mix?: PlannerMixDto;

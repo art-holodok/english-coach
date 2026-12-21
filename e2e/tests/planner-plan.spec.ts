@@ -19,8 +19,8 @@ import { FAKE_LLM_SETUP_HINT, startFakeLlm, type FakeLlm, type FakePlanReply } f
 //   * `POST /planner/plan/propose` — по паттерну «фейковый провайдер» из
 //     `essays.spec.ts`: валидный ответ модели сохраняется в `plan.proposed` и
 //     возвращается, но **не меняет цель** (`GET /planner/goal` тот же); странные
-//     числа доводятся до контракта `PATCH /goal` (0..500, сумма микса 100,
-//     непустое «почему так»); невалидный JSON модели — деградация `502` с кодом
+//     числа доводятся до контракта `PATCH /goal` (0..500, сумма микса 100 по
+//     пяти долям вместе с чтением, непустое «почему так»); невалидный JSON модели — деградация `502` с кодом
 //     шлюза и русским текстом (никаких `500`); анкета пустая (`kind = null`) —
 //     `400` с подсказкой; без фейкового провайдера модельные ветки **честно
 //     пропускаются** (`FAKE_LLM_SETUP_HINT`), а деградация проверяется отдельно;
@@ -72,8 +72,8 @@ const LLM_ERROR_CODES = [
   'llm_paid_model_forbidden',
 ] as const;
 
-/** Модули микса (`PLANNER_MIX_MODULES`). */
-const PLANNER_MIX_MODULES = ['cards', 'exercises', 'essays', 'chat'] as const;
+/** Модули микса (`PLANNER_MIX_MODULES`): пять долей — с чтением (этап 9). */
+const PLANNER_MIX_MODULES = ['cards', 'exercises', 'essays', 'chat', 'reading'] as const;
 type MixModule = (typeof PLANNER_MIX_MODULES)[number];
 
 /* ───────────────────────── типы ответов API ───────────────────────── */
@@ -402,6 +402,10 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
     if (plan.proposed !== null) {
       expect(typeof plan.proposed.dailyIntensity, 'в предложении есть нагрузка').toBe('number');
       expect(mixSum(plan.proposed.mix), 'микс предложения в сумме 100').toBe(100);
+      expect(
+        Object.keys(plan.proposed.mix).sort(),
+        'в миксе предложения — все пять долей (с чтением)',
+      ).toEqual([...PLANNER_MIX_MODULES].sort());
       expect(String(plan.proposed.rationale).trim().length, '«почему так» не пустое').toBeGreaterThan(0);
       expect(typeof plan.proposed.generatedAt, 'время сборки').toBe('string');
     }
@@ -513,7 +517,7 @@ test.describe('Анкета «зачем вы учите язык»: GET/PATCH /
       focus: 'both',
       proposed: {
         dailyIntensity: 1,
-        mix: { cards: 100, exercises: 0, essays: 0, chat: 0 },
+        mix: { cards: 100, exercises: 0, essays: 0, chat: 0, reading: 0 },
         rationale: 'подделка руками',
         generatedAt: '2026-01-01T00:00:00.000Z',
       },
@@ -593,11 +597,12 @@ test.describe('Предложение плана: POST /api/planner/plan/propose
 
     const proposal = res.data as PlannerProposal;
     expect(proposal.dailyIntensity, 'нагрузка — из ответа фейка').toBe(40);
-    expect(proposal.mix, 'доли — из ответа фейка').toEqual({
-      cards: 40,
-      exercises: 30,
-      essays: 20,
-      chat: 10,
+    expect(proposal.mix, 'доли пяти разделов — из ответа фейка (с чтением)').toEqual({
+      cards: 35,
+      exercises: 25,
+      essays: 15,
+      chat: 15,
+      reading: 10,
     });
     expect(mixSum(proposal.mix), 'сумма микса ровно 100').toBe(100);
     expect(String(proposal.rationale).trim().length, '«почему так» не пустое').toBeGreaterThan(0);
@@ -630,6 +635,10 @@ test.describe('Предложение плана: POST /api/planner/plan/propose
     const proposal = res.data as PlannerProposal;
     expect(proposal.dailyIntensity, 'нагрузка 900 прижата к 500').toBe(DAILY_INTENSITY_MAX);
     expect(mixSum(proposal.mix), 'сумма микса доведена до 100').toBe(100);
+    expect(
+      Object.keys(proposal.mix).sort(),
+      'четырёхдольный ответ модели добит чтением до пяти долей',
+    ).toEqual([...PLANNER_MIX_MODULES].sort());
     for (const module of PLANNER_MIX_MODULES) {
       expect(Number.isInteger(proposal.mix[module]), `доля ${module} — целая`).toBe(true);
       expect(proposal.mix[module]).toBeGreaterThanOrEqual(0);
@@ -683,7 +692,7 @@ test.describe('Дрейф цели в GET /api/planner/stats', () => {
     // 1. Цель не задана — подсказки нет (подсказывать «не добираешь» нечего).
     const noGoal = await patchGoal(token, {
       dailyIntensity: 0,
-      mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+      mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 },
     });
     expect(noGoal.status, 'цель 0 (не задана)').toBe(200);
     const quiet = await getStats(token);

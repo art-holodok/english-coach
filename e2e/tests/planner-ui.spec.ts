@@ -1,8 +1,10 @@
 import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 
-// Экран «План» `/plan` — UI-часть задач `tasks/todo/08.1_planner_activity.md` и
-// `08.2_planner_tutor.md`.
+// Экран «План» `/plan` — UI-часть задач `tasks/todo/08.1_planner_activity.md`,
+// `08.2_planner_tutor.md` и `plan_reading_activity.md` (чтение в «Плане»:
+// строка «Чтение» в миксе, пятое поле «Чтение» в форме цели, доля чтения в
+// карточке предложения и в черновике).
 //
 // Контракт ручек (`GET /api/planner/stats`, `PATCH /api/planner/goal`,
 // `POST /api/planner/time`, `GET/PATCH /api/planner/plan`, `POST
@@ -16,8 +18,8 @@ import type { Locator, Page } from '@playwright/test';
 //
 // ПОЧЕМУ МОКИ (`page.route`). Числа «Плана» считаются по живым таблицам
 // владельца (`reviews`, `exercise_attempts`, `essays`, `session_messages`,
-// `drill_attempts`, `planner_activity_time`) — детерминированно получить в
-// dev-БД «12,5 балла за сегодня при цели 40» и «серию 2 при 2 пропусках» нельзя,
+// `drill_attempts`, `reading_events`, `planner_activity_time`) — детерминированно
+// получить в dev-БД «12,5 балла за сегодня при цели 40» и «серию 2 при 2 пропусках» нельзя,
 // а `PATCH /goal`, `PATCH /plan` и `POST /plan/propose` меняли бы настоящую цель
 // и анкету владельца (и тратили бы токены модели). Поэтому `GET /planner/stats`,
 // `PATCH /planner/goal`, `GET/PATCH /planner/plan` и `POST /planner/plan/propose`
@@ -53,8 +55,8 @@ const MOBILE = { width: 390, height: 844 };
 
 /* ───────────────────────── стабы: типы и данные ───────────────────────── */
 
-type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills';
-type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat';
+type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills' | 'reading';
+type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'reading';
 
 interface PlannerDayStub {
   date: string;
@@ -111,12 +113,12 @@ interface PlannerCalls {
 
 /** Нули по модулям — база для дня без активности. */
 function zeroByModule(): Record<PlannerModule, number> {
-  return { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 };
+  return { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0, reading: 0 };
 }
 
-/** Цель «не задана»: ноль баллов и нулевой микс. */
+/** Цель «не задана»: ноль баллов и нулевой микс (пять долей — с чтением). */
 function zeroGoal(): PlannerGoalStub {
-  return { dailyIntensity: 0, mix: { cards: 0, exercises: 0, essays: 0, chat: 0 } };
+  return { dailyIntensity: 0, mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 } };
 }
 
 /**
@@ -126,7 +128,7 @@ function zeroGoal(): PlannerGoalStub {
  *  - сумма интенсивности недели `4 + 8 + 5 + 12,5 = 29,5` → «29,5 балла»;
  *  - сумма секунд `300 + 600 + 120 + 480 = 1500` → «25 мин»;
  *  - микс недели (без отработок): карточки 18, упражнения 2, сочинения 7,5,
- *    занятия 2 → доли 61 / 7 / 25 / 7 %;
+ *    занятия 2, чтение 0 → доли 61 / 7 / 25 / 7 / 0 %;
  *  - сегодня 12,5 при цели 40 → 31 %;
  *  - серия 2 (13 и 14 декабря), пропусков 2 (10 и 12 декабря) — ровно как
  *    считает сервер: полные дни без активности от первого дня занятий (9 дек.).
@@ -165,10 +167,10 @@ function weekDays(): PlannerDayStub[] {
   ];
 }
 
-/** Цель владельца: 40 баллов в день и микс 40/30/20/10. */
+/** Цель владельца: 40 баллов в день и микс 40/30/20/10/0 (чтение пока не в цели). */
 const GOAL_STUB: PlannerGoalStub = {
   dailyIntensity: 40,
-  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  mix: { cards: 40, exercises: 30, essays: 20, chat: 10, reading: 0 },
 };
 
 /** Данные «Плана» с целью и активностью. */
@@ -230,7 +232,7 @@ const PLAN_FILLED: PlannerPlanStub = {
 /** Что вернула модель: числа ОТЛИЧНЫЕ от сохранённой цели (40), чтобы было видно подмену. */
 const PROPOSAL_STUB: PlannerProposalStub = {
   dailyIntensity: 75,
-  mix: { cards: 50, exercises: 20, essays: 20, chat: 10 },
+  mix: { cards: 40, exercises: 20, essays: 20, chat: 10, reading: 10 },
   rationale:
     'За две недели вы занимались 9 дней из 14. Нагрузка 75 баллов и упор на разговор — посильный шаг к цели.',
   generatedAt: '2026-12-16T09:00:00.000Z',
@@ -617,7 +619,14 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
       ['Упражнения', '7 % · цель 30 %', 'Упражнения: 7 процентов недели'],
       ['Сочинения', '25 % · цель 20 %', 'Сочинения: 25 процентов недели'],
       ['Занятия', '7 % · цель 10 %', 'Занятия: 7 процентов недели'],
+      // Чтение (этап 9) — такая же строка микса, как остальные разделы:
+      // в этих данных глав не читали, доля честно нулевая.
+      ['Чтение', '0 % · цель 0 %', 'Чтение: 0 процентов недели'],
     ];
+    await expect(
+      mix.getByRole('progressbar'),
+      'в миксе пять разделов — с чтением (пятая доля не потерялась)',
+    ).toHaveCount(5);
     for (const [name, text, aria] of mixRows) {
       await expect(mix, `доля раздела «${name}» — факт против цели (${text})`).toContainText(text);
       await expect(progressByLabel(mix, aria), `полоса доли «${name}»`).toBeVisible();
@@ -655,30 +664,37 @@ uiDescribe('Экран /plan: сегодня, неделя, итоги, микс
     const main = page.getByRole('main');
     const goal = panel(main, 'Цель');
 
-    // ── Форма показывает сохранённую цель: 40 баллов и микс 40/30/20/10 ──
+    // ── Форма показывает сохранённую цель: 40 баллов и микс 40/30/20/10/0 ──
     const intensityInput = main.getByLabel('Интенсивность в день, баллов');
     await expect(intensityInput, 'поле «интенсивность в день»').toHaveValue('40');
-    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('40');
+    const cardsInput = main.getByLabel('Доля раздела «Карточки», процентов');
+    const readingInput = main.getByLabel('Доля раздела «Чтение», процентов');
+    await expect(cardsInput, 'доля карточек').toHaveValue('40');
     await expect(main.getByLabel('Доля раздела «Упражнения», процентов')).toHaveValue('30');
     await expect(main.getByLabel('Доля раздела «Сочинения», процентов')).toHaveValue('20');
     await expect(main.getByLabel('Доля раздела «Занятия», процентов')).toHaveValue('10');
+    // Чтение (этап 9) — пятое поле формы цели: та же доля, что и у остальных.
+    await expect(readingInput, 'новое поле «Чтение» в форме цели').toBeVisible();
+    await expect(readingInput, 'сохранённая доля чтения — ноль').toHaveValue('0');
 
     const saveButton = main.getByRole('button', { name: 'Сохранить цель' });
     await expect(saveButton, 'пока ничего не изменилось, сохранять нечего').toBeDisabled();
     expect(calls.goalPatches, 'до клика PATCH не отправлялся').toHaveLength(0);
 
-    // ── Меняем только интенсивность: 40 → 60 ──
+    // ── Меняем интенсивность 40 → 60 и отдаём чтению 10 % (карточки 40 → 30) ──
     await intensityInput.fill('60');
+    await cardsInput.fill('30');
+    await readingInput.fill('10');
     await expect(saveButton, 'черновик изменился — кнопка активна').toBeEnabled();
     await saveButton.click();
 
-    // ── Ровно один PATCH с полным телом (интенсивность + микс) ──
+    // ── Ровно один PATCH с полным телом (интенсивность + микс из пяти долей) ──
     await expect
       .poll(() => calls.goalPatches.length, { message: 'PATCH /api/planner/goal ушёл один раз' })
       .toBe(1);
-    expect(calls.goalPatches[0], 'в теле — новая интенсивность и текущий микс').toEqual({
+    expect(calls.goalPatches[0], 'в теле — новая интенсивность и микс с долей чтения').toEqual({
       dailyIntensity: 60,
-      mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+      mix: { cards: 30, exercises: 30, essays: 20, chat: 10, reading: 10 },
     });
 
     // ── «Сегодня» пересчиталось без перезагрузки: знаменатель и процент ──
@@ -853,6 +869,10 @@ uiDescribe('Экран /plan: цель не задана и активности
     await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('0');
     await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('0');
     await expect(
+      main.getByLabel('Доля раздела «Чтение», процентов'),
+      'поле чтения есть и в нулевой цели',
+    ).toHaveValue('0');
+    await expect(
       main.getByRole('button', { name: 'Сохранить цель' }),
       'нулевая цель — сохранять нечего',
     ).toBeDisabled();
@@ -991,14 +1011,19 @@ uiDescribe('Экран /plan: анкета «зачем вы учите язык
       'За две недели вы занимались 9 дней из 14',
     );
     await expect(card, 'предложенная нагрузка').toContainText('75 баллов');
-    await expect(card, 'предложенные доли разделов').toContainText('Карточки — 50 %');
+    await expect(card, 'предложенные доли разделов').toContainText('Карточки — 40 %');
+    await expect(card, 'доля чтения в карточке предложения').toContainText('Чтение — 10 %');
 
-    // ── Черновик формы цели заполнен предложением ──
+    // ── Черновик формы цели заполнен предложением (все пять долей) ──
     await expect(intensity, 'нагрузка из предложения — в черновике').toHaveValue('75');
-    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('50');
+    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('40');
     await expect(main.getByLabel('Доля раздела «Упражнения», процентов')).toHaveValue('20');
     await expect(main.getByLabel('Доля раздела «Сочинения», процентов')).toHaveValue('20');
     await expect(main.getByLabel('Доля раздела «Занятия», процентов')).toHaveValue('10');
+    await expect(
+      main.getByLabel('Доля раздела «Чтение», процентов'),
+      'доля чтения из предложения — в черновике формы',
+    ).toHaveValue('10');
 
     // ── Предложение — черновик: цель не улетела на сервер сама ──
     await expect(
@@ -1132,6 +1157,7 @@ uiDescribe('Экран /plan на 390 (UI)', () => {
       main.getByLabel('Доля раздела «Упражнения», процентов'),
       main.getByLabel('Доля раздела «Сочинения», процентов'),
       main.getByLabel('Доля раздела «Занятия», процентов'),
+      main.getByLabel('Доля раздела «Чтение», процентов'),
     ];
     for (const [index, field] of fields.entries()) {
       const box = await field.boundingBox();

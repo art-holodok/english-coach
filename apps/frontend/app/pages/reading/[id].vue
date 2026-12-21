@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { useReaderPrefs } from '~/composables/useReaderPrefs';
@@ -31,6 +32,11 @@ import {
  * позиция одинаково открывается на телефоне и на ноутбуке. Сохранение —
  * с задержкой ~2.5 с после прокрутки, при смене главы и при уходе со страницы.
  *
+ * Время чтения меряется как остальные разделы (`useActivityTime('reading')`,
+ * этап 9): видимая вкладка, без простоя, `sendBeacon` на уходе. Дочитанные
+ * главы при этом пишет не клиент, а сервер (`BooksService.saveProgress`) — в
+ * журнал `reading_events` при переходе `chapterIndex` вперёд.
+ *
  * Свежесть данных: оба `useAsyncData` живут на дефолтном кеше Nuxt. При
  * гидрации он берёт данные из SSR-payload (сервер и клиент рисуют одно и то же),
  * а при каждом клиентском заходе кеша нет и запрос идёт заново — поэтому
@@ -48,6 +54,13 @@ definePageMeta({ middleware: ['auth', 'shell'] });
  * работает с `useAsyncData`.
  */
 const { title: brandTitle } = useBranding();
+
+/**
+ * Замер времени в разделе `reading` — до первых `await` (композабл вешает
+ * `onMounted`/`onBeforeUnmount`, после `await` активного экземпляра уже нет).
+ * Правила те же, что у остальных модулей: видимая вкладка, простой, `sendBeacon`.
+ */
+useActivityTime('reading');
 
 const route = useRoute();
 const api = useApi();

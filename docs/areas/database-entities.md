@@ -80,6 +80,19 @@
 | percent | real | default 0, 0–100 |
 | updated_at | datetime | — |
 
+`reading_events` (этап 9, `migrations/1797500000000-AddReadingEvents.ts`) — лёгкий журнал
+**дочитанных глав** (вход в интенсивность «Плана» как модуль `reading`, семантика —
+`docs/areas/planner.md`). Строку пишет только сервер (`BooksService.saveProgress`)
+при переходе `chapterIndex` **вперёд**; скролл в той же главе и возврат назад — не события.
+Удаления книги каскадное (мягкое удаление книги историю оставляет).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| book_id | integer | not null, FK → `books.id`, `ON DELETE CASCADE` |
+| chapter_index | integer | default 0 — номер главы, в которую перешли (с нуля) |
+| created_at | datetime | default `datetime('now')` (UTC), индекс `IDX_reading_events_created_at` |
+
 ## Lexeme
 
 Словарь слов из книг (семантика и API — `docs/areas/lexemes.md`). Владелец один,
@@ -161,14 +174,14 @@ source_offset, text)`: повторный тап по тому же слову �
 |--------|------|-------------|
 | id | int (PK, auto) | — |
 | day | varchar(10) | not null — календарный день сервера `YYYY-MM-DD` (`date('now','localtime')`) |
-| module | varchar(16) | not null — `cards` \| `exercises` \| `essays` \| `chat` \| `drills` |
+| module | varchar(16) | not null — `cards` \| `exercises` \| `essays` \| `chat` \| `drills` \| `reading` |
 | seconds | integer | not null, default 0 — секунды активного времени за день в модуле |
 | updated_at | datetime | not null — когда строку обновили (`datetime('now')`) |
 
 Уникальный индекс `UQ_planner_activity_time_day_module` по `(day, module)` — не только
 ограничение, но и рабочий ключ `ON CONFLICT`. **Интенсивность в БД не хранится** — она
 всегда пересчитывается из `reviews`, `exercise_attempts`, `drill_attempts`, `essays`,
-`session_messages` (`planner.intensity.ts`), поэтому смена весов миграции не требует.
+`session_messages`, `reading_events` (`planner.intensity.ts`), поэтому смена весов миграции не требует.
 
 ## Занятия, ошибки, упражнения и служебные таблицы
 

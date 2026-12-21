@@ -66,7 +66,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   └── drill/
 │   │   │       └── [topic].vue # Мини-отработка: по одному заданию, Enter — проверить/далее, итог
 │   │   ├── plan/
-│   │   │   └── index.vue       # «План» (этапы 8.1 + 8.2): сегодня/цель, дрейф-баннер, итоги (streak, дни без занятий, открытия), неделя с двумя показателями, микс, анкета «Зачем вы учите язык» (+ карточка предложения → черновик цели), форма цели; два `useAsyncData` (`planner-stats`, `planner-plan`)
+│   │   │   └── index.vue       # «План» (этапы 8.1 + 8.2 + 9): сегодня/цель, дрейф-баннер, итоги (streak, дни без занятий, открытия), неделя с двумя показателями, микс из пяти разделов (с «Чтением»), анкета «Зачем вы учите язык» (+ карточка предложения → черновик цели), форма цели (пять долей); два `useAsyncData` (`planner-stats`, `planner-plan`)
 │   │   ├── settings.vue        # «Настройки» (`/settings`): повторение, занятия (режим + модель общения), модели LLM, аккаунт, вид (один `useAsyncData`)
 │   │   └── admin/
 │   │       ├── index.vue       # Пользователи: UTable + форма (layout: admin)
@@ -90,7 +90,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
 │   │   ├── progress/           # SummaryPanel, TopicRow, TopicDetail, Sparkline, ErrorEventRow, DrillQuestion, DrillResultItem
-│   │   ├── plan/               # WeekIntensity (недельный график: два показателя на день, `role="img"` + `aria-label`, скелетон), GoalForm (интенсивность в день + доли разделов, `PATCH /api/planner/goal`, проп `draft` из предложения, режим `demo` для витрины), PlanSurvey (анкета «зачем вы учите язык», `PATCH /api/planner/plan` + `POST …/propose`, `demo`), ProposalCard (карточка предложения: `rationale`, числа, дата; только представление)
+│   │   ├── plan/               # WeekIntensity (недельный график: два показателя на день, `role="img"` + `aria-label`, скелетон), GoalForm (интенсивность в день + пять долей разделов, включая «Чтение», `PATCH /api/planner/goal`, проп `draft` из предложения, режим `demo` для витрины), PlanSurvey (анкета «зачем вы учите язык», `PATCH /api/planner/plan` + `POST …/propose`, `demo`), ProposalCard (карточка предложения: `rationale`, числа, дата; только представление)
 │   ├── composables/
 │   │   ├── useApi.ts           # SSR-aware $fetch: client=/api (прокси), server=http://backend:3001/api
 │   │   ├── useAuth.ts          # Cookie-auth (useCookie), login/logout/fetchUser, isAdmin (роль из /auth/me)
@@ -100,7 +100,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
 │   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
-│   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`
+│   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards`, `/exercises`, `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
@@ -116,7 +116,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── exercises.ts        # Типы `/api/exercises/*` (набор дня, попытка, разбор), подписи примитивов, `isExerciseAnswerReady`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()`
-│   │   ├── planner.ts          # Типы `/api/planner/*` (`PlannerStats`/`PlannerDay`/`PlannerGoal`/`PlannerPlan`/`PlannerProposal`/`PlannerDrift`), `PLANNER_MODULES`/`PLANNER_MIX_MODULES`/`PLANNER_MIX_LABELS`, границы `0..500` и `5..480`, `emptyPlannerStats`/`emptyPlannerPlan`/`normalizePlannerPlan`/`normalizeProposal`, `PLAN_KINDS`/`PLAN_FOCUSES`/`PLAN_TARGET_LEVELS`/подписи, `driftHint`, `planDateLabel`/`proposalDateLabel`, `intensityLabel`/`pointsWord`/`minutesLabel`, `weekMixPoints`/`weekMixShares`/`mixSum`, `plannerErrorText`
+│   │   ├── planner.ts          # Типы `/api/planner/*` (`PlannerStats`/`PlannerDay`/`PlannerGoal`/`PlannerPlan`/`PlannerProposal`/`PlannerDrift`), `PLANNER_MODULES` (6, включая `reading`)/`PLANNER_MIX_MODULES` (5, включая `reading`)/`PLANNER_MIX_LABELS` («Чтение»), границы `0..500` и `5..480`, `emptyPlannerStats`/`emptyPlannerPlan`/`normalizePlannerPlan`/`normalizeProposal`, `PLAN_KINDS`/`PLAN_FOCUSES`/`PLAN_TARGET_LEVELS`/подписи, `driftHint`, `planDateLabel`/`proposalDateLabel`, `intensityLabel`/`pointsWord`/`minutesLabel`, `weekMixPoints`/`weekMixShares`/`mixSum`, `plannerErrorText`
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
 │   │   ├── theme-tune.ts       # Настройки вида профиля: белый список (зеркало сервера), DEFAULT_TUNE, `normalizeTune`, `tuneToHtmlClasses/InlineStyle/Backdrop`; режимы фона `color`/`pattern`/`image` + legacy `theme`
@@ -531,8 +531,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   арифметики «вьюпорт минус шапка и отступы» больше нет, поэтому смена отступов
   оболочки ленту не ломает.
 - **Раздел «Чтение»:** страницы `/reading` (библиотека) и `/reading/:id` (читалка),
-  компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie
-  `reading-prefs`). Устройство раздела, API и прогресс — `docs/areas/books.md`,
+  компоненты — `components/reading/`, настройки — `useReaderPrefs` (cookie `reading-prefs`).
+  На `/reading/:id` подключён `useActivityTime('reading')` (время — в «План»; дочитанные главы
+  пишет сервер). Устройство раздела, API и прогресс — `docs/areas/books.md`,
   словарь и поповер — `docs/areas/lexemes.md`, перевод предложения/абзаца —
   `docs/areas/llm.md` §«Перевод фрагмента».
 - **Раздел «Карточки»:** `/cards` — одна карточка за раз, режимы `self`/`choice`/

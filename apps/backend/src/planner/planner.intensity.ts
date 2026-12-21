@@ -25,7 +25,11 @@
  *    она не его работа);
  *  - сочинение в статусе `submitted`/`reviewed` — `0.15` за слово (≈15 баллов за
  *    100 слов: сопоставимо с сессией повторения). Черновик и `failed` не считаются:
- *    пока текст не отправлен, работа не завершена.
+ *    пока текст не отправлен, работа не завершена;
+ *  - дочитанная глава книги (`reading_events`, этап 9) — `2` балла: одна глава —
+ *    это осмысленный кусок текста, сопоставимый с заходом отработки или
+ *    заданием упражнения. Понимание прочитанного в вес не входит — балл за
+ *    факт чтения, а не за оценку.
  *
  * **Границы сочинения.** Снизу — `ESSAY_MIN_POINTS` (3 балла, ≈20 слов): даже
  * короткое отправленное сочинение — это написанный текст, и «ноль» здесь
@@ -40,7 +44,7 @@
  */
 
 /** Модули, по которым учитывается активность (фиксированный список API). */
-export type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills';
+export type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills' | 'reading';
 
 /** Все модули в порядке показа (он же список для валидации `POST /time`). */
 export const PLANNER_MODULES: readonly PlannerModule[] = [
@@ -49,10 +53,11 @@ export const PLANNER_MODULES: readonly PlannerModule[] = [
   'essays',
   'chat',
   'drills',
+  'reading',
 ];
 
 /** Модули, между которыми делится целевой микс (`planner.mix` в настройках). */
-export type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat';
+export type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'reading';
 
 /** Порядок модулей микса (он же порядок полей в форме цели). */
 export const PLANNER_MIX_MODULES: readonly PlannerMixModule[] = [
@@ -60,6 +65,7 @@ export const PLANNER_MIX_MODULES: readonly PlannerMixModule[] = [
   'exercises',
   'essays',
   'chat',
+  'reading',
 ];
 
 /** Баллы за повторение карточки по сценарию ответа (`reviews.mode`). */
@@ -77,6 +83,9 @@ export const DRILL_ATTEMPT_POINTS = 2;
 
 /** Баллы за одно сообщение ученика в занятии (`session_messages.role = 'user'`). */
 export const CHAT_MESSAGE_POINTS = 1;
+
+/** Баллы за дочитанную главу книги (`reading_events` — строка на переход главы). */
+export const READING_CHAPTER_POINTS = 2;
 
 /** Баллы за одно слово отправленного сочинения (`0.15` → 15 баллов за 100 слов). */
 export const ESSAY_POINT_PER_WORD = 0.15;
@@ -99,6 +108,8 @@ export interface PlannerDayCounts {
   chatMessages: number;
   /** `essays` в статусе `submitted`/`reviewed`: сумма `word_count`. */
   essayWords: number;
+  /** `reading_events`: сколько глав дочитано (переходов вперёд по книге). */
+  readingChapters: number;
 }
 
 /** Интенсивность дня: сумма баллов и та же сумма в разрезе модулей. */
@@ -115,12 +126,13 @@ export function emptyDayCounts(): PlannerDayCounts {
     drillAttempts: 0,
     chatMessages: 0,
     essayWords: 0,
+    readingChapters: 0,
   };
 }
 
 /** Нули по модулям — база для `byModule` дня без активности. */
 export function emptyByModule(): Record<PlannerModule, number> {
-  return { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0 };
+  return { cards: 0, exercises: 0, essays: 0, chat: 0, drills: 0, reading: 0 };
 }
 
 /**
@@ -164,15 +176,17 @@ export function dayIntensity(counts: PlannerDayCounts): PlannerDayIntensity {
   const essays = essayPoints(counts.essayWords);
   const chat = counts.chatMessages * CHAT_MESSAGE_POINTS;
   const drills = counts.drillAttempts * DRILL_ATTEMPT_POINTS;
+  const reading = counts.readingChapters * READING_CHAPTER_POINTS;
 
   return {
-    intensity: roundIntensity(cards + exercises + essays + chat + drills),
+    intensity: roundIntensity(cards + exercises + essays + chat + drills + reading),
     byModule: {
       cards: roundIntensity(cards),
       exercises: roundIntensity(exercises),
       essays: roundIntensity(essays),
       chat: roundIntensity(chat),
       drills: roundIntensity(drills),
+      reading: roundIntensity(reading),
     },
   };
 }

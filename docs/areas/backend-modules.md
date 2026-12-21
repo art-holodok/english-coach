@@ -37,8 +37,8 @@
 - `books.controller.ts` — все эндпоинты `/api/books/*` (JWT)
 - `books.storage.ts` — `booksDir()`, `saveBookFile()`, `removeBookFile()`; файл книги `<id>.<ext>`
 - `parsing/` — `epub.parser.ts` (container → OPF → spine), `fb2.parser.ts` (sections, кодировки), `html.util.ts` (санитайз до белого списка тегов), `types.ts` (`BookParseError` с `code`)
-- `entities/` — `books`, `book_chapters`, `reading_progress`
-- Миграция: `migrations/1796283536439-AddBooks.ts`
+- `entities/` — `books`, `book_chapters`, `reading_progress`, `reading_events` (журнал дочитанных глав: `saveProgress` пишет строку при переходе `chapterIndex` вперёд; скролл/повтор/возврат — не события; ошибка журнала не ломает прогресс)
+- Миграции: `migrations/1796283536439-AddBooks.ts`, `migrations/1797500000000-AddReadingEvents.ts` (`reading_events`, этап 9)
 - Зависимости: `fflate`, `fast-xml-parser`, `sanitize-html`, `iconv-lite`
 
 ### LexemesModule
@@ -135,18 +135,18 @@
 
 ### PlannerModule
 
-«План» — этапы 8.1 (`08.1_planner_activity`) и 8.2 (`08.2_planner_tutor`); семантика и экран — `docs/areas/planner.md`.
+«План» — этапы 8.1 (`08.1_planner_activity`), 8.2 (`08.2_planner_tutor`) и 9 (`plan_reading_activity`); семантика и экран — `docs/areas/planner.md`.
 
-- `planner.intensity.ts` — **чистые функции без БД**: веса (`REVIEW_POINTS` self/choice 1, production 3; `EXERCISE_ITEM_POINTS` 2; `DRILL_ATTEMPT_POINTS` 2; `CHAT_MESSAGE_POINTS` 1; `ESSAY_POINT_PER_WORD` 0.15 + `ESSAY_MIN_POINTS` 3 / `ESSAY_MAX_POINTS` 30), `PLANNER_MODULES` (`cards|exercises|essays|chat|drills`), `PLANNER_MIX_MODULES` (`cards|exercises|essays|chat`), `dayIntensity()`, `roundIntensity()` (до десятых), `addDays()`/`diffDays()`/`lastDates()` (календарные дни `YYYY-MM-DD`, арифметика в UTC-полночь), `computeStreak()`, `computeDaysWithoutStudy()`
+- `planner.intensity.ts` — **чистые функции без БД**: веса (`REVIEW_POINTS` self/choice 1, production 3; `EXERCISE_ITEM_POINTS` 2; `DRILL_ATTEMPT_POINTS` 2; `CHAT_MESSAGE_POINTS` 1; `ESSAY_POINT_PER_WORD` 0.15 + `ESSAY_MIN_POINTS` 3 / `ESSAY_MAX_POINTS` 30; `READING_CHAPTER_POINTS` 2 — дочитанная глава, этап 9), `PLANNER_MODULES` (`cards|exercises|essays|chat|drills|reading`), `PLANNER_MIX_MODULES` (`cards|exercises|essays|chat|reading`), `dayIntensity()`, `roundIntensity()` (до десятых), `addDays()`/`diffDays()`/`lastDates()` (календарные дни `YYYY-MM-DD`, арифметика в UTC-полночь), `computeStreak()`, `computeDaysWithoutStudy()`
 - `planner.plan.ts` — **чистые правила 8.2**: анкета (`PLAN_KINDS`/`PLAN_FOCUSES`/`PLAN_TARGET_LEVELS` = `CEFR_LADDER`, границы `5..480`, `0..500`, `PLAN_MIX_TOTAL` = 100) и её проверка (`isPlanKind`/`isPlanFocus`/`isPlanTargetLevel`/`isPlanDate`/`readPlanMinutes`/`isPlanMix`, `emptyPlannerPlan()`, `readProposal()`), `computeDrift()` (`DRIFT_MIN_DAYS` = 5, `DRIFT_UNDER_RATIO` = 0.5, `DRIFT_OVER_RATIO` = 1.5), `buildPlanProposalMessages()` (роль «репетитор-планировщик», температура 0.4, `PLAN_PROPOSAL_MAX_TOKENS` 500, окно факта `PLAN_FACT_DAYS` = 14), `normalizePlanProposal()`/`normalizeProposalIntensity()`/`normalizeProposalMix()` (сумма микса 100 методом наибольших остатков) и `planGoalLine()` (одна строка в промпт репетитора)
-- `planner.service.ts` — `getStats()` (пять коротких SQL-агрегатов параллельно + `SettingsService.getPlanner()` + `AppOpensService.getStats()`; `date(col, 'localtime')`, «сегодня» — `SELECT date('now','localtime')`; + `drift` по `computeDrift`), `addTime()` (`INSERT ... ON CONFLICT (day, module) DO UPDATE` — секунды складывает БД), `getGoal()`, `updateGoal()` (частичное наложение на сохранённое, сумма микса `0` или `100`, иначе `400 planner_mix_sum`; анкета не трогается), `getPlan()`, `updatePlan()` (частичный патч с `null` — «стёр ответ»; сочетание полей: ступень только при `level_up`, срок строго в будущем), `proposePlan()` (`kind: null` → `400 planner_plan_empty`; факт за 14 дней — те же агрегаты с окном; `LlmService.json` со схемой `planProposalSchema`, `purpose: 'planner_plan'`, модель `settings.llm.brain` + повтор `fallbackModel('brain', …)`; `PLAN_LLM_ERRORS` → `{ code, message, details }` 502/503/429; сохраняет в `plan.proposed`, цель не меняет)
+- `planner.service.ts` — `getStats()` (шесть коротких SQL-агрегатов параллельно — включая `reading_events` + `SettingsService.getPlanner()` + `AppOpensService.getStats()`; `date(col, 'localtime')`, «сегодня» — `SELECT date('now','localtime')`; + `drift` по `computeDrift`), `addTime()` (`INSERT ... ON CONFLICT (day, module) DO UPDATE` — секунды складывает БД), `getGoal()`, `updateGoal()` (частичное наложение на сохранённое, сумма микса `0` или `100`, иначе `400 planner_mix_sum`; анкета не трогается), `getPlan()`, `updatePlan()` (частичный патч с `null` — «стёр ответ»; сочетание полей: ступень только при `level_up`, срок строго в будущем), `proposePlan()` (`kind: null` → `400 planner_plan_empty`; факт за 14 дней — те же агрегаты с окном; `LlmService.json` со схемой `planProposalSchema`, `purpose: 'planner_plan'`, модель `settings.llm.brain` + повтор `fallbackModel('brain', …)`; `PLAN_LLM_ERRORS` → `{ code, message, details }` 502/503/429; сохраняет в `plan.proposed`, цель не меняет)
 - `planner.controller.ts` — `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose` (JWT на контроллере)
-- `dto/add-time.dto.ts` — `AddTimeDto` (`module` из `PLANNER_MODULES`, `seconds` целое 1..3600)
+- `dto/add-time.dto.ts` — `AddTimeDto` (`module` из `PLANNER_MODULES` — 6 модулей с `reading`, `seconds` целое 1..3600)
 - `dto/update-goal.dto.ts` — `UpdatePlannerGoalDto` (`dailyIntensity?` 0..500, `mix?` — `PlannerMixDto`, доли по 0..100)
 - `dto/update-plan.dto.ts` — `UpdatePlannerPlanDto` (`kind?`, `targetLevel?`, `deadline?` `YYYY-MM-DD`, `minutesPerDay?` 5..480, `focus?`; форма и границы; сочетание полей — сервис)
 - `entities/activity-time.entity.ts` — таблица `planner_activity_time` (`day`, `module`, `seconds`, `updated_at`; `UQ_planner_activity_time_day_module`)
 - Миграция: `migrations/1797400000000-AddPlanner.ts` (таблица + уникальный индекс; `planner_items` не заводится; анкета и предложение — в `settings.planner.plan`, новых таблиц нет)
-- Импорты: `SettingsModule` (цель, микс, анкета, `settings.llm.brain`), `AppOpensModule` (счётчик открытий, D25), `ProfileModule` (уровень, цели-строки, ошибки — только чтение для промпта предложения), `LlmModule` (`LlmService.json`, D27). Таблицы модулей читаются агрегатами напрямую — своих сущностей у них не дублируем; обратных зависимостей нет
+- Импорты: `SettingsModule` (цель, микс, анкета, `settings.llm.brain`), `AppOpensModule` (счётчик открытий, D25), `ProfileModule` (уровень, цели-строки, ошибки — только чтение для промпта предложения), `LlmModule` (`LlmService.json`, D27). Таблицы модулей (в т. ч. `reading_events`) читаются агрегатами напрямую — своих сущностей у них не дублируем; обратных зависимостей нет
 
 ### AppOpensModule
 

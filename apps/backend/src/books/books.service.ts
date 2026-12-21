@@ -11,6 +11,7 @@ import { Repository } from 'typeorm';
 import { BookEntity } from './entities/book.entity';
 import { BookChapterEntity } from './entities/book-chapter.entity';
 import { ReadingProgressEntity } from './entities/reading-progress.entity';
+import { ReadingEventEntity } from './entities/reading-event.entity';
 import { UpdateProgressDto } from './dto/update-progress.dto';
 import { BookParseError, type BookFormat, type ParsedBook } from './parsing/types';
 import { parseEpub } from './parsing/epub.parser';
@@ -125,6 +126,8 @@ export class BooksService {
     private readonly chaptersRepo: Repository<BookChapterEntity>,
     @InjectRepository(ReadingProgressEntity)
     private readonly progressRepo: Repository<ReadingProgressEntity>,
+    @InjectRepository(ReadingEventEntity)
+    private readonly eventsRepo: Repository<ReadingEventEntity>,
   ) {}
 
   /**
@@ -276,6 +279,13 @@ export class BooksService {
    * Сохраняет позицию чтения. Одна запись на книгу: с двух устройств
    * обновляется одна и та же строка, поэтому «продолжить» открывает последнюю
    * позицию, а не две разные.
+   *
+   * **Дочитанная глава (этап 9).** `reading_progress` перезаписывается, поэтому
+   * историю переходов хранит журнал `reading_events`: если `chapterIndex` ушёл
+   * **вперёд**, пишем событие (его и считает «План» как модуль `reading`).
+   * Скролл внутри главы, повторное сохранение того же `chapterIndex` и возврат
+   * назад — не события: баллы не плодятся от перелистывания туда-сюда и
+   * перезагрузок читалки. Пишет только сервер — клиент ничего не отмечает сам.
    */
   async saveProgress(id: number, dto: UpdateProgressDto): Promise<ReadingProgress> {
     const book = await this.requireBook(id);
@@ -284,6 +294,8 @@ export class BooksService {
     const percent = Math.min(100, Math.max(0, dto.percent));
 
     const existing = await this.progressRepo.findOne({ where: { bookId: book.id } });
+    // Где были до этого сохранения: у книги без записи прогресса — глава 0.
+    const previousChapterIndex = existing?.chapterIndex ?? 0;
 
     try {
       if (existing) {
@@ -307,7 +319,28 @@ export class BooksService {
       await this.progressRepo.update(row.id, { chapterIndex, charOffset: dto.charOffset, percent });
     }
 
+    if (chapterIndex > previousChapterIndex) {
+      await this.recordChapterRead(book.id, chapterIndex);
+    }
+
     return this.toProgress(await this.getProgressRow(book.id));
+  }
+
+  /**
+   * Записывает событие «дочитана глава» в журнал `reading_events`.
+   *
+   * Ошибка журнала не должна ломать сохранение позиции: прогресс чтения —
+   * основная функция читалки, а событие — метрика «Плана» (тот же принцип,
+   * что у замера времени на клиенте). Поэтому только предупреждение в лог.
+   */
+  private async recordChapterRead(bookId: number, chapterIndex: number): Promise<void> {
+    try {
+      await this.eventsRepo.insert({ bookId, chapterIndex });
+    } catch (error) {
+      this.logger.warn(
+        `Не удалось записать событие чтения (книга #${bookId}, глава ${chapterIndex}): ${error instanceof Error ? error.message : error}`,
+      );
+    }
   }
 
   /**

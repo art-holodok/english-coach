@@ -1,6 +1,17 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-16** — **этап 8.2 «Репетитор-планировщик»** (`08.2_planner_tutor`, D34).
+> Обновлён: **2026-12-21** — **чтение в «Плане»** (`plan_reading_activity`, модуль `reading`).
+> Интенсивность: шестой модуль `reading` (`PLANNER_MODULES` = 6, `PLANNER_MIX_MODULES` = 5 — доля
+> чтения в миксе и поле «Чтение» в форме цели), **дочитанная глава = 2 балла** (`READING_CHAPTER_POINTS`)
+> из нового журнала `reading_events` (`book_id`, `chapter_index`, `created_at`; миграция
+> `1797500000000-AddReadingEvents`, `ReadingEventEntity`) — пишет только `BooksService.saveProgress`
+> при переходе `chapterIndex` **вперёд** (скролл, повтор, возврат назад — не события; ошибка журнала
+> прогресс не ломает). `useActivityTime('reading')` на `/reading/:id`, `POST /api/planner/time`
+> принимает `reading`; `PLAN_PROPOSAL_FALLBACK` — 40/15/15/20/10, старый микс из четырёх долей
+> принимается (чтение 0), демо `/design` обновлено. e2e `planner`/`planner-plan`/`planner-ui`
+> расширены — 35 passed / 0 failed / 3 skipped, `tsc`/`vue-tsc` чистые. Детали — `areas/planner.md`.
+>
+> До этого, 2026-12-16 — **этап 8.2 «Репетитор-планировщик»** (`08.2_planner_tutor`, D34).
 > Анкета «зачем вы учите язык» — подсекция `plan` секции `settings.planner` (`kind:
 > maintain|level_up|null`, `targetLevel` только при `level_up`, `deadline` в будущем,
 > `minutesPerDay` 5..480, `focus`, `proposed`; санитизация при чтении; через `PATCH
@@ -95,6 +106,7 @@
 | Этап 7 «Упражнения (чанки)» — экран (D22) | ✅ 2026-12-14 (`07_exercises_screen_ui`): экран `/exercises` (`pages/exercises/index.vue`, `components/exercises/*`, `utils/exercises.ts`) — задания по одному, рендереры `mask`/`choice`/`typing`/`order`, «Верно»/«Неверно» с эталоном, итог `correct/total/percent` и «Ещё раз»; один `POST /api/exercises/attempt` на всё прохождение с одним `attemptId` (uuid) на прохождение, проверка только серверная; пункт «Упражнения» в рейле включён (после «Карточек», перед «Словарём», `i-lucide-pen-line`), `soon: true` осталось только у «Плана»; секция «Упражнения» на витрине `/design`; контраст ховера `primary`/`outline` — `hover:bg-primary-soft` в `app.config.ts` (`DESIGN.md` §8); e2e `exercises-ui` (4 кейса), `/exercises` добавлен в `page-titles` и `shell-rail`, прогон 29 passed, приёмка вида PASS (12 конфигураций, axe 0). Детали — `areas/exercises.md` |
 | Этап 8 «Планировщик» — шаг 8.1: интенсивность и время, цель, экран `/plan` (D33) | ✅ 2026-12-14 (`08.1_planner_activity`): модуль `planner` (`planner.intensity.ts` — веса и чистые функции дней, SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`), таблица `planner_activity_time` (миграция `AddPlanner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal` (цель — секция `settings.planner`), экран `/plan` (`components/plan/*`), замер времени `useActivityTime` на пяти экранах, пункт «План» в рейле включён, секция «План» на `/design`; e2e `planner` + `planner-ui`. Детали — `areas/planner.md` |
 | Этап 8 «Планировщик» — шаг 8.2: репетитор-планировщик (D34) | ✅ 2026-12-16 (`08.2_planner_tutor`): анкета `settings.planner.plan` (`GET/PATCH /api/planner/plan`), предложение плана моделью (`POST /api/planner/plan/propose`, `purpose: planner_plan`, черновик), `drift` в `/stats`, строка о цели в промпте, UI на `/plan` (`PlanSurvey`, `ProposalCard`, `GoalForm.draft`, дрейф-баннер), витрина `/design`; e2e `planner-plan` + расширен `planner-ui` (42 passed / 0 failed / 3 skipped). На прод ещё не выкладывалось |
+| Чтение в «Плане» (`plan_reading_activity`, модуль `reading`) | ✅ 2026-12-21: модуль `reading` в интенсивности (дочитанная глава = `READING_CHAPTER_POINTS` = 2), журнал `reading_events` (миграция `1797500000000-AddReadingEvents`, `ReadingEventEntity`; пишет `BooksService.saveProgress` при переходе главы вперёд), `PLANNER_MODULES` = 6, `PLANNER_MIX_MODULES` = 5 (с чтением), `POST /api/planner/time` принимает `reading`, `useActivityTime('reading')` на `/reading/:id`, поле «Чтение» в форме цели, демо `/design`; e2e `planner` + `planner-plan` + `planner-ui` расширены (35 passed / 0 failed / 3 skipped). На прод не выкладывалось |
 | Этап 9 «Бэкапы + e2e» | ⬜ не начат |
 | Этап 10 «Упражнения» — учебниковые + конструктор (D32) | ⬜ после 8–9 (см. `40-scope.md`) |
 
@@ -173,9 +185,8 @@ a по действию — перевод предложения или абз�
    `POST /api/exercises/attempt`, три рецепта в сиде, e2e `exercises`) и экран
    (`07_exercises_screen_ui` — `/exercises` на примитивах `mask`/`choice`/`typing`/`order`,
    один `POST /attempt` на прохождение с `attemptId`, пункт «Упражнения» в рейле; e2e
-   `exercises-ui` — 4 кейса, приёмка вида PASS; детали — `docs/areas/exercises.md`).
-   Задачи этапов 6–8.2 (`01…08.2`) — в `tasks/done/`; в Todo новых нет — этап 9 «Бэкапы + e2e».
-   На прод этап 7 ещё не выкладывался.
+   `exercises-ui` — 4 кейса, приёмка вида PASS; детали — `docs/areas/exercises.md`). На прод этап 7
+   ещё не выкладывался. Задачи этапов 6–8.2 (`01…08.2`) — в `tasks/done/`; в Todo новых нет.
 3. **Этап 8.2 «Репетитор-планировщик» закрыт** (2026-12-16, `08.2_planner_tutor`, D34):
    анкета «зачем вы учите язык» (`settings.planner.plan`, `GET/PATCH /api/planner/plan`),
    предложение плана моделью (`POST /api/planner/plan/propose` — только черновик, цель меняет
@@ -183,10 +194,15 @@ a по действию — перевод предложения или абз�
    репетитора, UI на `/plan` и витрина `/design`; e2e `planner-plan` (новый) +
    расширенный `planner-ui` — 42 passed / 0 failed / 3 skipped, приёмка вида PASS.
    На прод ещё не выкладывалось.
+4. **Чтение в «Плане» закрыто** (2026-12-21, `plan_reading_activity`): шестой модуль `reading`
+   (дочитанная глава = 2 балла), журнал `reading_events` (миграция `AddReadingEvents`, пишет
+   `BooksService.saveProgress` при переходе главы вперёд), `PLANNER_MODULES` = 6,
+   `PLANNER_MIX_MODULES` = 5, `useActivityTime('reading')` на `/reading/:id`, поле «Чтение» в форме
+   цели и демо `/design`; e2e `planner`/`planner-plan`/`planner-ui` расширены — 35 passed /
+   0 failed / 3 skipped, приёмка вида PASS. На прод не выкладывалось.
    **Следующий шаг — этап 9 «Бэкапы + e2e»** (`docs/tutor/40-scope.md`), затем — D32 (этап 10):
-   перенос текущих примитивов в «Карточки» → интерактивные учебниковые упражнения (Мёрфи) →
-   конструктор сценария с ИИ-проверкой связью с карточками/занятиями/профилем.
-4. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
+   перенос примитивов в «Карточки» → учебниковые упражнения (Мёрфи) → конструктор сценария.
+5. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
    делает один короткий повтор и уходит на следующую модель, а получившая `429`
    остывает 60 с — R20; состояние моделей каталога видно в секции `catalog` у
    `GET /api/llm/health`; на проде 2026-12-13 работали super-vl/lightning/ultra, обе gemma — `429`)

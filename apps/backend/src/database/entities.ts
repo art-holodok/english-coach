@@ -4,6 +4,7 @@ import { AppOpenEntity } from '../app-opens/entities/app-open.entity';
 import { BookEntity } from '../books/entities/book.entity';
 import { BookChapterEntity } from '../books/entities/book-chapter.entity';
 import { ReadingProgressEntity } from '../books/entities/reading-progress.entity';
+import { ReadingEventEntity } from '../books/entities/reading-event.entity';
 import { LexemeEntity } from '../lexemes/entities/lexeme.entity';
 import { CardEntity } from '../cards/entities/card.entity';
 import { ReviewEntity } from '../cards/entities/review.entity';
@@ -36,6 +37,8 @@ export const ENTITIES = [
   BookEntity,
   BookChapterEntity,
   ReadingProgressEntity,
+  // Журнал дочитанных глав (этап 9): «План» считает чтение как модуль.
+  ReadingEventEntity,
   LexemeEntity,
   CardEntity,
   ReviewEntity,

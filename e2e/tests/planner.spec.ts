@@ -1,9 +1,12 @@
 import { test, expect } from '../fixtures';
 import axios from 'axios';
 import { randomUUID } from 'node:crypto';
+import { buildEpubBook } from './helpers/book-fixtures';
 
 // «План» (этап 8.1, `tasks/todo/08.1_planner_activity.md`) — измерение активности:
-// интенсивность по модулям, время, цель и серия дней.
+// интенсивность по модулям, время, цель и серия дней. С этапа 9
+// (`tasks/todo/plan_reading_activity.md`) в «План» входит и **чтение**: модуль
+// `reading` в интенсивности, времени и целевом миксе.
 //
 // Только API (axios против `E2E_API_URL`): контракт целиком живёт на бэкенде
 // (`apps/backend/src/planner/`), браузер здесь не нужен — спек работает и при
@@ -14,16 +17,20 @@ import { randomUUID } from 'node:crypto';
 //   * закрытость: `GET /planner/stats`, `POST /planner/time`, `GET/PATCH
 //     /planner/goal` без JWT — 401 (это личные данные владельца);
 //   * `GET /planner/stats` — форма ответа: `today`, `goal`, ровно 7 дней по
-//     возрастанию даты (пустые — нули), `byModule` по пяти модулям, `streak`,
-//     `daysWithoutStudy`, `opens` (D25 отдельной строкой);
+//     возрастанию даты (пустые — нули), `byModule` по шести модулям (включая
+//     `reading`), `streak`, `daysWithoutStudy`, `opens` (D25 отдельной строкой);
 //   * `POST /planner/time` — прибавляет секунды к сегодняшнему дню (одна строка
-//     агрегата на `(day, module)`) и валидирует тело: чужой модуль, 0, больше
-//     часа, дробное, не число — 400 с русским сообщением;
-//   * `GET/PATCH /planner/goal` — сохранение, частичный патч, сумма микса ≠ 100
-//     → 400, `dailyIntensity` 501 → 400, все нули — «цель не задана»;
+//     агрегата на `(day, module)`), принимает в том числе модуль `reading` и
+//     валидирует тело: чужой модуль, 0, больше часа, дробное, не число — 400 с
+//     русским сообщением;
+//   * `GET/PATCH /planner/goal` — сохранение, частичный патч, микс из пяти долей
+//     (включая `reading`), сумма микса ≠ 100 → 400, старый микс из четырёх долей
+//     без чтения всё ещё принимается, `dailyIntensity` 501 → 400, все нули —
+//     «цель не задана»;
 //   * интенсивность считается по НАШИМ действиям: повторение карточки (self 1,
 //     choice 1, production 3), задание упражнения (2), отправленное сочинение
-//     (0,15/слово: 40 слов → 6), реплика в занятии (1), попытка отработки (2).
+//     (0,15/слово: 40 слов → 6), реплика в занятии (1), попытка отработки (2),
+//     дочитанная глава книги (2 — свой журнал `reading_events`).
 //
 // ПОЧЕМУ ДЕЛЬТЫ, А НЕ АБСОЛЮТНЫЕ ЧИСЛА. Интенсивность и время считаются по
 // существующим таблицам владельца (`reviews`, `exercise_attempts`, `essays`,
@@ -54,10 +61,17 @@ const API = { baseURL: API_URL, proxy: false as const, validateStatus: () => tru
 const RUN_ID = `${Date.now().toString(36)}-${process.pid.toString(36)}`;
 
 /** Фиксированный список модулей активности (`planner.intensity.ts`). */
-const PLANNER_MODULES = ['cards', 'exercises', 'essays', 'chat', 'drills'] as const;
+const PLANNER_MODULES = ['cards', 'exercises', 'essays', 'chat', 'drills', 'reading'] as const;
 
 /** Модули, между которыми делится целевой микс (без отработок). */
-const PLANNER_MIX_MODULES = ['cards', 'exercises', 'essays', 'chat'] as const;
+const PLANNER_MIX_MODULES = ['cards', 'exercises', 'essays', 'chat', 'reading'] as const;
+
+/**
+ * Баллы за дочитанную главу книги (`READING_CHAPTER_POINTS` в
+ * `planner.intensity.ts`): одна глава — осмысленный кусок текста, сопоставимый
+ * с заходом отработки или заданием упражнения.
+ */
+const READING_CHAPTER_POINTS = 2;
 
 /** Календарный день сервера `YYYY-MM-DD`. */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -300,7 +314,7 @@ test.describe('План: закрытость без JWT (API)', () => {
 /* ═════════════════ форма ответа GET /planner/stats (API) ═════════════════ */
 
 test.describe('План: форма GET /planner/stats (API)', () => {
-  test('today/goal, ровно 7 дней по возрастанию, byModule по пяти модулям, streak и открытия', async () => {
+  test('today/goal, ровно 7 дней по возрастанию, byModule по шести модулям, streak и открытия', async () => {
     const token = await getAdminToken();
     const stats = await getStats(token);
 
@@ -330,6 +344,9 @@ test.describe('План: форма GET /planner/stats (API)', () => {
       expect(share, `mix.${module} в границах 0..100`).toBeLessThanOrEqual(100);
       mixSum += share;
     }
+    expect(Object.keys(stats.goal.mix).sort(), 'в миксе пять долей — с чтением').toEqual(
+      [...PLANNER_MIX_MODULES].sort(),
+    );
     expect([0, 100], `сумма микса — 0 (не задан) или 100, а не ${mixSum}`).toContain(mixSum);
 
     /* ── days: ровно 7, от 6 дней назад до сегодня ── */
@@ -348,10 +365,11 @@ test.describe('План: форма GET /planner/stats (API)', () => {
       expect(Number.isInteger(day.seconds), `${day.date}: секунды — целые`).toBe(true);
       expect(day.seconds, `${day.date}: секунды ≥ 0`).toBeGreaterThanOrEqual(0);
 
-      // `byModule` — все пять модулей, у пустого дня нули, а не пропуск ключей.
+      // `byModule` — все шесть модулей (включая чтение), у пустого дня нули,
+      // а не пропуск ключей.
       expect(
         Object.keys(day.byModule).sort(),
-        `${day.date}: в byModule ровно пять модулей`,
+        `${day.date}: в byModule ровно шесть модулей`,
       ).toEqual([...PLANNER_MODULES].sort());
       let byModuleSum = 0;
       for (const module of PLANNER_MODULES) {
@@ -362,11 +380,11 @@ test.describe('План: форма GET /planner/stats (API)', () => {
       }
 
       // `intensity` — сумма `byModule` (каждое слагаемое округлено до десятых,
-      // поэтому допуск 0,3: пять округлений + округление суммы).
+      // поэтому допуск 0,4: шесть округлений + округление суммы).
       expect(
         Math.abs(day.intensity - byModuleSum),
         `${day.date}: intensity (${day.intensity}) = сумма byModule (${byModuleSum})`,
-      ).toBeLessThanOrEqual(0.3);
+      ).toBeLessThanOrEqual(0.4);
     }
 
     /* ── today = последний день окна ── */
@@ -420,14 +438,24 @@ test.describe('План: время активности (API)', () => {
     expect(other.data).toMatchObject({ ok: true, day: today, module: 'drills' });
     expect(Number(other.data.seconds), 'у своего модуля свои секунды').toBeGreaterThanOrEqual(1);
 
-    /* ── Статистика видит прибавку: 60 + 30 + 1 ── */
+    // Чтение (этап 9): `useActivityTime('reading')` на `/reading/:id` шлёт тот же
+    // запрос — модуль `reading` принимается наравне с остальными.
+    const reading = await postTime(token, { module: 'reading', seconds: 5 });
+    expect(reading.status, 'POST /planner/time с модулем reading').toBe(201);
+    expect(reading.data).toMatchObject({ ok: true, day: today, module: 'reading' });
+    expect(
+      Number(reading.data.seconds),
+      'у чтения своя строка агрегата (накопленные секунды модуля)',
+    ).toBeGreaterThanOrEqual(5);
+
+    /* ── Статистика видит прибавку: 60 + 30 + 1 + 5 ── */
     const after = await getStats(token);
     expect(after.today.date, 'сутки не сменились за время теста').toBe(today);
-    expect(after.today.seconds, 'сегодняшние секунды выросли на 91').toBe(
-      before.today.seconds + 91,
+    expect(after.today.seconds, 'сегодняшние секунды выросли на 96').toBe(
+      before.today.seconds + 96,
     );
     expect(todayDay(after).seconds, 'и в дне недели — те же секунды').toBe(
-      before.today.seconds + 91,
+      before.today.seconds + 96,
     );
 
     /* ── Валидация тела: 400 с русским сообщением ── */
@@ -473,13 +501,13 @@ test.describe('План: цель (API)', () => {
       expect(original.dailyIntensity).toBeLessThanOrEqual(DAILY_INTENSITY_MAX);
       expect(
         Object.keys(original.mix).sort(),
-        'mix — четыре доли (cards, exercises, essays, chat)',
+        'mix — пять долей (cards, exercises, essays, chat, reading)',
       ).toEqual([...PLANNER_MIX_MODULES].sort());
 
       /* ── Сохранение цели целиком ── */
       const target: PlannerGoal = {
         dailyIntensity: 120,
-        mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+        mix: { cards: 40, exercises: 30, essays: 20, chat: 10, reading: 0 },
       };
       const saved = await patchGoal(token, target);
       expect(saved.status, 'PATCH /planner/goal').toBe(200);
@@ -499,26 +527,27 @@ test.describe('План: цель (API)', () => {
         mix: target.mix,
       });
 
-      /* ── Частичный патч микса, сумма сходится (100) ── */
+      /* ── Частичный патч микса: пять долей (с чтением), сумма сходится (100) ── */
       const mixed: PlannerGoal = {
         dailyIntensity: 80,
-        mix: { cards: 30, exercises: 30, essays: 30, chat: 10 },
+        mix: { cards: 30, exercises: 25, essays: 20, chat: 15, reading: 10 },
       };
       const partialMix = await patchGoal(token, {
-        mix: { cards: 30, exercises: 30, essays: 30, chat: 10 },
+        mix: { cards: 30, exercises: 25, essays: 20, chat: 15, reading: 10 },
       });
       expect(partialMix.status, 'частичный патч микса').toBe(200);
       expect(partialMix.data).toEqual(mixed);
       expect(await getGoal(token)).toEqual(mixed);
 
       /* ── Сумма микса ≠ 100 → 400, цель не меняется ── */
+      // Пять долей в сумме 95 (чтение 5 вместо 10).
       const badSum = await patchGoal(token, {
-        mix: { cards: 30, exercises: 30, essays: 30, chat: 5 },
+        mix: { cards: 30, exercises: 25, essays: 20, chat: 15, reading: 5 },
       });
       expect(badSum.status, 'сумма микса 95 → 400').toBe(400);
       expectRussianMessage(badSum.data, 'сумма микса 95');
 
-      // Патч одной доли ломает сумму поверх сохранённого (60+30+30+10 = 130).
+      // Патч одной доли ломает сумму поверх сохранённого (60+25+20+15+10 = 130).
       const badPartial = await patchGoal(token, { mix: { cards: 60 } });
       expect(badPartial.status, 'частичный патч, ломающий сумму → 400').toBe(400);
       expectRussianMessage(badPartial.data, 'частичный патч 130');
@@ -537,7 +566,7 @@ test.describe('План: цель (API)', () => {
       expect(fractional.status, 'дробная интенсивность → 400').toBe(400);
 
       const badShare = await patchGoal(token, {
-        mix: { cards: 101, exercises: 0, essays: 0, chat: 0 },
+        mix: { cards: 101, exercises: 0, essays: 0, chat: 0, reading: 0 },
       });
       expect(badShare.status, 'доля больше 100 → 400').toBe(400);
       expectRussianMessage(badShare.data, 'доля 101');
@@ -548,16 +577,27 @@ test.describe('План: цель (API)', () => {
       /* ── Все нули — «цель не задана» ── */
       const zero = await patchGoal(token, {
         dailyIntensity: 0,
-        mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+        mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 },
       });
       expect(zero.status, 'нулевая цель — это «снять цель», а не ошибка').toBe(200);
       expect(zero.data).toEqual({
         dailyIntensity: 0,
-        mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+        mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 },
       });
       const noGoal = await getStats(token);
       expect(noGoal.today.goalIntensity, 'цель 0 — «цель не задана» на экране').toBe(0);
       expect(noGoal.goal.dailyIntensity).toBe(0);
+
+      /* ── Без регрессий: старый клиент без чтения (четыре доли, сумма 100) ──
+         `reading` не прислан — доля чтения остаётся нулевой, сумма 100 сходится. */
+      const legacy = await patchGoal(token, {
+        mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+      });
+      expect(legacy.status, 'микс из четырёх долей (без reading) — всё ещё 200').toBe(200);
+      expect(legacy.data, 'в ответе — все пять долей, чтение 0').toEqual({
+        dailyIntensity: 0,
+        mix: { cards: 40, exercises: 30, essays: 20, chat: 10, reading: 0 },
+      });
     } finally {
       // Цель владельца возвращается к снимку до теста — даже если он упал.
       const restored = await patchGoal(token, {
@@ -756,6 +796,7 @@ test.describe('План: интенсивность по модулям (API)', 
       expect(delta('essays'), 'сочинение: 40 слов × 0,15 = 6 баллов').toBe(6);
       expect(delta('chat'), 'реплика ученика в занятии = 1 балл').toBe(1);
       expect(delta('drills'), 'попытка отработки = 2 балла').toBe(2);
+      expect(delta('reading'), 'глав в этом тесте не читали — чтение на нуле').toBe(0);
 
       // Сумма по модулям = прибавка общей интенсивности дня.
       expect(
@@ -799,6 +840,108 @@ test.describe('План: интенсивность по модулям (API)', 
         },
       });
       expect(restored.status, 'лимиты карточек восстановлены').toBe(200);
+    }
+  });
+});
+
+/* ════════ интенсивность чтения: дочитанные главы книги (API) ════════ */
+
+test.describe('План: интенсивность чтения (API)', () => {
+  test('дочитанная глава книги = 2 балла; скролл в главе и возврат назад — не события', async () => {
+    test.setTimeout(120_000);
+
+    // Чтение (этап 9) считается на сервере из своего журнала `reading_events`:
+    // строку туда пишет `BooksService.saveProgress` при переходе `chapterIndex`
+    // **вперёд**, а не клиент. Поэтому «свои данные» — это своя книга и свои
+    // переходы по главам; веса те же, что у остальных модулей, — дельтой.
+    const token = await getAdminToken();
+    const title = `E2E Reading Plan ${RUN_ID}`;
+
+    const before = await getStats(token);
+    const today = before.today.date;
+    const pointsBefore = { ...todayDay(before).byModule };
+
+    /* ── Своя книга на прогон: две главы — есть куда перейти вперёд ── */
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(buildEpubBook({ title }))]), 'e2e-plan-reading.epub');
+    const created = await axios.post('/books', form, {
+      ...API,
+      headers: authHeaders(token),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    expect(created.status, 'POST /books (своя книга)').toBe(201);
+    const bookId = created.data.id as number;
+    expect(created.data.chapters, 'у книги две главы').toBe(2);
+
+    /** Сохранить позицию чтения (то же, что делает читалка при листании). */
+    const saveProgress = (body: { chapterIndex: number; charOffset: number; percent: number }) =>
+      axios.patch(`/books/${bookId}/progress`, body, { ...API, headers: authHeaders(token) });
+
+    /** Прибавка баллов модуля к снимку до теста (дельта, а не абсолютное число). */
+    const deltaOf = (stats: PlannerStats, module: PlannerModule): number =>
+      Math.round((todayDay(stats).byModule[module] - pointsBefore[module]) * 10) / 10;
+
+    try {
+      /* ── Переход 0 → 1: глава дочитана → одна строка `reading_events` ── */
+      const forward = await saveProgress({ chapterIndex: 1, charOffset: 0, percent: 50 });
+      expect(forward.status, 'PATCH /books/:id/progress (глава вперёд)').toBe(200);
+
+      const afterFirst = await getStats(token);
+      expect(afterFirst.today.date, 'сутки не сменились за время теста').toBe(today);
+      expect(
+        deltaOf(afterFirst, 'reading'),
+        `дочитанная глава = ${READING_CHAPTER_POINTS} балла`,
+      ).toBe(READING_CHAPTER_POINTS);
+
+      /* ── Скролл в той же главе и возврат назад — не события ──
+         `chapterIndex` не ушёл вперёд → журнал не пишется, баллы не плодятся. */
+      const scroll = await saveProgress({ chapterIndex: 1, charOffset: 120, percent: 70 });
+      expect(scroll.status, 'тот же chapterIndex (скролл)').toBe(200);
+      expect(scroll.data, 'позиция внутри главы сохранилась').toMatchObject({
+        chapterIndex: 1,
+        charOffset: 120,
+        percent: 70,
+      });
+
+      const back = await saveProgress({ chapterIndex: 0, charOffset: 0, percent: 10 });
+      expect(back.status, 'возврат на главу назад').toBe(200);
+
+      const afterScroll = await getStats(token);
+      expect(
+        deltaOf(afterScroll, 'reading'),
+        'скролл и возврат назад баллов не добавляют',
+      ).toBe(READING_CHAPTER_POINTS);
+
+      /* ── Ещё один переход вперёд: вторая дочитанная глава ── */
+      const forwardAgain = await saveProgress({ chapterIndex: 1, charOffset: 0, percent: 60 });
+      expect(forwardAgain.status, 'переход вперёд ещё раз').toBe(200);
+
+      /* ── Итог: две дочитанные главы × 2 балла, чужие модули не тронуты ── */
+      const afterAll = await getStats(token);
+      expect(
+        deltaOf(afterAll, 'reading'),
+        `две дочитанные главы × ${READING_CHAPTER_POINTS} балла`,
+      ).toBe(2 * READING_CHAPTER_POINTS);
+
+      for (const module of PLANNER_MODULES) {
+        if (module === 'reading') continue;
+        expect(deltaOf(afterAll, module), `чтение не двигает модуль «${module}»`).toBe(0);
+      }
+
+      expect(
+        Math.round((afterAll.today.intensity - before.today.intensity) * 10) / 10,
+        'общая интенсивность дня выросла ровно на баллы чтения',
+      ).toBe(2 * READING_CHAPTER_POINTS);
+      expect(todayDay(afterAll).intensity, 'и в дне недели — то же число').toBe(
+        afterAll.today.intensity,
+      );
+    } finally {
+      // Книга убирается из библиотеки (мягко). Строки `reading_events` остаются —
+      // это история, как `reviews`/`drill_attempts`, удалить её через API нельзя.
+      await axios
+        .delete(`/books/${bookId}`, { ...API, headers: authHeaders(token) })
+        .catch(() => undefined);
     }
   });
 });

@@ -123,6 +123,7 @@ const planProposalSchema = z.object({
       exercises: planNumber.optional(),
       essays: planNumber.optional(),
       chat: planNumber.optional(),
+      reading: planNumber.optional(),
     })
     .partial()
     .optional(),
@@ -183,7 +184,8 @@ function planLlmError(code: string, details: string): HttpException {
  *
  * **Что считается на сервере, а что нет.** Интенсивность считается здесь и
  * только здесь — из таблиц, которые уже пишут модули (`reviews`,
- * `exercise_attempts`, `drill_attempts`, `essays`, `session_messages`), поэтому
+ * `exercise_attempts`, `drill_attempts`, `essays`, `session_messages`,
+ * `reading_events`), поэтому
  * ни один экран не обязан ничего дополнительно отмечать, а веса живут в одном
  * файле (`planner.intensity.ts`). Время действий из данных не выводится — его
  * измеряет клиент и присылает на `POST /api/planner/time` (таблица
@@ -622,8 +624,14 @@ export class PlannerService {
       return counts;
     };
 
-    const [reviews, exercises, drills, chat, essays]: Array<Array<Record<string, unknown>>> =
-      await Promise.all([
+    const [
+      reviews,
+      exercises,
+      drills,
+      chat,
+      essays,
+      reading,
+    ]: Array<Array<Record<string, unknown>>> = await Promise.all([
         this.timeRepo.query(
           `SELECT date("reviewed_at", 'localtime') AS "day", "mode" AS "mode", COUNT(*) AS "count"
            FROM "reviews"
@@ -662,6 +670,16 @@ export class PlannerService {
            GROUP BY 1`,
           [from, to],
         ),
+        // Чтение (этап 9): строка журнала — дочитанная глава (переход вперёд).
+        // Скролл и повторное сохранение той же главы события не создают
+        // (`BooksService.saveProgress`), поэтому здесь считаются ровно главы.
+        this.timeRepo.query(
+          `SELECT date("created_at", 'localtime') AS "day", COUNT(*) AS "count"
+           FROM "reading_events"
+           WHERE date("created_at", 'localtime') BETWEEN ? AND ?
+           GROUP BY 1`,
+          [from, to],
+        ),
       ]);
 
     for (const row of reviews) {
@@ -680,6 +698,9 @@ export class PlannerService {
     }
     for (const row of essays) {
       at(String(row.day)).essayWords += Number(row.words ?? 0);
+    }
+    for (const row of reading) {
+      at(String(row.day)).readingChapters += Number(row.count ?? 0);
     }
 
     return byDay;
@@ -705,6 +726,8 @@ export class PlannerService {
       UNION
       SELECT date("created_at", 'localtime') FROM "essays"
         WHERE "status" IN ('submitted', 'reviewed') AND "word_count" > 0
+      UNION
+      SELECT date("created_at", 'localtime') FROM "reading_events"
     `);
 
     return rows

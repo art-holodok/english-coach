@@ -25,16 +25,29 @@
  */
 
 /** Модули, по которым считается активность (фиксированный список сервера). */
-export type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills';
+export type PlannerModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'drills' | 'reading';
 
 /** Все модули — тот же порядок, что в API. */
-export const PLANNER_MODULES: PlannerModule[] = ['cards', 'exercises', 'essays', 'chat', 'drills'];
+export const PLANNER_MODULES: PlannerModule[] = [
+  'cards',
+  'exercises',
+  'essays',
+  'chat',
+  'drills',
+  'reading',
+];
 
 /** Модули, между которыми делится целевой микс (без отработок). */
-export type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat';
+export type PlannerMixModule = 'cards' | 'exercises' | 'essays' | 'chat' | 'reading';
 
 /** Порядок модулей микса — он же порядок полей в форме цели. */
-export const PLANNER_MIX_MODULES: PlannerMixModule[] = ['cards', 'exercises', 'essays', 'chat'];
+export const PLANNER_MIX_MODULES: PlannerMixModule[] = [
+  'cards',
+  'exercises',
+  'essays',
+  'chat',
+  'reading',
+];
 
 /** Короткие подписи модулей для микса и легенды. */
 export const PLANNER_MIX_LABELS: Record<PlannerMixModule, string> = {
@@ -42,6 +55,7 @@ export const PLANNER_MIX_LABELS: Record<PlannerMixModule, string> = {
   exercises: 'Упражнения',
   essays: 'Сочинения',
   chat: 'Занятия',
+  reading: 'Чтение',
 };
 
 /** Границы дневной цели — те же, что в DTO сервера (`update-goal.dto.ts`). */
@@ -100,7 +114,7 @@ export interface PlannerStats {
 
 /** Цель «не задана»: ноль баллов и нулевой микс. */
 export function emptyPlannerGoal(): PlannerGoal {
-  return { dailyIntensity: 0, mix: { cards: 0, exercises: 0, essays: 0, chat: 0 } };
+  return { dailyIntensity: 0, mix: { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 } };
 }
 
 /** Данные до загрузки: форма та же, что у ответа API, — экран не «прыгает». */
@@ -165,7 +179,7 @@ export function minutesLabel(seconds: number): string {
   return `${minutes} мин`;
 }
 
-/** Сумма интенсивности за дни (по четырём модулям микса — без отработок). */
+/** Сумма интенсивности за дни (по пяти модулям микса — без отработок). */
 export function weekMixPoints(days: PlannerDay[]): number {
   let total = 0;
   for (const day of days) {
@@ -184,16 +198,16 @@ export function weekMixPoints(days: PlannerDay[]): number {
  * процентов после округления может быть 99 или 101 — это подпись, а не счёт.
  */
 export function weekMixShares(days: PlannerDay[]): PlannerMix {
-  const totals: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  const totals: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
   for (const day of days) {
     for (const module of PLANNER_MIX_MODULES) {
       totals[module] += Number(day.byModule?.[module] ?? 0);
     }
   }
   const sum = PLANNER_MIX_MODULES.reduce((acc, module) => acc + totals[module], 0);
-  if (sum <= 0) return { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  if (sum <= 0) return { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
 
-  const shares: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  const shares: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
   for (const module of PLANNER_MIX_MODULES) {
     shares[module] = Math.round((totals[module] / sum) * 100);
   }

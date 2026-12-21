@@ -24,16 +24,16 @@
 | Файл | Роль |
 |------|------|
 | `apps/backend/src/books/books.controller.ts` | Все ручки `/api/books/*` под `JwtAuthGuard` |
-| `apps/backend/src/books/books.service.ts` | Загрузка (разбор → БД → диск), библиотека, главы, прогресс, мягкое удаление; `MAX_BOOK_BYTES` = 25 МБ |
+| `apps/backend/src/books/books.service.ts` | Загрузка (разбор → БД → диск), библиотека, главы, прогресс (пишет `reading_events` при переходе главы вперёд), мягкое удаление; `MAX_BOOK_BYTES` = 25 МБ |
 | `apps/backend/src/books/books.storage.ts` | `booksDir()` (`BOOKS_DIR` → папка `books/` рядом с SQLite), `saveBookFile()`, `removeBookFile()` |
 | `apps/backend/src/books/parsing/epub.parser.ts` | EPUB: `META-INF/container.xml` → OPF → spine → главы |
 | `apps/backend/src/books/parsing/fb2.parser.ts` | FB2: рекурсивный обход `<body><section>`, кодировки (`iconv-lite`), base64-body |
 | `apps/backend/src/books/parsing/html.util.ts` | Санитайз HTML главы до белого списка тегов + `stripTags`/`textLength` |
 | `apps/backend/src/books/parsing/types.ts` | `ParsedBook`/`ParsedChapter`, `BookParseError` (код + сообщение) |
 | `apps/backend/src/books/dto/update-progress.dto.ts` | Валидация тела `PATCH /api/books/:id/progress` |
-| `apps/backend/src/books/entities/` | `book.entity.ts`, `book-chapter.entity.ts`, `reading-progress.entity.ts` |
+| `apps/backend/src/books/entities/` | `book.entity.ts`, `book-chapter.entity.ts`, `reading-progress.entity.ts`, `reading-event.entity.ts` (журнал дочитанных глав — модуль `reading` «Плана») |
 | `apps/frontend/app/pages/reading/index.vue` | Библиотека: карточки, загрузка (кнопка + drag&drop на `lg+`), удаление |
-| `apps/frontend/app/pages/reading/[id].vue` | Читалка: колонка ≤68ch, навигация по главам, оглавление, настройки, автосохранение позиции |
+| `apps/frontend/app/pages/reading/[id].vue` | Читалка: колонка ≤68ch, навигация по главам, оглавление, настройки, автосохранение позиции, замер времени `useActivityTime('reading')` |
 | `apps/frontend/app/components/reading/` | `BookCard.vue`, `UploadZone.vue`, `ChapterList.vue`, `SettingsPanel.vue`, `TextBody.vue` (эмитит `pick`, кнопка «Перевести абзац» и слот перевода), `WordPopover.vue` (перевод слова — `docs/areas/lexemes.md`, действие «Перевести предложение») |
 | `apps/frontend/app/utils/translation.ts` | Вызов `POST /api/translate` и клиентский кэш переводов на сессию |
 | `apps/backend/src/translation/` | Перевод фрагмента через шлюз: `POST /api/translate`, кэш `translations` (D31) |
@@ -74,6 +74,14 @@
 `chapterIndex` клампится в `[0, chapterCount-1]`. Одна строка прогресса на книгу:
 повторный `PATCH` обновляет её, гонка двух устройств на первой вставке решается
 повтором через `update`.
+
+**Журнал дочитанных глав (`reading_events`, этап 9).** При `PATCH /progress`, когда
+`chapterIndex` уходит **вперёд**, `BooksService.saveProgress` пишет строку в `reading_events`
+(`book_id`, `chapter_index`, `created_at`; миграция `1797500000000-AddReadingEvents`). Скролл
+внутри главы, повторное сохранение того же `chapterIndex` и возврат назад — не события.
+Ошибка записи журнала не ломает сохранение позиции (предупреждение в лог). Из журнала
+«План» считает модуль `reading`: дочитанная глава = `READING_CHAPTER_POINTS` = 2 балла
+(`docs/areas/planner.md`).
 
 ### Коды ошибок
 
@@ -165,5 +173,7 @@
 - Оглавление: drawer на телефоне, `USelect` на десктопе; `Esc` закрывает панель.
 - Прогресс: сохраняется с debounce ~2.5 с после прокрутки, при смене главы и при
   уходе со страницы; открытие книги стартует с сохранённой главы и смещения.
+- Время на `/reading/:id` меряется `useActivityTime('reading')` (до первого `await`) —
+  видимая вкладка, простой, `sendBeacon` на уходе; дочитанные главы пишет сервер.
 - В библиотеке акцентная primary-кнопка одна — «Продолжить» у последней читаной
   книги (`DESIGN.md` §2); остальные карточки нейтральные.

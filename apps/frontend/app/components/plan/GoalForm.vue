@@ -26,7 +26,7 @@ import {
  * **число** (`looseToNumber` в самом компоненте), а очистку поля — пустую строку.
  * Поэтому значение поля всегда нормализуется через `String(value ?? '').trim()`:
  * ждать там строку нельзя (`TypeError: value.trim is not a function`). Сумма
- * микса проверяется по **всем** четырём полям сразу: «карточки 40 %» без
+ * микса проверяется по **всем** пяти полям сразу: «карточки 40 %» без
  * остальных — не микс, и сервер такую цель отвергнет (`400`).
  *
  * Ответ сервера (`{ dailyIntensity, mix }`) отдаётся наверх событием `saved`:
@@ -78,6 +78,7 @@ const mixDrafts = reactive<Record<PlannerMixModule, string>>({
   exercises: String(props.goal.mix.exercises),
   essays: String(props.goal.mix.essays),
   chat: String(props.goal.mix.chat),
+  reading: String(props.goal.mix.reading),
 });
 
 const saving = ref(false);
@@ -152,7 +153,7 @@ const intensityError = computed(() =>
 );
 
 const mixValues = computed<PlannerMix>(() => {
-  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
   for (const module of PLANNER_MIX_MODULES) {
     mix[module] =
       parseIntInRange(mixDrafts[module], MIX_PERCENT_MIN, MIX_PERCENT_MAX) ?? Number.NaN;
@@ -160,7 +161,7 @@ const mixValues = computed<PlannerMix>(() => {
   return mix;
 });
 
-/** Все ли четыре доли — целые 0..100. */
+/** Все ли пять долей — целые 0..100. */
 const mixFieldsValid = computed(() =>
   PLANNER_MIX_MODULES.every((module) => Number.isFinite(mixValues.value[module])),
 );
@@ -198,7 +199,7 @@ async function save(): Promise<void> {
   error.value = null;
   saved.value = false;
 
-  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  const mix: PlannerMix = { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
   for (const module of PLANNER_MIX_MODULES) mix[module] = mixValues.value[module];
 
   try {
@@ -230,7 +231,7 @@ async function save(): Promise<void> {
       label="Интенсивность в день"
       name="plan-goal-intensity"
       :error="intensityError"
-      description="Сколько баллов хотите набирать за день. Балл — это усилие: повторение карточки 1, продукция 3, задание упражнения 2, сообщение в занятии 1, сочинение — 0,15 за слово. Ноль — цель не задана."
+      description="Сколько баллов хотите набирать за день. Балл — это усилие: повторение карточки 1, продукция 3, задание упражнения 2, сообщение в занятии 1, сочинение — 0,15 за слово, дочитанная глава книги — 2. Ноль — цель не задана."
     >
       <UInput
         v-model="intensityDraft"
@@ -249,7 +250,7 @@ async function save(): Promise<void> {
       <p class="text-sm text-muted">
         Доли разделов — от 100 % недели. В сумме 0 (микс не задан) или 100.
       </p>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <UFormField
           v-for="module in PLANNER_MIX_MODULES"
           :key="module"

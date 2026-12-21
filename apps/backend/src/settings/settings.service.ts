@@ -75,7 +75,7 @@ export interface DrillSettings {
  * `planner/planner.intensity.ts`), и «30 минут» карточек и «30 минут» сочинения
  * в минутах равны, а по усилию — нет.
  *
- * `mix` — желаемые доли четырёх разделов (проценты, целые 0..100): в сумме либо
+ * `mix` — желаемые доли пяти разделов (проценты, целые 0..100): в сумме либо
  * `0` («микс не задан», дефолт), либо `100`. Промежуточные суммы запрещены: цель
  * «карточки 40 %» без остального — это не микс, а обрывок, и считать доли было
  * бы не от чего.
@@ -163,7 +163,7 @@ export const PLANNER_MIX_TOTAL = PLAN_MIX_TOTAL;
  */
 /** Микс «не задан»: все доли нули (сумма 0 — допустимое состояние). */
 function emptyPlannerMix(): Record<PlannerMixModule, number> {
-  return { cards: 0, exercises: 0, essays: 0, chat: 0 };
+  return { cards: 0, exercises: 0, essays: 0, chat: 0, reading: 0 };
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

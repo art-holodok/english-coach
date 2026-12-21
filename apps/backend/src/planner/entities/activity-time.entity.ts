@@ -16,7 +16,7 @@ import type { PlannerModule } from '../planner.intensity';
  * «минуты за день» — это свойство дня, и сравнивать его надо с такими же
  * днями, а не с UTC-полуночью.
  *
- * `module` — один из фиксированных модулей (`cards|exercises|essays|chat|drills`,
+ * `module` — один из фиксированных модулей (`cards|exercises|essays|chat|drills|reading`,
  * см. `PLANNER_MODULES`): список закрыт, потому что это ось графика и микса.
  *
  * Уникальный индекс `(day, module)` — тот же ключ, по которому идёт
@@ -33,7 +33,7 @@ export class PlannerActivityTimeEntity {
   @Column({ type: 'varchar', length: 10 })
   day: string;
 
-  /** Модуль из фиксированного списка (`cards|exercises|essays|chat|drills`). */
+  /** Модуль из фиксированного списка (`cards|exercises|essays|chat|drills|reading`). */
   @Column({ type: 'varchar', length: 16 })
   module: PlannerModule;
 

@@ -10,7 +10,7 @@ import { PLANNER_MODULES, type PlannerModule } from '../planner.intensity';
  *
  * Границы жёсткие и с русскими сообщениями, потому что это единственная ручка,
  * куда клиент пишет числа напрямую:
- *   - `module` — только из фиксированного списка (`cards|exercises|essays|chat|drills`):
+ *   - `module` — только из фиксированного списка (`cards|exercises|essays|chat|drills|reading`):
  *     список — ось недельного графика и микса, чужой модуль там некуда положить;
  *   - `seconds` — целое 1..3600. Ноль и отрицательное — мусор (столько не
  *     «пробыли»); больше часа за один запрос — уже не пачка, а забытый таймер:
@@ -19,7 +19,7 @@ import { PLANNER_MODULES, type PlannerModule } from '../planner.intensity';
  */
 export class AddTimeDto {
   @IsIn([...PLANNER_MODULES], {
-    message: 'module должен быть одним из: cards, exercises, essays, chat, drills',
+    message: 'module должен быть одним из: cards, exercises, essays, chat, drills, reading',
   })
   module: PlannerModule;
 
