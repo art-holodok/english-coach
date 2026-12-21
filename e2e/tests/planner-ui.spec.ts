@@ -1,23 +1,29 @@
 import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 
-// Экран «План» `/plan` — UI-часть задачи `tasks/todo/08.1_planner_activity.md`.
+// Экран «План» `/plan` — UI-часть задач `tasks/todo/08.1_planner_activity.md` и
+// `08.2_planner_tutor.md`.
 //
 // Контракт ручек (`GET /api/planner/stats`, `PATCH /api/planner/goal`,
-// `POST /api/planner/time`) уже покрыт `planner.spec.ts` (API-стиль, живой
-// backend). Здесь проверяется то, что видит и делает владелец: «сегодня против
-// цели», недельный график с ДВУМЯ показателями на день (баллы и минуты), серия
-// дней и дни без занятий, открытия (D25) отдельной строкой, микс разделов,
-// сохранение цели, состояние ошибки с «Повторить» и телефон 390.
+// `POST /api/planner/time`, `GET/PATCH /api/planner/plan`, `POST
+// /api/planner/plan/propose`) уже покрыт `planner.spec.ts` и `planner-plan.spec.ts`
+// (API-стиль, живой backend). Здесь проверяется то, что видит и делает владелец:
+// «сегодня против цели», недельный график с ДВУМЯ показателями на день (баллы и
+// минуты), серия дней и дни без занятий, открытия (D25) отдельной строкой, микс
+// разделов, сохранение цели, анкета «зачем вы учите язык» с сохранением и
+// предложением плана (карточка + черновик в форме цели), дрейф-подсказка,
+// состояние ошибки с «Повторить», ошибка модели без «поломки» экрана и телефон 390.
 //
 // ПОЧЕМУ МОКИ (`page.route`). Числа «Плана» считаются по живым таблицам
 // владельца (`reviews`, `exercise_attempts`, `essays`, `session_messages`,
 // `drill_attempts`, `planner_activity_time`) — детерминированно получить в
 // dev-БД «12,5 балла за сегодня при цели 40» и «серию 2 при 2 пропусках» нельзя,
-// а `PATCH /goal` менял бы настоящую цель владельца. Поэтому
-// `GET /api/planner/stats` и `PATCH /api/planner/goal` подменяются стабами:
-// данные, серия и цель заданы в тесте. `PATCH` на backend НЕ пробрасывается —
-// прогон не трогает секцию `planner` в `settings`.
+// а `PATCH /goal`, `PATCH /plan` и `POST /plan/propose` меняли бы настоящую цель
+// и анкету владельца (и тратили бы токены модели). Поэтому `GET /planner/stats`,
+// `PATCH /planner/goal`, `GET/PATCH /planner/plan` и `POST /planner/plan/propose`
+// подменяются стабами: данные, серия, цель, анкета и предложение заданы в тесте.
+// Ни один из `PATCH`/`POST` на backend НЕ пробрасывается — прогон не трогает
+// секцию `planner` в `settings` и не зовёт модель.
 //
 // ГРАБЛЯ (та же, что в `exercises-ui.spec.ts`). `page.route` видит **только
 // клиентские** запросы. Страница грузит статистику в `await useAsyncData(...)`,
@@ -69,6 +75,26 @@ interface PlannerStatsStub {
   streak: number;
   daysWithoutStudy: number;
   opens: { week: number; today: number; streak: number };
+  /** Подсказка «план великоват/маловат» (`null` — всё в норме или цели нет). */
+  drift: PlannerDriftStub;
+}
+
+type PlannerDriftStub = 'under' | 'over' | null;
+
+interface PlannerProposalStub {
+  dailyIntensity: number;
+  mix: Record<PlannerMixModule, number>;
+  rationale: string;
+  generatedAt: string;
+}
+
+interface PlannerPlanStub {
+  kind: 'maintain' | 'level_up' | null;
+  targetLevel?: string;
+  deadline?: string;
+  minutesPerDay?: number;
+  focus: 'speaking' | 'grammar' | 'both' | null;
+  proposed: PlannerProposalStub | null;
 }
 
 /** Что тест перехватил у страницы. */
@@ -77,6 +103,10 @@ interface PlannerCalls {
   stats: number;
   /** Тела `PATCH /api/planner/goal` — по одному на сохранение цели. */
   goalPatches: Array<Record<string, unknown>>;
+  /** Тела `PATCH /api/planner/plan` — по одному на сохранение анкеты. */
+  planPatches: Array<Record<string, unknown>>;
+  /** Сколько раз звали модель (`POST /api/planner/plan/propose`). */
+  proposes: number;
 }
 
 /** Нули по модулям — база для дня без активности. */
@@ -151,7 +181,13 @@ function statsWithGoal(): PlannerStatsStub {
     streak: 2,
     daysWithoutStudy: 2,
     opens: { week: 5, today: 1, streak: 3 },
+    drift: null,
   };
+}
+
+/** Те же данные, но цель стабильно не добирается — подсказка «великоват». */
+function statsWithDrift(drift: PlannerDriftStub): PlannerStatsStub {
+  return { ...statsWithGoal(), drift };
 }
 
 /** Данные «Плана» без цели и без активности: честные нули. */
@@ -168,8 +204,40 @@ function statsQuiet(): PlannerStatsStub {
     streak: 0,
     daysWithoutStudy: 0,
     opens: { week: 0, today: 0, streak: 0 },
+    drift: null,
   };
 }
+
+/* ───────────────────────── стабы анкеты и предложения (8.2) ───────────────────────── */
+
+/** Пустая анкета: так она выглядит до первого ответа владельца. */
+const PLAN_EMPTY: PlannerPlanStub = { kind: null, focus: null, proposed: null };
+
+/**
+ * Заполненная анкета: «поднять уровень до B2 к 15.03.2026, 20 минут в день,
+ * важнее говорение». Срок — в будущем относительно 2026-12-14 (день недели
+ * выше), поэтому он проходит серверную проверку «строго позже сегодня».
+ */
+const PLAN_FILLED: PlannerPlanStub = {
+  kind: 'level_up',
+  targetLevel: 'B2',
+  deadline: '2027-03-15',
+  minutesPerDay: 20,
+  focus: 'speaking',
+  proposed: null,
+};
+
+/** Что вернула модель: числа ОТЛИЧНЫЕ от сохранённой цели (40), чтобы было видно подмену. */
+const PROPOSAL_STUB: PlannerProposalStub = {
+  dailyIntensity: 75,
+  mix: { cards: 50, exercises: 20, essays: 20, chat: 10 },
+  rationale:
+    'За две недели вы занимались 9 дней из 14. Нагрузка 75 баллов и упор на разговор — посильный шаг к цели.',
+  generatedAt: '2026-12-16T09:00:00.000Z',
+};
+
+/** Та же анкета, но с уже сохранённым предложением (карточка до следующего). */
+const PLAN_WITH_PROPOSAL: PlannerPlanStub = { ...PLAN_FILLED, proposed: PROPOSAL_STUB };
 
 /**
  * Та же неделя, что `weekDays()`, но нулями — сводка графика для тихого экрана.
@@ -297,12 +365,19 @@ async function openPlanMobile(page: Page, calls: PlannerCalls) {
 async function stubPlannerApi(
   page: Page,
   options: {
+    /** `GET /api/planner/stats` — объект или функция, отдающая `{ status, json }`. */
     stats: PlannerStatsStub | (() => { status: number; json: unknown });
+    /** `GET /api/planner/plan` — анкета (по умолчанию пустая). */
+    plan?: PlannerPlanStub | (() => { status: number; json: unknown });
     /** Обработка `PATCH /planner/goal`: по умолчанию — эхо присланного тела. */
     patch?: (body: Record<string, unknown>) => { status: number; json: unknown };
+    /** Обработка `PATCH /planner/plan`: по умолчанию — эхо поверх пустой анкеты. */
+    planPatch?: (body: Record<string, unknown>) => { status: number; json: unknown };
+    /** `POST /planner/plan/propose`: по умолчанию — `PROPOSAL_STUB` с `200`. */
+    propose?: () => { status: number; json: unknown };
   },
 ): Promise<PlannerCalls> {
-  const calls: PlannerCalls = { stats: 0, goalPatches: [] };
+  const calls: PlannerCalls = { stats: 0, goalPatches: [], planPatches: [], proposes: 0 };
 
   await page.route(
     (url) => url.pathname === '/api/planner/stats',
@@ -321,6 +396,37 @@ async function stubPlannerApi(
       calls.goalPatches.push(body);
       const handler = options.patch ?? (() => ({ status: 200, json: body }));
       const result = handler(body);
+      return route.fulfill({ status: result.status, json: result.json as any });
+    },
+  );
+
+  // Анкета: в одном пути и чтение, и сохранение — различаем по методу.
+  await page.route(
+    (url) => url.pathname === '/api/planner/plan',
+    (route) => {
+      if (route.request().method() === 'PATCH') {
+        const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+        calls.planPatches.push(body);
+        const handler =
+          options.planPatch ??
+          ((patch) => ({ status: 200, json: { ...PLAN_EMPTY, ...patch, proposed: null } }));
+        const result = handler(body);
+        return route.fulfill({ status: result.status, json: result.json as any });
+      }
+
+      const payload = typeof options.plan === 'function' ? options.plan() : null;
+      if (payload) return route.fulfill({ status: payload.status, json: payload.json as any });
+      return route.fulfill({ status: 200, json: (options.plan ?? PLAN_EMPTY) as any });
+    },
+  );
+
+  // Предложение плана: модель не зовётся — отвечает стаб.
+  await page.route(
+    (url) => url.pathname === '/api/planner/plan/propose',
+    (route) => {
+      calls.proposes += 1;
+      const handler = options.propose ?? (() => ({ status: 200, json: PROPOSAL_STUB }));
+      const result = handler();
       return route.fulfill({ status: result.status, json: result.json as any });
     },
   );
@@ -750,6 +856,235 @@ uiDescribe('Экран /plan: цель не задана и активности
       main.getByRole('button', { name: 'Сохранить цель' }),
       'нулевая цель — сохранять нечего',
     ).toBeDisabled();
+
+    // ── Дрейф-подсказки без цели нет ──
+    // Цель `0` — «не задана»: говорить «план великоват» нечего, и дрейф в ответе `null`.
+    await expect(
+      alertWithTitle(main, 'План стоит пересмотреть'),
+      'без цели подсказки о дрейфе нет',
+    ).toHaveCount(0);
+  });
+});
+
+/* ══════ анкета «зачем вы учите язык» и предложение плана (UI, 1440) ══════ */
+
+/** Панель анкеты по её `h2` — тем же приёмом, что и остальные панели. */
+function surveyPanel(main: Locator): Locator {
+  return panel(main, 'Зачем вы учите язык');
+}
+
+uiDescribe('Экран /plan: анкета «зачем вы учите язык» (UI)', () => {
+  test('анкета: режим, ступень, срок, минуты, приоритет → один PATCH с полной анкетой', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubPlannerApi(page, { stats: statsWithGoal(), plan: PLAN_EMPTY });
+    await openPlanDesktop(page, calls);
+
+    const main = page.getByRole('main');
+    const survey = surveyPanel(main);
+    await expect(survey, 'панель «Зачем вы учите язык»').toBeVisible({ timeout: 20_000 });
+
+    // ── Пустая анкета: пока режим не выбран, ни сохранять, ни предлагать нечего ──
+    const saveAnswers = survey.getByRole('button', { name: 'Сохранить ответы' });
+    const propose = survey.getByRole('button', { name: 'Предложить план' });
+    await expect(saveAnswers, 'пустая анкета — сохранять нечего').toBeDisabled();
+    await expect(
+      propose,
+      'без ответа на «зачем» кнопка выключена (сервер без него ответит 400)',
+    ).toBeDisabled();
+    await expect(
+      survey.getByRole('combobox', { name: 'До какого уровня' }),
+      'список ступеней появляется только в режиме «поднять уровень»',
+    ).toHaveCount(0);
+
+    // ── Режим «Поднять уровень» → открывается список ступеней CEFR ──
+    await survey.getByRole('button', { name: 'Поднять уровень' }).click();
+    const levelSelect = survey.getByRole('combobox', { name: 'До какого уровня' });
+    await expect(levelSelect, 'ступень — только при «поднять уровень»').toBeVisible();
+    await expect(propose, 'режим отвечен — можно просить план').toBeEnabled();
+
+    await levelSelect.click();
+    const listbox = page.getByRole('listbox');
+    await expect(listbox.getByRole('option'), 'в списке — вся лестница CEFR').toHaveCount(7);
+    await listbox.getByRole('option', { name: 'B2', exact: true }).click();
+    await expect(levelSelect, 'выбранная ступень видна в селекте').toContainText('B2');
+
+    // ── Срок, минуты, приоритет ──
+    await survey.getByLabel('Срок').fill('2027-03-15');
+    await survey.getByLabel('Минут в день').fill('20');
+    await survey.getByRole('button', { name: 'Говорение' }).click();
+    await expect(
+      survey.getByRole('button', { name: 'Говорение' }),
+      'выбранный приоритет озвучен aria-pressed',
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await expect(saveAnswers, 'черновик изменился — кнопка активна').toBeEnabled();
+    await saveAnswers.click();
+
+    // ── Ровно один PATCH с полной анкетой ──
+    await expect
+      .poll(() => calls.planPatches.length, { message: 'PATCH /api/planner/plan ушёл один раз' })
+      .toBe(1);
+    expect(calls.planPatches[0], 'в теле — все ответы анкеты').toEqual({
+      kind: 'level_up',
+      targetLevel: 'B2',
+      deadline: '2027-03-15',
+      minutesPerDay: 20,
+      focus: 'speaking',
+    });
+    expect(calls.goalPatches, 'цель анкетой не меняется').toHaveLength(0);
+
+    await expect(
+      survey.getByText('Ответы сохранены'),
+      'после успешного PATCH — состояние «сохранено»',
+    ).toBeVisible();
+    await expect(
+      saveAnswers,
+      'эхо сохранённой анкеты не включает кнопку снова',
+    ).toBeDisabled();
+  });
+
+  test('«Предложить план»: карточка с «почему так» и черновик в форме цели; цель сама не меняется', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubPlannerApi(page, { stats: statsWithGoal(), plan: PLAN_FILLED });
+    await openPlanDesktop(page, calls);
+
+    const main = page.getByRole('main');
+    const survey = surveyPanel(main);
+    await expect(survey, 'панель анкеты').toBeVisible({ timeout: 20_000 });
+
+    // ── Сохранённые ответы видны в полях ──
+    await expect(
+      survey.getByRole('button', { name: 'Поднять уровень' }),
+      'режим из анкеты',
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      survey.getByRole('button', { name: 'Сохранить ответы' }),
+      'сохранённую анкету пересохранять нечего',
+    ).toBeDisabled();
+
+    // ── До предложения — сохранённая цель 40/40/30/20/10 ──
+    const intensity = main.getByLabel('Интенсивность в день, баллов');
+    await expect(intensity, 'до предложения — цель из настроек').toHaveValue('40');
+    await expect(main.locator('[data-plan-proposal]'), 'карточки предложения ещё нет').toHaveCount(0);
+
+    // ── «Предложить план»: один запрос к модели ──
+    await survey.getByRole('button', { name: 'Предложить план' }).click();
+    await expect.poll(() => calls.proposes, { message: 'POST /planner/plan/propose ушёл' }).toBe(1);
+    expect(calls.planPatches, 'анкета уже сохранена — лишнего PATCH нет').toHaveLength(0);
+
+    // ── Карточка: «почему так» и предложенные числа ──
+    const card = survey.locator('[data-plan-proposal]');
+    await expect(card, 'карточка предложения').toBeVisible({ timeout: 15_000 });
+    await expect(card.locator('[data-plan-proposal-rationale]'), '«почему так» от модели').toContainText(
+      'За две недели вы занимались 9 дней из 14',
+    );
+    await expect(card, 'предложенная нагрузка').toContainText('75 баллов');
+    await expect(card, 'предложенные доли разделов').toContainText('Карточки — 50 %');
+
+    // ── Черновик формы цели заполнен предложением ──
+    await expect(intensity, 'нагрузка из предложения — в черновике').toHaveValue('75');
+    await expect(main.getByLabel('Доля раздела «Карточки», процентов')).toHaveValue('50');
+    await expect(main.getByLabel('Доля раздела «Упражнения», процентов')).toHaveValue('20');
+    await expect(main.getByLabel('Доля раздела «Сочинения», процентов')).toHaveValue('20');
+    await expect(main.getByLabel('Доля раздела «Занятия», процентов')).toHaveValue('10');
+
+    // ── Предложение — черновик: цель не улетела на сервер сама ──
+    await expect(
+      main.getByRole('button', { name: 'Сохранить цель' }),
+      'черновик отличается от цели — кнопка активна',
+    ).toBeEnabled();
+    expect(calls.goalPatches, 'без «Сохранить цель» цель не меняется').toHaveLength(0);
+  });
+
+  test('дрейф-подсказка «план великоват» и кнопка «Пересобрать» ведёт к предложению', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubPlannerApi(page, {
+      stats: statsWithDrift('under'),
+      plan: PLAN_FILLED,
+    });
+    await openPlanDesktop(page, calls);
+
+    const main = page.getByRole('main');
+
+    // ── Мягкая подсказка: словами, без «двоек» и без автоправки цели ──
+    const hint = alertWithTitle(main, 'План стоит пересмотреть');
+    await expect(hint, 'подсказка о дрейфе').toBeVisible({ timeout: 20_000 });
+    await expect(hint, 'текст подсказки — «великоват»').toContainText('План, видимо, великоват');
+    expect(calls.goalPatches, 'дрейф не меняет цель сам').toHaveLength(0);
+
+    // ── «Пересобрать» — это та же кнопка «Предложить план» в анкете ──
+    await hint.getByRole('button', { name: 'Пересобрать' }).click();
+    await expect.poll(() => calls.proposes, { message: '«Пересобрать» зовёт модель' }).toBe(1);
+
+    const survey = surveyPanel(main);
+    await expect(survey.locator('[data-plan-proposal]'), 'карточка предложения появилась').toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('75');
+    expect(calls.goalPatches, 'и снова цель не меняется без «Сохранить цель»').toHaveLength(0);
+  });
+
+  test('ошибка модели: русский алерт «План не собрался», экран цел', async ({ connectedPage }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubPlannerApi(page, {
+      stats: statsWithGoal(),
+      plan: PLAN_FILLED,
+      propose: () => ({
+        status: 503,
+        json: {
+          statusCode: 503,
+          code: 'llm_unavailable',
+          message:
+            'Репетитор сейчас не отвечает. Попробуйте через минуту — ответы анкеты сохранены.',
+        },
+      }),
+    });
+    await openPlanDesktop(page, calls);
+
+    const main = page.getByRole('main');
+    const survey = surveyPanel(main);
+    await expect(survey, 'панель анкеты').toBeVisible({ timeout: 20_000 });
+
+    await survey.getByRole('button', { name: 'Предложить план' }).click();
+    await expect.poll(() => calls.proposes).toBe(1);
+
+    const failure = survey.getByRole('alert').filter({ hasText: 'План не собрался' });
+    await expect(failure, 'отказ модели — алерт в панели анкеты').toBeVisible({ timeout: 15_000 });
+    await expect(failure, 'текст ошибки по-русски').toContainText('Репетитор сейчас не отвечает');
+    await expect(
+      survey.locator('[data-plan-proposal]'),
+      'при отказе модели карточки предложения нет',
+    ).toHaveCount(0);
+
+    // Экран не «сломался»: анкета и цель на месте, черновик не тронут.
+    await expect(survey.getByRole('button', { name: 'Сохранить ответы' })).toBeVisible();
+    await expect(
+      main.getByRole('button', { name: 'Сохранить цель' }),
+      'форма цели осталась рабочей',
+    ).toBeVisible();
+    await expect(main.getByLabel('Интенсивность в день, баллов')).toHaveValue('40');
   });
 });
 
@@ -819,5 +1154,54 @@ uiDescribe('Экран /plan на 390 (UI)', () => {
       MOBILE.width + 1,
     );
     expect(Math.round(saveBox!.height), 'зона клика ≥ 36px по высоте').toBeGreaterThanOrEqual(36);
+  });
+
+  test('на 390 анкета с предложением вписывается в экран', async ({ connectedPage }) => {
+    test.setTimeout(180_000);
+
+    const page = connectedPage;
+    await openDashboard(page, MOBILE);
+
+    const calls = await stubPlannerApi(page, {
+      stats: statsWithDrift('under'),
+      plan: PLAN_WITH_PROPOSAL,
+    });
+    // На 390 рейла нет — в раздел заходим через drawer.
+    await openPlanMobile(page, calls);
+
+    const main = page.getByRole('main');
+    const survey = surveyPanel(main);
+    await expect(survey, 'панель анкеты на 390').toBeVisible({ timeout: 20_000 });
+
+    // Карточка предложения из анкеты отрисована и не распирает экран.
+    await expect(survey.locator('[data-plan-proposal]'), 'карточка предложения').toBeVisible();
+    await expectNoHorizontalOverflow(page, main, 'анкета и предложение');
+
+    // Кнопки анкеты в пределах экрана и достаточно крупные (≥36px).
+    for (const name of ['Сохранить ответы', 'Предложить план']) {
+      const button = survey.getByRole('button', { name });
+      const box = await button.boundingBox();
+      expect(box, `кнопка «${name}» отрисована`).not.toBeNull();
+      expect(box!.x, `кнопка «${name}» начинается в пределах экрана`).toBeGreaterThanOrEqual(0);
+      expect(
+        box!.x + box!.width,
+        `кнопка «${name}» не вылезает за правый край (${Math.round(box!.x + box!.width)}px)`,
+      ).toBeLessThanOrEqual(MOBILE.width + 1);
+      expect(Math.round(box!.height), `зона клика «${name}» ≥ 36px`).toBeGreaterThanOrEqual(36);
+    }
+
+    // Поля анкеты — во всю ширину, но не шире экрана.
+    for (const [index, field] of [
+      survey.getByLabel('Срок'),
+      survey.getByLabel('Минут в день'),
+    ].entries()) {
+      const box = await field.boundingBox();
+      expect(box, `поле анкеты №${index + 1} отрисовано`).not.toBeNull();
+      expect(box!.x, `поле анкеты №${index + 1} в пределах экрана`).toBeGreaterThanOrEqual(0);
+      expect(
+        box!.x + box!.width,
+        `поле анкеты №${index + 1} не вылезает за правый край`,
+      ).toBeLessThanOrEqual(MOBILE.width + 1);
+    }
   });
 });

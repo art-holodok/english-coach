@@ -41,6 +41,16 @@ import type { AddressInfo } from 'node:net';
  *    берётся только из реальных предложений текста;
  *  - дистилляция сочинения (`essay-distill`) — с общим отзывом `feedback`,
  *    который промпт просит **только** у сочинения (у чата и повторений — нет).
+ *
+ * Репетитор-планировщик (этап 8.2, спека `planner-plan.spec.ts`) ходит в ту же
+ * ручку: промпт предложения плана узнаётся по роли («Ты — репетитор-планировщик»).
+ * Чтобы проверить пост-обработку ответа (`normalizePlanProposal`) и деградацию,
+ * `startFakeLlm` принимает `planReply`:
+ *  - `ok` — числа уже в границах `PATCH /goal` (сумма микса 100);
+ *  - `out-of-bounds` — нагрузка 900, доли в сумме 20, пустой rationale: сервер обязан
+ *    привести всё к контракту (`0..500`, сумма 100, непустое «почему так»);
+ *  - `malformed` — вообще не JSON: шлюз отдаёт `llm_invalid_json`, ручка — `502` с
+ *    русским текстом (никаких `500`).
  */
 
 /** Порт фейка по умолчанию: должен совпадать с `LLM_BASE_URL` стенда. */
@@ -93,7 +103,13 @@ export type FakeScenario =
   /** `POST /api/essays/topic`: тема, подсказка и объём задания. */
   | 'essay-topic'
   /** `POST /api/essays/:id/lexeme-candidates`: слова и чанки из текста. */
-  | 'extraction';
+  | 'extraction'
+  /** `POST /api/planner/plan/propose`: предложение плана в границах контракта. */
+  | 'planner-plan'
+  /** Та же ручка, но числа вне границ (`PATCH /goal`): проверка пост-обработки. */
+  | 'planner-plan-out-of-bounds'
+  /** Та же ручка, но модель вернула не JSON: деградация `llm_invalid_json`. */
+  | 'planner-plan-malformed';
 
 /** Один вызов модели: сценарий и время (для проверок «модель реально звали»). */
 export interface FakeLlmHit {
@@ -114,6 +130,14 @@ export interface FakeLlm {
    * (`production`) — всего, кроме дистилляций (их тесты считают отдельно).
    */
   count(scenario?: FakeScenario | 'production'): number;
+  /**
+   * Переключить ответ на предложение плана **без перезапуска** сервера.
+   *
+   * Стенд ходит на один порт из `LLM_BASE_URL`, поэтому смена сценария — это
+   * смена режима у того же фейка, а не новый `listen` (иначе шлюз может наткнуться
+   * на закрытый сокет в своём пуле соединений).
+   */
+  setPlanReply(reply: FakePlanReply): void;
   close(): Promise<void>;
 }
 
@@ -147,6 +171,31 @@ const ESSAY_TOPIC_REPLY = JSON.stringify({
   hint: 'Опишите место, приведите два аргумента и сделайте вывод. Следите за временами и артиклями.',
   target_words: 120,
 });
+
+/**
+ * Ответ на `POST /api/planner/plan/propose` — как у настоящей модели: нагрузка,
+ * доли в сумме 100 и «почему так» по-русски.
+ */
+const PLAN_PROPOSAL_REPLY = JSON.stringify({
+  dailyIntensity: 40,
+  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  rationale:
+    'За две недели вы занимались 9 дней из 14. Нагрузка 40 баллов и упор на разговор — посильный шаг к цели.',
+});
+
+/**
+ * Тот же ответ, но с числами вне контракта: 900 баллов, доли в сумме 20,
+ * пустое «почему так». Сервер обязан привести это к `PATCH /goal` (0..500, сумма
+ * 100, непустой текст) — иначе черновик нельзя будет сохранить одним нажатием.
+ */
+const PLAN_PROPOSAL_OUT_OF_BOUNDS_REPLY = JSON.stringify({
+  dailyIntensity: 900,
+  mix: { cards: 10, exercises: 10, essays: 0, chat: 0 },
+  rationale: '',
+});
+
+/** «Модель вернула не JSON»: шлюз должен ответить `llm_invalid_json`, ручка — `502`. */
+const PLAN_PROPOSAL_MALFORMED_REPLY = 'Извините, я не могу собрать план в виде JSON — вот просто текст.';
 
 /**
  * Ответ на извлечение лексики (общий промпт занятия и сочинения).
@@ -240,8 +289,33 @@ interface ChatRequestBody {
   messages?: Array<{ content?: unknown }>;
 }
 
+/** Режим ответа фейка на `POST /api/planner/plan/propose`. */
+export type FakePlanReply = 'ok' | 'out-of-bounds' | 'malformed';
+
+/** Настройки фейка: по умолчанию все сценарии — «как у настоящей модели». */
+export interface FakeLlmOptions {
+  /** Что отвечать на предложение плана (`startFakeLlm` слушает порт стенда). */
+  planReply?: FakePlanReply;
+}
+
 /** Сценарий и тело ответа по тексту запроса к модели. */
-function replyFor(text: string): { scenario: FakeScenario; content: string } {
+function replyFor(
+  text: string,
+  planReply: FakePlanReply = 'ok',
+): { scenario: FakeScenario; content: string } {
+  // Репетитор-планировщик (этап 8.2, `planner.plan.ts`): роль в системной части.
+  if (text.includes('Ты — репетитор-планировщик')) {
+    if (planReply === 'malformed') {
+      return { scenario: 'planner-plan-malformed', content: PLAN_PROPOSAL_MALFORMED_REPLY };
+    }
+    if (planReply === 'out-of-bounds') {
+      return {
+        scenario: 'planner-plan-out-of-bounds',
+        content: PLAN_PROPOSAL_OUT_OF_BOUNDS_REPLY,
+      };
+    }
+    return { scenario: 'planner-plan', content: PLAN_PROPOSAL_REPLY };
+  }
   // Дистилляция просит `level_signal`/`lexicon_notes`, продукция — `fsrs_rating`.
   if (text.includes('level_signal')) {
     // Строка формы `"feedback": "1–2 предложения…"` появляется в промпте только
@@ -297,8 +371,12 @@ function tryListen(server: http.Server, port: number): Promise<number> {
  * тест увидит, что backend ходит не к нам, и пропустит модельные сценарии, а не
  * упадёт «на пустом месте».
  */
-export async function startFakeLlm(port = FAKE_LLM_PORT): Promise<FakeLlm> {
+export async function startFakeLlm(
+  port = FAKE_LLM_PORT,
+  options: FakeLlmOptions = {},
+): Promise<FakeLlm> {
   const hits: FakeLlmHit[] = [];
+  let planReply: FakePlanReply = options.planReply ?? 'ok';
 
   const server = http.createServer((req, res) => {
     // Список моделей шлюзу не нужен, но пусть отвечает по-человечески.
@@ -323,7 +401,7 @@ export async function startFakeLlm(port = FAKE_LLM_PORT): Promise<FakeLlm> {
       const text = (Array.isArray(payload?.messages) ? payload.messages : [])
         .map((message) => String(message?.content ?? ''))
         .join('\n');
-      const { scenario, content } = replyFor(text);
+      const { scenario, content } = replyFor(text, planReply);
       hits.push({ scenario, at: Date.now() });
 
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -362,10 +440,14 @@ export async function startFakeLlm(port = FAKE_LLM_PORT): Promise<FakeLlm> {
       if (!scenario) return hits.length;
       if (scenario === 'production') {
         return hits.filter(
-          (hit) => hit.scenario !== 'distill' && hit.scenario !== 'essay-distill',
+          (hit) =>
+            hit.scenario !== 'distill' && hit.scenario !== 'essay-distill',
         ).length;
       }
       return hits.filter((hit) => hit.scenario === scenario).length;
+    },
+    setPlanReply(reply: FakePlanReply): void {
+      planReply = reply;
     },
     async close(): Promise<void> {
       // Keep-alive соединения backend не должны держать сервер открытым.

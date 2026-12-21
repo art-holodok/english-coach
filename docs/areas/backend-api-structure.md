@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `PlannerModule` (план: интенсивность по модулям, время активности, цель и streak), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `PlannerModule` (план: интенсивность по модулям, время активности, цель, анкета «зачем вы учите язык», предложение плана моделью и streak), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -25,7 +25,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/essays/` | Сочинения (этап 6): `essays` (тема, текст, статус-кэш, `distill_job_id`, `hint`/`target_words`, `feedback`), `POST /api/essays/topic` (LLM + Zod, `purpose: 'essay_topic'`), CRUD черновика, `submit` (фоном через `DistillService.enqueueEssay`), `lexeme-candidates` (общий `LexemeCandidatesService`). Детали — `docs/areas/essays.md` |
 | `apps/backend/src/exercises/` | Упражнения на чанках (D22, этап 7): `exercise_recipes` (рецепт-данные, сид `upsert` при старте) и `exercise_attempts` (ответы построчно), `GET /api/exercises/daily` (≤10 заданий без правильных ответов, `no_lexemes` на пустом словаре), `POST /api/exercises/attempt` (мягкая проверка, `percent`, идемпотентность по `attemptId`). Детерминированно, без модели; `/api/drills*` не затронут. Детали — `docs/areas/exercises.md` |
-| `apps/backend/src/planner/` | «План» (этап 8.1): `planner.intensity.ts` (веса интенсивности и чистые функции дней), `planner.service.ts` (SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`, `planner_activity_time`, `settings.planner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal` (все под JWT). Детали — `docs/areas/planner.md` |
+| `apps/backend/src/planner/` | «План» (этапы 8.1 + 8.2): `planner.intensity.ts` (веса интенсивности и чистые функции дней), `planner.plan.ts` (анкета, `computeDrift`, промпт/пост-обработка предложения, строка о цели), `planner.service.ts` (SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`, `planner_activity_time`, `settings.planner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose` (все под JWT). Детали — `docs/areas/planner.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/translation/` | Перевод предложения/абзаца в читалке (D31): `POST /api/translate` под JWT, кэш `translations` (`sha256(kind + text + model)`), модель — `settings.llm.chat`, `purpose: 'translate'`. Детали — `docs/areas/llm.md` §«Перевод фрагмента» |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
@@ -345,21 +345,24 @@ feedback, errors: [{ topicCode, excerpt, correction, confidence }] }`. В FSRS �
 
 ### Planner
 
-«План» (этап 8.1, `08.1_planner_activity`). Все ручки под JWT — это данные владельца.
+«План» (этапы 8.1 `08.1_planner_activity` и 8.2 `08.2_planner_tutor`). Все ручки под JWT — это данные владельца.
 Интенсивность (баллы усилия) сервер считает сам из таблиц модулей, время действий
-присылает клиент пачками. Правило весов, форма ответа и экран — **`docs/areas/planner.md`**.
+присылает клиент пачками. Правило весов, форма ответа, анкета и экран — **`docs/areas/planner.md`**.
 
 | Method | Endpoint | Auth | Описание |
 |--------|----------|------|----------|
-| GET | `/api/planner/stats` | JWT | `{ today: { date, intensity, seconds, goalIntensity }, goal: { dailyIntensity, mix }, days: [{ date, intensity, seconds, byModule }] (ровно 7, от 6 дней назад до сегодня, пустые — нули), streak, daysWithoutStudy, opens: { week, today, streak } }` |
+| GET | `/api/planner/stats` | JWT | `{ today: { date, intensity, seconds, goalIntensity }, goal: { dailyIntensity, mix }, days: [{ date, intensity, seconds, byModule }] (ровно 7, от 6 дней назад до сегодня, пустые — нули), streak, daysWithoutStudy, opens: { week, today, streak }, drift }`; `drift` — `under \| over \| null` по правилу `computeDrift` (цель сама не меняется) |
 | POST | `/api/planner/time` | JWT | `{ module, seconds }` → `{ ok: true, day, module, seconds }` (накоплено за сегодня по модулю); `module` из `cards\|exercises\|essays\|chat\|drills`, `seconds` целое `1..3600`, иначе `400` с русским сообщением |
 | GET | `/api/planner/goal` | JWT | `{ dailyIntensity, mix: { cards, exercises, essays, chat } }` |
 | PATCH | `/api/planner/goal` | JWT | Частично `{ dailyIntensity?, mix? }` → новая цель; `dailyIntensity` целое `0..500` (`0` — не задана), доли `0..100` в сумме `0` или `100`, иначе `400` (`code: 'planner_mix_sum'` на сумму) |
+| GET | `/api/planner/plan` | JWT | `{ kind: 'maintain'\|'level_up'\|null, targetLevel?, deadline?, minutesPerDay?, focus: 'speaking'\|'grammar'\|'both'\|null, proposed }` — анкета «зачем вы учите язык» и последнее предложение модели |
+| PATCH | `/api/planner/plan` | JWT | Частично ответы анкеты (`null` — «стёр ответ») → анкета; `400` с русским сообщением: `kind`/`targetLevel`/`focus` вне списков, `targetLevel` при `kind ≠ level_up` (`planner_plan_target_level`), `deadline` не дата или не в будущем (`planner_plan_deadline`), `minutesPerDay` не целое или вне `5..480` (`planner_plan_minutes`); `proposed` через эту ручку не правится |
+| POST | `/api/planner/plan/propose` | JWT | `{ dailyIntensity, mix, rationale, generatedAt }` — предложение модели по профилю, анкете и факту 14 дней, доведённое до контракта `PATCH /goal` (0..500, `mix` в сумме 100); сохраняется в `plan.proposed`, **цель не меняется**; `400 planner_plan_empty` при `kind: null`; ошибки шлюза — `{ code, message, details }`: `llm_invalid_json` → `502`, `llm_budget_exceeded` → `429`, остальные → `503` |
 
 `streak` и `daysWithoutStudy` считаются по интенсивности > 0 (пустой сегодняшний день серию
 вчера не рвёт); `opens` — счётчик открытий приложения (D25) отдельной строкой, метрики не
-смешиваются. Цель хранится в секции `planner` таблицы `settings`; через `PATCH /api/settings`
-она не правится.
+смешиваются. Цель и анкета хранятся в секции `planner` таблицы `settings`; через
+`PATCH /api/settings` они не правятся.
 
 ### Theme Profiles
 

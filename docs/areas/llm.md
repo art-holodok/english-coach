@@ -94,7 +94,9 @@
   `POST /api/essays/topic`, `docs/areas/essays.md`),
   `translate` (перевод предложения/абзаца в читалке — `POST /api/translate`),
   `review_production` (оценка смысла в продуктивном повторении —
-  `POST /api/reviews/production`, `docs/areas/cards.md`).
+  `POST /api/reviews/production`, `docs/areas/cards.md`),
+  `planner_plan` (предложение плана — `POST /api/planner/plan/propose`,
+  `docs/areas/planner.md`).
   Ошибка записи в БД вызов не ломает.
 - **Логи.** Одна строка на вызов: `model`, `purpose`, `tokens`, `ms`, `status`.
   Тело промптов на `info` не пишется (там профиль и текст книг); `LLM_DEBUG=true`
@@ -170,8 +172,9 @@
   `TranslationService` — тоже `chat` (`purpose: 'translate'`: перевод — это текст,
   JSON не нужен, нужна скорость), `DistillService`,
   `ChatLexemeExtractionService` (лексика из занятия), `EssaysService`
-  (тема и лексика сочинения) и общий `LexemeCandidatesService` —
-  `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'`).
+  (тема и лексика сочинения), `PlannerService` (предложение плана, `purpose: 'planner_plan'`)
+  и общий `LexemeCandidatesService` —
+  `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'` / `'planner_plan'`).
 - **Повтор при 404.** Если выбранную модель сняли с производства, все потребители
   пишут `logger.warn` и делают **один** повтор на дефолтной модели каталога
   (`fallbackModel(role, failed)`; для `brain` — обязательно с JSON). Это не

@@ -3,18 +3,23 @@ import { useBranding } from '~/composables/useBranding';
 import {
   PLANNER_MIX_LABELS,
   PLANNER_MIX_MODULES,
+  driftHint,
+  emptyPlannerPlan,
   emptyPlannerStats,
   intensityLabel,
   minutesLabel,
+  normalizePlannerPlan,
   plannerErrorText,
   weekMixPoints,
   weekMixShares,
   type PlannerGoal,
+  type PlannerPlan,
+  type PlannerProposal,
   type PlannerStats,
 } from '~/utils/planner';
 
 /**
- * /plan — «План» (этап 8.1): сколько сделано и сколько хочется.
+ * /plan — «План» (этапы 8.1 + 8.2): сколько сделано, сколько хочется и зачем.
  *
  * Что здесь есть и почему именно это:
  *  1. **Сегодня** — интенсивность за день против цели (числом и полосой). Цель
@@ -26,10 +31,18 @@ import {
  *     приложения (D25) отдельной строкой. Открытия — своя метрика и в
  *     «активность» не подмешивается (`streak` считается по интенсивности > 0).
  *  4. **Микс** — фактические доли разделов за неделю против цели (если задана).
- *  5. **Цель** — форма (`PlanGoalForm`): интенсивность в день и доли разделов.
+ *  5. **Зачем вы учите язык** — анкета (`PlanSurvey`, шаг 8.2): режим, срок,
+ *     минуты в день, приоритет. Кнопка «Предложить план» просит модель собрать
+ *     черновик цели (`POST /api/planner/plan/propose`) — его числа подставляются
+ *     в форму цели, а сохраняет владелец кнопкой «Сохранить цель».
+ *  6. **Цель** — форма (`PlanGoalForm`): интенсивность в день и доли разделов.
  *
- * Данные — один `useAsyncData` (SSR): витрину считает сервер
- * (`GET /api/planner/stats`), клиент ничего не агрегирует по-своему. `PATCH
+ * Дрейф (`stats.drift`) — мягкая подсказка («план, видимо, великоват —
+ * пересобрать?»): она только предлагает пересобрать план кнопкой; цель сама не
+ * меняется никогда.
+ *
+ * Данные — два `useAsyncData` (SSR): витрину считает сервер
+ * (`GET /api/planner/stats`), анкету отдаёт `GET /api/planner/plan`. `PATCH
  * /api/planner/goal` возвращает новую цель — она подставляется в `data`, поэтому
  * блок «Сегодня» сразу показывает новый знаменатель.
  *
@@ -66,8 +79,47 @@ const stats = computed<PlannerStats>(() => {
     streak: Number(raw.streak ?? 0),
     daysWithoutStudy: Number(raw.daysWithoutStudy ?? 0),
     opens: { ...fallback.opens, ...raw.opens },
+    drift: raw.drift === 'under' || raw.drift === 'over' ? raw.drift : null,
   };
 });
+
+/** Анкета «зачем вы учите язык» и последнее предложение модели. */
+const {
+  data: planData,
+  status: planStatus,
+  refresh: refreshPlan,
+  error: planFetchError,
+} = await useAsyncData<PlannerPlan>(
+  'planner-plan',
+  () => api.request<PlannerPlan>('/planner/plan'),
+  { default: emptyPlannerPlan },
+);
+
+/** Анкета с добором полей: старый/частичный ответ не ломает экран. */
+const plan = computed<PlannerPlan>(() => normalizePlannerPlan(planData.value));
+
+/** Ошибка загрузки анкеты — показывается в её панели, остальной экран цел. */
+const planLoadError = computed(() => {
+  if (planStatus.value !== 'error') return null;
+  return plannerErrorText(planFetchError.value, 'Не удалось загрузить анкету');
+});
+
+/** Черновик цели из предложения репетитора (новый объект на каждый ответ). */
+const goalDraft = ref<PlannerGoal | null>(null);
+
+/** Ссылка на анкету: из подсказки о дрейфе её просят пересобрать план. */
+const surveyRef = ref<{ propose: () => Promise<void> } | null>(null);
+
+/** Анкета сохранена: страница сразу видит новые ответы (и строку о цели). */
+function onPlanSaved(next: PlannerPlan): void {
+  planData.value = next;
+}
+
+/** Модель собрала предложение: карточка уже в анкете, числа — в черновик цели. */
+function onProposed(proposal: PlannerProposal): void {
+  planData.value = { ...plan.value, proposed: proposal };
+  goalDraft.value = { dailyIntensity: proposal.dailyIntensity, mix: { ...proposal.mix } };
+}
 
 /** Скелетоны — только на первой загрузке: обновление не мигает. */
 const loaded = ref(status.value === 'success');
@@ -105,6 +157,19 @@ const weekPoints = computed(() => weekMixPoints(stats.value.days));
 
 /** Совсем тихо: за неделю и сегодня — нули. Показываем подсказку, а не пустоту. */
 const isQuiet = computed(() => weekPoints.value <= 0 && today.value.intensity <= 0);
+
+/**
+ * Подсказка по дрейфу (текст) — только при заданной цели.
+ *
+ * Цель `0` — «не задана»: подсказывать «не добираешь» без цели нечего. Цель
+ * сама не меняется ни при каком дрейфе.
+ */
+const driftText = computed(() => (hasGoal.value ? driftHint(stats.value.drift) : null));
+
+/** «Пересобрать» из подсказки — та же кнопка «Предложить план» в анкете. */
+async function rebuildPlan(): Promise<void> {
+  await surveyRef.value?.propose();
+}
 
 /** Новая цель с сервера — подставляем в данные, чтобы «Сегодня» пересчиталось. */
 function onGoalSaved(goal: PlannerGoal): void {
@@ -156,6 +221,27 @@ function onGoalSaved(goal: PlannerGoal): void {
         description="Как только позанимаетесь — здесь появятся баллы, минуты и серия дней. Начать можно с упражнений или карточек."
         :actions="[
           { label: 'К упражнениям', color: 'neutral', variant: 'outline', size: 'lg', to: '/exercises' },
+        ]"
+      />
+
+      <!-- Дрейф: мягкая подсказка, а не приговор. Цель сама не меняется —
+           решение за владельцем (кнопка ведёт к пересбору плана). -->
+      <UAlert
+        v-if="driftText"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-scale"
+        title="План стоит пересмотреть"
+        :description="driftText"
+        data-plan-drift
+        :actions="[
+          {
+            label: 'Пересобрать',
+            color: 'neutral',
+            variant: 'outline',
+            size: 'lg',
+            onClick: rebuildPlan,
+          },
         ]"
       />
 
@@ -279,6 +365,48 @@ function onGoalSaved(goal: PlannerGoal): void {
         </div>
       </section>
 
+      <!-- ─── Зачем вы учите язык (шаг 8.2) ─── -->
+      <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-survey-title">
+        <div>
+          <h2 id="plan-survey-title" class="text-base font-medium text-highlighted">
+            Зачем вы учите язык
+          </h2>
+          <p class="mt-1 text-sm text-muted">
+            Ответы на четыре вопроса — что репетитор и модель знают о вашей цели. По ним
+            собирается предложение плана, а в занятии у репетитора появляется одна строка о
+            цели.
+          </p>
+        </div>
+
+        <!-- Скелетон той же формы, что и поля анкеты: экран не «прыгает». -->
+        <div v-if="planStatus === 'pending'" class="space-y-3" aria-hidden="true">
+          <USkeleton class="h-10 w-full rounded-xl" />
+          <USkeleton class="h-10 w-full rounded-xl" />
+          <USkeleton class="h-24 w-full rounded-xl" />
+        </div>
+
+        <UAlert
+          v-else-if="planLoadError"
+          color="error"
+          variant="outline"
+          icon="i-lucide-circle-alert"
+          title="Анкета не загрузилась"
+          :description="planLoadError"
+          role="alert"
+          :actions="[
+            { label: 'Повторить', color: 'neutral', variant: 'outline', size: 'lg', onClick: () => refreshPlan() },
+          ]"
+        />
+
+        <PlanSurvey
+          v-else
+          ref="surveyRef"
+          :plan="plan"
+          @saved="onPlanSaved"
+          @proposed="onProposed"
+        />
+      </section>
+
       <!-- ─── Цель ─── -->
       <section class="surface-panel min-w-0 space-y-3 p-4" aria-labelledby="plan-goal-title">
         <div>
@@ -289,7 +417,7 @@ function onGoalSaved(goal: PlannerGoal): void {
           </p>
         </div>
 
-        <PlanGoalForm :goal="stats.goal" @saved="onGoalSaved" />
+        <PlanGoalForm :goal="stats.goal" :draft="goalDraft" @saved="onGoalSaved" />
       </section>
     </template>
   </div>

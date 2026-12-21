@@ -22,7 +22,7 @@ import type { CardOption, ProductionGrade, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
 import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
-import type { PlannerDay, PlannerGoal } from '~/utils/planner';
+import type { PlannerDay, PlannerGoal, PlannerPlan, PlannerProposal } from '~/utils/planner';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
@@ -602,6 +602,29 @@ const demoPlanGoal: PlannerGoal = {
 const demoPlanNoGoal: PlannerGoal = {
   dailyIntensity: 0,
   mix: { cards: 0, exercises: 0, essays: 0, chat: 0 },
+};
+
+/* ── «План»: анкета «зачем вы учите язык» и карточка предложения (этап 8.2) ──
+   Витрина показывает те же состояния, что на `/plan`: пустая анкета, заполненная
+   и карточка предложения модели. Оба блока — только представление: в режиме
+   `demo` запросов нет (анкета ничего не сохраняет, модель не зовётся). */
+const demoPlanProposal: PlannerProposal = {
+  dailyIntensity: 40,
+  mix: { cards: 40, exercises: 30, essays: 20, chat: 10 },
+  rationale:
+    'За две недели вы занимались 9 дней из 14 и в среднем набирали 18 баллов в день. Начинать с 40 баллов и упора на разговор — посильный шаг к цели, а не рывок.',
+  generatedAt: '2026-12-16T09:00:00.000Z',
+};
+
+const demoPlanEmpty: PlannerPlan = { kind: null, focus: null, proposed: null };
+
+const demoPlanFilled: PlannerPlan = {
+  kind: 'level_up',
+  targetLevel: 'B2',
+  deadline: '2026-03-15',
+  minutesPerDay: 20,
+  focus: 'speaking',
+  proposed: demoPlanProposal,
 };
 </script>
 
@@ -1738,6 +1761,40 @@ const demoPlanNoGoal: PlannerGoal = {
             подсвечивается текстом ошибки у полей (и отвергается сервером).
           </p>
         </div>
+      </div>
+
+      <!-- «План», шаг 8.2: анкета «зачем вы учите язык» и карточка предложения -->
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Анкета «зачем вы учите язык»: пустая</p>
+          <PlanSurvey :plan="demoPlanEmpty" demo />
+          <p class="text-sm text-muted">
+            Пока режим не выбран, кнопка «Предложить план» выключена (сервер без ответа
+            вернёт <code class="font-mono text-xs">400</code>), а «Зачем вы учите язык» — единственная
+            обязательная развилка. Поля <code class="font-mono text-xs">size="lg"</code>, сегменты
+            — кнопки-пилюли с <code class="font-mono text-xs">aria-pressed</code>.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Анкета заполненная и предложение репетитора</p>
+          <PlanSurvey :plan="demoPlanFilled" demo />
+          <p class="text-sm text-muted">
+            «Поднять уровень» открывает список ступеней CEFR (A1…C2). Карточка
+            предложения показывает нагрузку, доли и «почему так»; само предложение цель не
+            меняет — числа уезжают в черновик формы цели и сохраняются «Сохранить цель».
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Карточка предложения (без анкеты)</p>
+        <PlanProposalCard :proposal="demoPlanProposal" demo />
+        <p class="text-sm text-muted">
+          Отдельный переиспользуемый блок: так его можно показывать где угодно, где есть
+          <code class="font-mono text-xs">proposed</code>. Дата — когда собрано, не момент
+          времени: сравнивать её с сегодняшним днём не нужно.
+        </p>
       </div>
     </section>
 

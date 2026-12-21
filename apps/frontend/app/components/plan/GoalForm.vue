@@ -32,10 +32,25 @@ import {
  * Ответ сервера (`{ dailyIntensity, mix }`) отдаётся наверх событием `saved`:
  * страница подставляет его в `useAsyncData`, чтобы блок «Сегодня» и прогресс
  * цели показали новое значение без перезагрузки.
+ *
+ * **Черновик из предложения репетитора (этап 8.2).** Проп `draft` — числа из
+ * `plan.proposed` (или из ответа `POST /api/planner/plan/propose`): они только
+ * заполняют поля формы, а не меняют цель. Сохраняет владелец — той же кнопкой
+ * «Сохранить цель», и только тогда уходит `PATCH /api/planner/goal`. Так
+ * предложение модели остаётся черновиком, пока человек не нажал кнопку.
  */
 const props = defineProps<{
   /** Текущая цель с сервера (`dailyIntensity: 0` — цель не задана). */
   goal: PlannerGoal;
+  /**
+   * Черновик из предложения репетитора: числа, которые надо подставить в поля.
+   * `null`/не передан — поля берутся из `goal`.
+   *
+   * Меняем по ссылке: одна и та же ссылка дважды не применяется (страница
+   * передаёт новый объект на каждое предложение), поэтому владелец может
+   * править поля после подстановки и его правка не затрётся.
+   */
+  draft?: PlannerGoal | null;
   /**
    * Режим витрины (`/design`): проверки и состояние «сохранено» работают, но
    * запроса на сервер нет — у витрины нет права менять настоящую цель.
@@ -92,6 +107,26 @@ watch([intensityDraft, () => ({ ...mixDrafts })], () => {
   saved.value = false;
   error.value = null;
 });
+
+/**
+ * Пришло предложение репетитора — подставляем его числа в поля формы.
+ *
+ * Цель при этом НЕ меняется: черновик ждёт «Сохранить цель». Сохранённое
+ * значение после подстановки изменилось, поэтому кнопка сразу активна.
+ */
+function applyDraft(next: PlannerGoal | null | undefined): void {
+  if (!next) return;
+  intensityDraft.value = String(next.dailyIntensity);
+  for (const module of PLANNER_MIX_MODULES) mixDrafts[module] = String(next.mix[module]);
+  saved.value = false;
+  error.value = null;
+}
+
+watch(
+  () => props.draft,
+  (next) => applyDraft(next),
+  { immediate: true },
+);
 
 /**
  * Целое в границах или `null` (пустое поле, дробное, вне диапазона).
@@ -251,6 +286,9 @@ async function save(): Promise<void> {
       <span v-if="saved" class="flex items-center gap-1.5 text-sm text-success">
         <UIcon name="i-lucide-circle-check" class="size-4" aria-hidden="true" />
         Цель сохранена
+      </span>
+      <span v-else-if="draft && changed" class="text-sm text-muted">
+        Черновик из предложения репетитора — цель изменится только после «Сохранить цель».
       </span>
       <span v-else class="text-sm text-muted">
         Цель видит только этот экран — на остальные разделы она не влияет.

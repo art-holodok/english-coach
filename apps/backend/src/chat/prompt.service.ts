@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { LlmMessage } from '../llm/llm.types';
 import type { LearnerProfile } from '../profile/profile.service';
 import type { FocusTopic } from '../errors/progress.service';
+import { planGoalLine, type PlannerPlan } from '../planner/planner.plan';
 import type { SessionMessageEntity } from './entities/session-message.entity';
 
 /**
@@ -48,6 +49,15 @@ export type PromptFocus = Pick<FocusTopic, 'code' | 'labelRu'>;
 export interface PromptOptions {
   /** Темы в фокусе (≤2); пусто — блок не добавляется. */
   focus?: PromptFocus[];
+  /**
+   * Анкета «зачем вы учите язык» (этап 8.2) — из неё берётся **одна** строка о
+   * цели ученика. `kind: null` (анкета не заполнена) — строки нет совсем.
+   *
+   * Почему одна строка: репетитору нужно знать, к чему ученик идёт (режим,
+   * срок, что важнее), чтобы подбирать тон и упражнения, но анкета — не тема
+   * занятия. Фокус-темы из ошибок и поведение `coaching` это не меняет.
+   */
+  plan?: PlannerPlan | null;
 }
 
 /** Дата в промпте: детерминированно, без зависимости от таймзоны сервера. */
@@ -72,9 +82,10 @@ function formatPromptDate(iso: string | undefined): string {
  * tokens/ms).
  *
  * В промпт уходят: роль, текущий уровень (без истории уровней целиком — она
- * нужна экрану, а не модели), цели, частые ошибки с примерами, методика,
- * резюме занятия и — только в режиме «Разбор» — до двух «тем в фокусе» с
- * правилами мягкой коррекции (D29). Личных заметок владельца здесь нет и быть
+ * нужна экрану, а не модели), цели, одна строка о цели из анкеты «зачем вы учите
+ * язык» (этап 8.2; только при заполненной анкете), частые ошибки с примерами,
+ * методика, резюме занятия и — только в режиме «Разбор» — до двух «тем в фокусе»
+ * с правилами мягкой коррекции (D29). Личных заметок владельца здесь нет и быть
  * не может (`docs/tutor/30-ai-and-agents.md`).
  *
  * Состав промпта (сколько реплик, какие блоки, коды фокуса) пишется в `debug`-лог
@@ -136,6 +147,11 @@ export class PromptService {
     } else {
       lines.push('- Цели: не указаны.');
     }
+
+    // Цель из анкеты «зачем вы учите язык» — одной строкой и только если анкета
+    // заполнена (`kind: null` — строки нет: репетитор ведёт занятие, как раньше).
+    const planLine = planGoalLine(options.plan);
+    if (planLine) lines.push(`- ${planLine}`);
 
     if (profile.errors.length > 0) {
       const errors = profile.errors

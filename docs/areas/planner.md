@@ -1,15 +1,18 @@
-# Planner — «План»: интенсивность, время, цель и экран `/plan`
+# Planner — «План»: интенсивность, время, цель, анкета и репетитор
 
 Этап 8.1 (задача `08.1_planner_activity`, 2026-12-14): **сколько сделано и сколько хочется**.
 Интенсивность считается на сервере по уже существующим таблицам модулей, время измеряет
 клиент, цель хранится в `settings.planner`, экран `/plan` показывает день, неделю с двумя
 показателями, итоги и микс. Ручной чек-лист (`planner_items` из `docs/tutor/20-architecture.md`)
-в шаге 8.1 **не заводится** — план задаётся целью и миксом; подбор цели репетитором —
-шаг 8.2 (`tasks/todo/08.2_planner_tutor.md`).
+не заводится — план задаётся целью и миксом.
+
+Этап 8.2 (`08.2_planner_tutor`, «репетитор-планировщик»): **зачем** — анкета «зачем вы учите
+язык» в подсекции `settings.planner.plan`, предложение плана моделью (только черновик),
+дрейф-подсказка по факту недели и одна строка о цели в промпте репетитора.
 
 Контракт API — `backend-api-structure.md` §Planner; структура модуля — `backend-modules.md`
 §PlannerModule; таблица — `database-entities.md` §PlannerActivityTime; экран и замер на
-клиенте — `frontend-structure.md`.
+клиенте — `frontend-structure.md`; промпт — `chat.md`; шлюз к модели — `llm.md`.
 
 ## Интенсивность (баллы усилия)
 
@@ -84,14 +87,83 @@ UTC-полночь: это «день, а не момент времени» (т
   (как у остальных секций `SettingsService`);
 - через `PATCH /api/settings` секция `planner` **не правится** — у цели своя ручка.
 
+## Анкета «зачем вы учите язык» (этап 8.2)
+
+Подсекция `plan` той же секции `settings.planner` (не новая таблица и не `goalsJson` профиля:
+владелец один, анкета — его настройки; правило и чистые функции — `planner/planner.plan.ts`).
+
+```json
+{ "kind": "level_up", "targetLevel": "B2", "deadline": "2026-03-15",
+  "minutesPerDay": 20, "focus": "speaking",
+  "proposed": { "dailyIntensity": 40, "mix": { "cards": 40, "exercises": 30, "essays": 20, "chat": 10 },
+                "rationale": "…по-русски…", "generatedAt": "2026-12-16T09:00:00.000Z" } }
+```
+
+- `kind` — `maintain` (поддерживать уровень) | `level_up` (поднять) | `null` (не отвечено);
+- `targetLevel` — ступень `CEFR_LADDER` (`A1…C2`), **только при `kind: 'level_up'`** (ступень при
+  другом режиме → `400 planner_plan_target_level`; при смене режима ступень снимается);
+- `deadline` — дата `YYYY-MM-DD` строго в будущем (сегодняшний локальный день сервера; иначе
+  `400 planner_plan_deadline`);
+- `minutesPerDay` — целое `5..480` (`PLAN_MINUTES_MIN`/`MAX`), иначе `400 planner_plan_minutes`;
+- `focus` — `speaking` | `grammar` | `both` | `null`;
+- `proposed` — последнее предложение модели (`PlannerProposal`) или `null`; **через
+  `PATCH /api/planner/plan` не правится** (whitelist DTO), пишет его только `propose`.
+
+Чтение санитизирует (`SettingsService.readPlan`): битое поле → дефолт (`kind: null`, `focus: null`,
+`proposed: null`), чужая ступень/режим/приоритет отброшены, несуществующая дата (`2026-02-31`) —
+не дата. `PATCH /api/planner/plan` частичный: присланные поля накладываются на сохранённые,
+`null` — осознанное «стёр ответ» (анкету можно пройти заново). Сочетание полей проверяет сервис
+после наложения (ступень только при `level_up`, срок в будущем).
+
+## Предложение плана моделью (этап 8.2)
+
+`POST /api/planner/plan/propose` → `{ dailyIntensity, mix, rationale, generatedAt }`. Вход — профиль
+(уровень, цели-строки, частые ошибки), ответы анкеты и факт за **14 дней** (`PLAN_FACT_DAYS`: те же
+SQL-агрегаты и веса, что у недели, окно-параметр; интенсивность и время по модулям, `streak`,
+среднее в день, текущая цель). Промпт (`buildPlanProposalMessages`, роль «репетитор-планировщик»)
+просит строгий JSON; вызов — `LlmService.json` (`purpose: 'planner_plan'`, Zod-схема
+`planProposalSchema`, модель `settings.llm.brain`, повтор на дефолтной при
+`llm_model_unavailable`).
+
+Пост-обработка (`normalizePlanProposal`) доводит ответ до контракта `PATCH /goal`:
+`dailyIntensity` — целое `0..500` (`normalizeProposalIntensity`); `mix` — четыре целых `0..100` с
+суммой ровно `100` методом **наибольших остатков** (`normalizeProposalMix`); `rationale` —
+непустой, обрезан по `PLAN_RATIONALE_MAX` (400); мусор → `PLAN_PROPOSAL_FALLBACK` (20 баллов,
+50/20/15/15).
+
+- **Предложение не применяется само**: сохраняется в `plan.proposed` и возвращается на экран
+  черновиком. Цель меняется только `PATCH /api/planner/goal` после «Сохранить цель».
+- `kind: null` → `400 planner_plan_empty` («сначала ответьте на вопросы о цели»), модель не зовётся.
+- Ошибки шлюза (`PLAN_LLM_ERRORS`) — `{ code, message, details }` как у сочинений: `llm_invalid_json` →
+  `502`, `llm_budget_exceeded` → `429`, `llm_unavailable`/`llm_model_unavailable`/
+  `llm_paid_model_forbidden` → `503`; ответы анкеты и цель целы.
+
+## Дрейф — подсказка по факту недели (этап 8.2)
+
+`GET /api/planner/stats` отдаёт `drift: 'under' | 'over' | null` — чистая функция `computeDrift`
+(`planner.plan.ts`) по тем же 7 дням и цели: цель `0` (не задана) → `null`; `≥5 из 7` дней
+(`DRIFT_MIN_DAYS`) ниже `0.5 × цели` (`DRIFT_UNDER_RATIO`) → `under`; `≥5 из 7` выше `1.5 × цели`
+(`DRIFT_OVER_RATIO`) → `over`; иначе `null`. Цель при дрейфе **никогда не меняется автоматически** —
+на экране только баннер с «Пересобрать» (вызывает `propose`).
+
+## Строка о цели в промпте репетитора (этап 8.2)
+
+`ChatService` читает `settings.getPlanner()` и передаёт `plan` в `PromptOptions`; `PromptService`
+добавляет **одну строку** через `planGoalLine`: «Цель ученика: поднять уровень до B2 к 15.03.2026,
+приоритет — разговорная практика, около 20 минут в день.». При `kind: null` строки нет совсем.
+Фокус-темы из ошибок и поведение `coaching` не меняются (`chat.md` §Промпт).
+
 ## API (все ручки под `JwtAuthGuard`)
 
 | Method | Endpoint | Тело / ответ |
 |---|---|---|
-| GET | `/api/planner/stats` | `{ today: { date, intensity, seconds, goalIntensity }, goal: { dailyIntensity, mix }, days: [{ date, intensity, seconds, byModule }] (ровно 7, от 6 дней назад до сегодня, пустые — нули), streak, daysWithoutStudy, opens: { week, today, streak } }` |
+| GET | `/api/planner/stats` | `{ today: { date, intensity, seconds, goalIntensity }, goal: { dailyIntensity, mix }, days: [{ date, intensity, seconds, byModule }] (ровно 7, от 6 дней назад до сегодня, пустые — нули), streak, daysWithoutStudy, opens: { week, today, streak }, drift }` |
 | POST | `/api/planner/time` | `{ module, seconds }` → `{ ok, day, module, seconds }`; `400` на чужой модуль и `seconds` вне `1..3600` |
 | GET | `/api/planner/goal` | `{ dailyIntensity, mix }` |
 | PATCH | `/api/planner/goal` | частично `{ dailyIntensity?, mix? }` → новая цель; `400` на границы и сумму микса |
+| GET | `/api/planner/plan` | `{ kind, targetLevel?, deadline?, minutesPerDay?, focus, proposed }` (анкета 8.2) |
+| PATCH | `/api/planner/plan` | частично ответы анкеты (`null` — «стёр ответ») → анкета; `400` на чужие значения, ступень не при `level_up` (`planner_plan_target_level`), срок не в будущем (`planner_plan_deadline`), минуты вне `5..480` (`planner_plan_minutes`); `proposed` не правится |
+| POST | `/api/planner/plan/propose` | `{ dailyIntensity, mix, rationale, generatedAt }` — предложение модели; `400 planner_plan_empty` при `kind: null`; `502`/`503`/`429` на ошибки шлюза (`code` шлюза); цель не меняется |
 
 `opens` приходит из `AppOpensService` как есть и показывается **отдельной строкой**: метрика
 D25 «открыл приложение» не подменяется метрикой «позанимался» — `streak` и `daysWithoutStudy`
@@ -99,9 +171,9 @@ D25 «открыл приложение» не подменяется метри
 
 ## Экран `/plan`
 
-`apps/frontend/app/pages/plan/index.vue` (middleware `auth` + `shell`, один `useAsyncData`
-`planner-stats`, скрытый `h1` «План», `title` «План · бренд»; описание раздела — в
-`utils/app-nav.ts`, оно же в подсказке шапки). Блоки-панели:
+`apps/frontend/app/pages/plan/index.vue` (middleware `auth` + `shell`, два `useAsyncData` —
+`planner-stats` и `planner-plan`, скрытый `h1` «План», `title` «План · бренд»; описание раздела —
+в `utils/app-nav.ts`, оно же в подсказке шапки). Блоки-панели:
 
 1. **Сегодня** — `intensityLabel(today.intensity)` и цель: при `goalIntensity > 0` —
    «из N баллов» + `UProgress` (не больше 100 %), при `0` — «цель не задана» без полосы;
@@ -116,7 +188,18 @@ D25 «открыл приложение» не подменяется метри
    горизонтального скролла.
 4. **Микс разделов** — фактические доли недели по **интенсивности** (`weekMixShares`) против
    цели: `UProgress` на модуль, «N % · цель M %», при незаданном миксе — только факт.
-5. **Цель** — `components/plan/GoalForm.vue`: `UFormField` с описанием (что такое балл),
+5. **Зачем вы учите язык** — `components/plan/PlanSurvey.vue`: режим (кнопки-пилюли
+   «Поддерживать уровень» / «Поднять уровень»), «до какого уровня» (список `CEFR_LADDER`,
+   только при `level_up`), срок (дата), минуты в день (5..480), «что важнее»
+   (`speaking`/`grammar`/`both`), `UFormField` с описаниями, поля `size="lg"`, сохранение
+   `PATCH /api/planner/plan` (событие `saved` подставляется в `useAsyncData`);
+   «Предложить план» (активна, когда `kind` отвечен) — перед запросом сохраняет анкету,
+   `POST /propose` → карточка `ProposalCard.vue` (`rationale`, числа, дата) и событие
+   `proposed` → черновик `GoalForm` (проп `draft`): числа подставляются, но цель меняется
+   только «Сохранить цель»; последнее `proposed` хранится на сервере и видно до следующего.
+   Свои состояния: скелетон, ошибка загрузки — `UAlert` «Анкета не загрузилась» + «Повторить»,
+   LLM-ошибка — русский алерт «План не собрался» (экран цел).
+6. **Цель** — `components/plan/GoalForm.vue`: `UFormField` с описанием (что такое балл),
    поля `size="lg"`, черновики строками (поле можно стереть), проверка границ и суммы микса
    на клиенте, кнопка-пилюля «Сохранить цель» (блокируется, пока черновик не изменился) и
    состояния «Цель сохранена» / алерт «Цель не сохранилась»; ответ `PATCH` подставляется в
@@ -133,10 +216,19 @@ D25 «открыл приложение» не подменяется метри
 `PLANNER_DAILY_INTENSITY_MIN/MAX` (0/500 — те же, что в DTO), `emptyPlannerStats()`,
 `intensityText()`/`intensityLabel()`/`pointsWord()` (русское согласование, запятая руками —
 не `toLocaleString`, иначе расходится SSR и клиент), `minutesOf()`/`minutesLabel()`,
-`weekMixPoints()`, `weekMixShares()`, `mixSum()`, `plannerErrorText()`.
+`weekPoints()`, `weekMixPoints()`, `weekMixShares()`, `mixSum()`, `plannerErrorText()`;
+для 8.2 — `PlannerPlan`/`PlanKind`/`PlanFocus`/`PlannerProposal`/`PlannerDrift`,
+`PLAN_KINDS`/`PLAN_FOCUSES`/`PLAN_TARGET_LEVELS`/`PLAN_MINUTES_MIN..MAX`, подписи
+`PLAN_KIND_LABELS`/`PLAN_FOCUS_LABELS`, `emptyPlannerPlan()`, `normalizePlannerPlan()`,
+`normalizeProposal()`, `planAnswered()`, `driftHint()`, `planDateLabel()`/`proposalDateLabel()`.
+
+Дрейф-баннер над панелями: при `drift ≠ null` и заданной цели — `UAlert` «План стоит пересмотреть»
+с текстом `driftHint()` («великоват/маловат — пересобрать?») и кнопкой «Пересобрать» —
+вызывает `propose()` анкеты; без нажатия ничего не меняется.
 
 Витрина `/design` — секция «План»: `PlanWeekIntensity` (неделя с активностью, пустая неделя,
-скелетон) и `PlanGoalForm` в режиме `demo` (цель задана / не задана; запроса на сервер нет).
+скелетон), `PlanGoalForm` в режиме `demo` (цель задана / не задана), `PlanSurvey` (пустая и
+заполненная анкета, `demo`) и `PlanProposalCard` (карточка предложения) — запросов на сервер нет.
 
 ## Замер времени на клиенте (`useActivityTime`)
 
@@ -174,7 +266,12 @@ D25 «открыл приложение» не подменяется метри
 | `module` вне списка, `seconds` не целое / `< 1` / `> 3600` | `400`, русское сообщение из `dto/add-time.dto.ts` |
 | `dailyIntensity` не целое или вне `0..500` | `400` |
 | Сумма `mix` не `0` и не `100` | `400`, `code: 'planner_mix_sum'` |
-| Битое значение в `settings.planner` | читается как дефолт (`0` / нулевой микс), не `500` |
+| Битое значение в `settings.planner` | читается как дефолт (`0` / нулевой микс / `kind: null`, `focus: null`, `proposed: null`), не `500` |
+| `kind`/`targetLevel`/`focus` вне списков, `targetLevel` при `kind ≠ level_up`, `deadline` — не дата или не в будущем, `minutesPerDay` не целое или вне `5..480` | `400` с русским сообщением (коды `planner_plan_target_level` / `planner_plan_deadline` / `planner_plan_minutes`; форма — `dto/update-plan.dto.ts`) |
+| `propose` при `kind: null` | `400 planner_plan_empty` («сначала ответьте на вопросы о цели»), модель не зовётся |
+| Модель/шлюз недоступны (`propose`) | `502` на `llm_invalid_json`, `429` на `llm_budget_exceeded`, `503` на `llm_unavailable`/`llm_model_unavailable`/`llm_paid_model_forbidden`; анкета и цель целы |
+| `propose` ответил странными числами | доводятся до контракта `PATCH /goal` (`0..500`, сумма `100`, непустое `rationale`) — `normalizePlanProposal` |
+| Дрейф при `drift ≠ null` | только баннер; цель автоматически не меняется никогда |
 | Нет активности | нули и подсказка, а не пустой экран |
 
 ## Тесты
@@ -182,16 +279,22 @@ D25 «открыл приложение» не подменяется метри
 - `e2e/tests/planner.spec.ts` — API: `401`, интенсивность по каждому модулю на своих данных,
   `POST /time` прибавляет и валидирует, форма `GET /stats` (7 дней, `streak`,
   `daysWithoutStudy`, `opens`), `PATCH /goal` (валидация и сохранение), «нет активности» — нули.
-- `e2e/tests/planner-ui.spec.ts` — UI на `page.route`-моках `stats`/`goal`: `/plan` с целью,
-  двумя показателями дня, серией и днями без занятий; сохранение цели; ошибка + «Повторить»;
-  390 без горизонтального скролла.
+- `e2e/tests/planner-plan.spec.ts` — API 8.2: `401` на все ручки; `GET/PATCH plan` (форма,
+  частичность, `null` стирает, русские `400`, `proposed` через `PATCH` не правится); `propose`
+  через фейковый LLM (`planReply`: `ok` / `out-of-bounds` / `malformed`): сохранение в
+  `proposed` без изменения цели, пост-обработка до контракта, `400` на пустую анкету, `502`
+  на невалидный JSON, деградация `503`-семейства без модели, skip без стейбла; `drift` —
+  `under`/`over`/`null` по правилу (цель не меняется).
+- `e2e/tests/planner-ui.spec.ts` — UI на `page.route`-моках `stats`/`goal`/`plan`/`propose`:
+  `/plan` с целью, двумя показателями дня, серией и днями без занятий; сохранение цели;
+  анкета с сохранением; «Предложить план» → карточка + черновик в форме цели; дрейф-подсказка →
+  «Пересобрать»; ошибка модели; 390 без горизонтального скролла.
 - `/plan` добавлен в `page-titles` и `shell-rail` (пункт «План» активен). Команды прогона —
   `docs/testing.md`.
 
 ## Чего здесь нет (следующие шаги)
 
-- **8.2 «Репетитор-планировщик»** (`tasks/todo/08.2_planner_tutor.md`): подбор цели и микса
-  моделью по профилю/сроку/факту, корректировка, отражение плана в промпте занятий.
 - **Ручной чек-лист `planner_items`** — не заводится (см. шапку и миграцию `AddPlanner`).
 - Хранение интенсивности в БД — не нужно: она всегда пересчитывается из таблиц модулей
   (миграция данных при смене весов не требуется).
+- Автоматическая правка цели при дрейфе — сознательно нет: только подсказка и пересборка владельцем.

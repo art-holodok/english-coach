@@ -1,9 +1,10 @@
 /**
- * «План» (этап 8.1): типы ответа API и маленькие чистые помощники экрана.
+ * «План» (этапы 8.1 + 8.2): типы ответа API и маленькие чистые помощники экрана.
  *
  * Один файл на все места: страница `/plan`, недельный график
- * (`components/plan/WeekIntensity.vue`), форма цели
- * (`components/plan/GoalForm.vue`) и композабл замера времени
+ * (`components/plan/WeekIntensity.vue`), форма цели (`components/plan/GoalForm.vue`),
+ * анкета «зачем вы учите язык» (`components/plan/PlanSurvey.vue`), карточка
+ * предложения (`components/plan/ProposalCard.vue`) и композабл замера времени
  * (`composables/useActivityTime.ts`). Если тип описывать в компоненте, второе
  * место молча разойдётся с первым.
  *
@@ -13,7 +14,11 @@
  *   `days` — ровно 7 дней по возрастанию даты (пустые дни — нули, а не пропуск);
  *   `streak` — дни подряд с интенсивностью > 0 (пустой сегодняшний день серию
  *   вчера не рвёт); `daysWithoutStudy` — полных дней без активности; `opens` —
- *   счётчик открытий приложения (D25) отдельной строкой.
+ *   счётчик открытий приложения (D25) отдельной строкой; `drift` — подсказка
+ *   «план великоват/маловат» (`under`/`over`/`null`, цель сама не меняется).
+ *
+ * Контракт анкеты — `GET/PATCH /api/planner/plan` + `POST /api/planner/plan/propose`
+ * (этап 8.2): подсекция `plan` секции `settings.planner`.
  *
  * Даты — `YYYY-MM-DD` в зоне сервера: это календарные дни, а не моменты
  * времени, поэтому сравнивать и подписывать их надо как дни (`utils/datetime.ts`).
@@ -89,6 +94,8 @@ export interface PlannerStats {
   streak: number;
   daysWithoutStudy: number;
   opens: PlannerOpens;
+  /** Подсказка «план великоват/маловат»; `null` — всё в норме или цели нет. */
+  drift: PlannerDrift;
 }
 
 /** Цель «не задана»: ноль баллов и нулевой микс. */
@@ -105,6 +112,7 @@ export function emptyPlannerStats(): PlannerStats {
     streak: 0,
     daysWithoutStudy: 0,
     opens: { week: 0, today: 0, streak: 0 },
+    drift: null,
   };
 }
 
@@ -214,4 +222,163 @@ export function plannerErrorText(error: unknown, fallback: string): string {
     if (parts.length) return parts.join('; ');
   }
   return fallback;
+}
+
+/* ───────────────────────── анкета и репетитор (8.2) ───────────────────────── */
+
+/** Режим цели: «поддерживать уровень» или «поднять уровень». */
+export type PlanKind = 'maintain' | 'level_up';
+
+/** Список режимов — тот же порядок, что в API. */
+export const PLAN_KINDS: PlanKind[] = ['maintain', 'level_up'];
+
+/** Что важнее: говорение, грамматика или и то и другое. */
+export type PlanFocus = 'speaking' | 'grammar' | 'both';
+
+/** Список приоритетов — тот же порядок, что в API. */
+export const PLAN_FOCUSES: PlanFocus[] = ['speaking', 'grammar', 'both'];
+
+/**
+ * Ступени, до которых можно поднять уровень: `CEFR_LADDER` бэкенда.
+ *
+ * Своя копия списка в фронтенде нужна только потому, что бэкенд не отдаёт
+ * лестницу отдельной ручкой; порядок и состав совпадают с профилем.
+ */
+export const PLAN_TARGET_LEVELS = ['A1', 'A2', 'B1', 'B1+', 'B2', 'C1', 'C2'];
+
+/** Минуты в день: границы анкеты (те же, что в DTO сервера). */
+export const PLAN_MINUTES_MIN = 5;
+export const PLAN_MINUTES_MAX = 480;
+
+/** Короткие подписи режимов. */
+export const PLAN_KIND_LABELS: Record<PlanKind, string> = {
+  maintain: 'Поддерживать уровень',
+  level_up: 'Поднять уровень',
+};
+
+/** Короткие подписи приоритетов. */
+export const PLAN_FOCUS_LABELS: Record<PlanFocus, string> = {
+  speaking: 'Говорение',
+  grammar: 'Грамматика',
+  both: 'И то и другое',
+};
+
+/**
+ * Предложение модели: нагрузка, микс и «почему так».
+ *
+ * Предложение **не применяется само**: оно только предзаполняет черновик
+ * формы цели, сохраняет владелец кнопкой «Сохранить цель».
+ */
+export interface PlannerProposal {
+  dailyIntensity: number;
+  mix: PlannerMix;
+  rationale: string;
+  generatedAt: string;
+}
+
+/** Ответы анкеты «зачем вы учите язык» + последнее предложение модели. */
+export interface PlannerPlan {
+  kind: PlanKind | null;
+  targetLevel?: string;
+  deadline?: string;
+  minutesPerDay?: number;
+  focus: PlanFocus | null;
+  proposed: PlannerProposal | null;
+}
+
+/** Анкета не заполнена: так выглядит ответ по умолчанию. */
+export function emptyPlannerPlan(): PlannerPlan {
+  return { kind: null, focus: null, proposed: null };
+}
+
+/**
+ * Подсказка «план великоват/маловат» (`stats.drift`).
+ *
+ * `under` — не добираю до цели (план, видимо, великоват), `over` — стабильно
+ * перевыполняю (маловат). Цель сама не меняется: подсказка только предлагает
+ * пересобрать план.
+ */
+export type PlannerDrift = 'under' | 'over' | null;
+
+/** Текст мягкой подсказки по дрейфу; `null` — подсказки нет. */
+export function driftHint(drift: PlannerDrift): string | null {
+  if (drift === 'under') {
+    return 'План, видимо, великоват: большую часть недели цель не добирается. Пересобрать?';
+  }
+  if (drift === 'over') {
+    return 'План, видимо, маловат: большую часть недели цель перевыполняется. Пересобрать?';
+  }
+  return null;
+}
+
+/** `YYYY-MM-DD` → `ДД.ММ.ГГГГ` (без `toLocaleString`: SSR и клиент обязаны совпасть). */
+export function planDateLabel(date: string | null | undefined): string {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? '').trim());
+  if (!parts) return '';
+  return `${parts[3]}.${parts[2]}.${parts[1]}`;
+}
+
+/** Дата и время из ISO-строки (`generatedAt` предложения) — `ДД.ММ.ГГГГ` по Москве. */
+export function proposalDateLabel(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Europe/Moscow',
+  }).format(date);
+}
+
+/** Анкета отвечена хотя бы по режиму (`kind`) — только тогда есть что собирать. */
+export function planAnswered(plan: PlannerPlan): boolean {
+  return plan.kind === 'maintain' || plan.kind === 'level_up';
+}
+
+/**
+ * Ответ сервера `GET/PATCH /api/planner/plan` → полная анкета.
+ *
+ * Старый/частичный ответ не должен ломать экран: недостающие поля берутся из
+ * пустой анкеты, а `kind`/`focus` проверяются по спискам.
+ */
+export function normalizePlannerPlan(raw: unknown): PlannerPlan {
+  const fallback = emptyPlannerPlan();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+
+  const source = raw as Partial<PlannerPlan>;
+  const plan: PlannerPlan = { ...fallback };
+  plan.kind = PLAN_KINDS.includes(source.kind as PlanKind) ? (source.kind as PlanKind) : null;
+  plan.focus = PLAN_FOCUSES.includes(source.focus as PlanFocus) ? (source.focus as PlanFocus) : null;
+
+  if (plan.kind === 'level_up' && PLAN_TARGET_LEVELS.includes(String(source.targetLevel ?? ''))) {
+    plan.targetLevel = String(source.targetLevel);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(source.deadline ?? ''))) {
+    plan.deadline = String(source.deadline);
+  }
+  const minutes = Number(source.minutesPerDay);
+  if (Number.isInteger(minutes) && minutes >= PLAN_MINUTES_MIN && minutes <= PLAN_MINUTES_MAX) {
+    plan.minutesPerDay = minutes;
+  }
+  plan.proposed = normalizeProposal(source.proposed);
+  return plan;
+}
+
+/** Предложение из ответа сервера: без него — `null`, битое — тоже `null`. */
+export function normalizeProposal(raw: unknown): PlannerProposal | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+  const source = raw as Partial<PlannerProposal>;
+  const intensity = Number(source.dailyIntensity);
+  const rationale = String(source.rationale ?? '').trim();
+  const generatedAt = String(source.generatedAt ?? '').trim();
+  if (!Number.isFinite(intensity) || !rationale || !generatedAt) return null;
+
+  const mix = emptyPlannerGoal().mix;
+  for (const module of PLANNER_MIX_MODULES) {
+    const value = Number((source.mix as PlannerMix | undefined)?.[module] ?? 0);
+    mix[module] = Number.isFinite(value) ? value : 0;
+  }
+  return { dailyIntensity: intensity, mix, rationale, generatedAt };
 }

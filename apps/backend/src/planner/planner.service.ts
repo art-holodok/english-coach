@@ -1,7 +1,12 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { z } from 'zod';
 import { AppOpensService } from '../app-opens/app-opens.service';
+import { fallbackModel } from '../llm/llm-catalog';
+import { LlmService } from '../llm/llm.service';
+import type { LlmMessage } from '../llm/llm.types';
+import { ProfileService } from '../profile/profile.service';
 import {
   PLANNER_MIX_TOTAL,
   SettingsService,
@@ -10,18 +15,37 @@ import {
 import { PlannerActivityTimeEntity } from './entities/activity-time.entity';
 import { AddTimeDto } from './dto/add-time.dto';
 import { UpdatePlannerGoalDto } from './dto/update-goal.dto';
+import { UpdatePlannerPlanDto } from './dto/update-plan.dto';
 import {
   PLANNER_MIX_MODULES,
   addDays,
   computeDaysWithoutStudy,
   computeStreak,
   dayIntensity,
+  diffDays,
   emptyByModule,
   emptyDayCounts,
   lastDates,
+  roundIntensity,
   type PlannerDayCounts,
+  type PlannerMixModule,
   type PlannerModule,
 } from './planner.intensity';
+import {
+  PLAN_FACT_DAYS,
+  PLAN_PROPOSAL_MAX_TOKENS,
+  PLAN_PROPOSAL_TEMPERATURE,
+  buildPlanProposalMessages,
+  computeDrift,
+  emptyPlannerPlan,
+  isPlanDate,
+  normalizePlanProposal,
+  readPlanMinutes,
+  type PlanProposalFact,
+  type PlannerDrift,
+  type PlannerPlan,
+  type PlannerProposal,
+} from './planner.plan';
 
 /** Один день недельной витрины «Плана». */
 export interface PlannerDay {
@@ -51,10 +75,16 @@ export interface PlannerOpens {
   streak: number;
 }
 
+/** Цель «Плана» как её видят API (`GET/PATCH /goal`) и блок «Сегодня». */
+export interface PlannerGoal {
+  dailyIntensity: number;
+  mix: Record<PlannerMixModule, number>;
+}
+
 /** Ответ `GET /api/planner/stats`. */
 export interface PlannerStats {
   today: PlannerToday;
-  goal: PlannerSettings;
+  goal: PlannerGoal;
   /** Ровно 7 дней: от 6 дней назад до сегодня включительно (пустые — нули). */
   days: PlannerDay[];
   /** Дни подряд с интенсивностью > 0; пустой сегодняшний день серию вчера не рвёт. */
@@ -62,13 +92,94 @@ export interface PlannerStats {
   /** Полных дней (до сегодня) без активности — от первого дня с активностью. */
   daysWithoutStudy: number;
   opens: PlannerOpens;
+  /**
+   * Подсказка «план великоват / маловат» по факту недели (этап 8.2).
+   *
+   * Чистое правило (`computeDrift` в `planner.plan.ts`): цель `0` — `null`;
+   * ≥5 из 7 дней ниже половины цели — `under`, выше полутора целей — `over`.
+   * Цель при этом **никогда не меняется автоматически**: это только подсказка.
+   */
+  drift: PlannerDrift;
 }
 
 /** Сколько дней показывает недельная витрина. */
 const WEEK_DAYS = 7;
 
 /**
- * «План»: интенсивность и время по модулям, цель и streak (этап 8.1).
+ * Схема ответа модели на `POST /api/planner/plan/propose`.
+ *
+ * Строгая по форме и мягкая к значениям: числа могут прийти строкой
+ * (`"40"`), а `mix` — неполным объектом. Что из этого получается — доводит до
+ * контракта `PATCH /goal` чистая функция `normalizePlanProposal`: модель может
+ * ошибиться, а контракт — нет (тот же приём, что у темы сочинения).
+ */
+const planNumber = z.union([z.number(), z.string()]);
+const planProposalSchema = z.object({
+  dailyIntensity: planNumber.optional(),
+  daily_intensity: planNumber.optional(),
+  mix: z
+    .object({
+      cards: planNumber.optional(),
+      exercises: planNumber.optional(),
+      essays: planNumber.optional(),
+      chat: planNumber.optional(),
+    })
+    .partial()
+    .optional(),
+  rationale: z.string().optional(),
+  why: z.string().optional(),
+});
+
+/**
+ * Коды шлюза → HTTP-статус и русский текст для предложения плана.
+ *
+ * То же, что у темы сочинения (`essays.service.ts`): `502` — модель ответила не
+ * по формату, `503` — модель недоступна, `429` — дневной лимит токенов. Без
+ * модели анкета не теряется: она уже сохранена, а план можно поставить руками.
+ */
+const PLAN_LLM_ERRORS: Record<string, { status: number; message: string }> = {
+  llm_budget_exceeded: {
+    status: 429,
+    message:
+      'Дневной лимит токенов исчерпан — предложение плана вернётся завтра. Ответы анкеты сохранены, цель можно поставить руками.',
+  },
+  llm_unavailable: {
+    status: 503,
+    message: 'Репетитор сейчас не отвечает. Попробуйте через минуту — ответы анкеты сохранены.',
+  },
+  llm_model_unavailable: {
+    status: 503,
+    message: 'Выбранная модель недоступна. Повторите — сервер попробует другую.',
+  },
+  llm_invalid_json: {
+    status: 502,
+    message: 'Модель ответила не по формату. Попробуйте ещё раз — ответы анкеты сохранены.',
+  },
+  llm_paid_model_forbidden: {
+    status: 503,
+    message:
+      'Настроена платная модель, а разрешены только бесплатные. Нужна правка настроек сервера.',
+  },
+};
+
+/** Сколько символов технической причины отдаём в `details` (как в чате). */
+const ERROR_DETAILS_MAX = 200;
+
+/** Ошибка шлюза → HTTP-ответ с кодом и русским текстом (без стектрейса). */
+function planLlmError(code: string, details: string): HttpException {
+  const mapped = PLAN_LLM_ERRORS[code] ?? PLAN_LLM_ERRORS.llm_unavailable;
+  return new HttpException(
+    {
+      code,
+      message: mapped.message,
+      details: String(details ?? '').slice(0, ERROR_DETAILS_MAX),
+    },
+    mapped.status,
+  );
+}
+
+/**
+ * «План»: интенсивность и время по модулям, цель, анкета и репетитор (8.1 + 8.2).
  *
  * **Что считается на сервере, а что нет.** Интенсивность считается здесь и
  * только здесь — из таблиц, которые уже пишут модули (`reviews`,
@@ -92,11 +203,15 @@ const WEEK_DAYS = 7;
  */
 @Injectable()
 export class PlannerService {
+  private readonly logger = new Logger(PlannerService.name);
+
   constructor(
     @InjectRepository(PlannerActivityTimeEntity)
     private readonly timeRepo: Repository<PlannerActivityTimeEntity>,
     private readonly settingsService: SettingsService,
     private readonly appOpensService: AppOpensService,
+    private readonly profileService: ProfileService,
+    private readonly llm: LlmService,
   ) {}
 
   /**
@@ -143,7 +258,7 @@ export class PlannerService {
         seconds: todayDay.seconds,
         goalIntensity: goal.dailyIntensity,
       },
-      goal,
+      goal: goalOf(goal),
       days,
       streak: computeStreak(activityDays, today),
       daysWithoutStudy: computeDaysWithoutStudy(activityDays, today),
@@ -152,6 +267,8 @@ export class PlannerService {
         today: opensStats.today,
         streak: opensStats.streak,
       },
+      // Дрейф — только подсказка по факту недели: цель не меняется.
+      drift: computeDrift(days, goal.dailyIntensity),
     };
   }
 
@@ -195,9 +312,9 @@ export class PlannerService {
     };
   }
 
-  /** Текущая цель «Плана» (`dailyIntensity` + `mix`). */
-  async getGoal(): Promise<PlannerSettings> {
-    return this.settingsService.getPlanner();
+  /** Текущая цель «Плана» (`dailyIntensity` + `mix`) — без подсекции анкеты. */
+  async getGoal(): Promise<PlannerGoal> {
+    return goalOf(await this.settingsService.getPlanner());
   }
 
   /**
@@ -207,8 +324,11 @@ export class PlannerService {
    * сумма микса: `0` — «микс не задан», `100` — задан. Любая другая сумма —
    * `400` с русским сообщением, потому что доли, которые не складываются в
    * целое, нельзя показать прогресс-полосами.
+   *
+   * Анкета (`plan`) при этом сохраняется как была: у неё своя ручка
+   * (`PATCH /api/planner/plan`).
    */
-  async updateGoal(dto: UpdatePlannerGoalDto): Promise<PlannerSettings> {
+  async updateGoal(dto: UpdatePlannerGoalDto): Promise<PlannerGoal> {
     const current = await this.settingsService.getPlanner();
 
     const mix = { ...current.mix };
@@ -230,8 +350,248 @@ export class PlannerService {
     const next: PlannerSettings = {
       dailyIntensity: dto.dailyIntensity ?? current.dailyIntensity,
       mix,
+      plan: current.plan,
     };
-    return this.settingsService.savePlanner(next);
+    return goalOf(await this.settingsService.savePlanner(next));
+  }
+
+  /* ───────────────────────── анкета и репетитор (8.2) ───────────────────────── */
+
+  /** `GET /api/planner/plan` — ответы анкеты и последнее предложение модели. */
+  async getPlan(): Promise<PlannerPlan> {
+    const settings = await this.settingsService.getPlanner();
+    return settings.plan ?? emptyPlannerPlan();
+  }
+
+  /**
+   * `PATCH /api/planner/plan` — частичное обновление ответов анкеты.
+   *
+   * Порядок: наложить присланные поля на сохранённые → проверить **сочетание**
+   * полей (ступень только при «поднять уровень», срок — строго в будущем) →
+   * сохранить всю секцию `planner` (цель и микс не трогаем).
+   *
+   * `null` в поле — осознанное «стёр ответ»: `kind: null` возвращает анкету к
+   * дефолту (`kind: null`, `focus: null`), и тогда ни строки о цели в промпте
+   * репетитора, ни кнопки «Предложить план» нет.
+   */
+  async updatePlan(dto: UpdatePlannerPlanDto): Promise<PlannerPlan> {
+    const current = await this.settingsService.getPlanner();
+    const source = current.plan ?? emptyPlannerPlan();
+    const plan: PlannerPlan = { ...source };
+
+    if (dto.kind !== undefined) {
+      plan.kind = dto.kind ?? null;
+      // Ступень имеет смысл только у «поднять уровень»: при смене режима (или
+      // очистке анкеты) старую цель по уровню не тащим.
+      if (plan.kind !== 'level_up') delete plan.targetLevel;
+    }
+    if (dto.targetLevel !== undefined) {
+      if (dto.targetLevel === null || dto.targetLevel === '') delete plan.targetLevel;
+      else plan.targetLevel = dto.targetLevel;
+    }
+    if (dto.deadline !== undefined) {
+      if (dto.deadline === null || dto.deadline === '') delete plan.deadline;
+      else plan.deadline = dto.deadline;
+    }
+    if (dto.minutesPerDay !== undefined) {
+      if (dto.minutesPerDay === null) delete plan.minutesPerDay;
+      else plan.minutesPerDay = dto.minutesPerDay;
+    }
+    if (dto.focus !== undefined) plan.focus = dto.focus ?? null;
+
+    // Ступень «до какого уровня» — только в режиме «поднять уровень»:
+    // «поддерживать A2» — не ответ, а путаница, и в промпте она читалась бы
+    // как противоречие.
+    if (plan.targetLevel !== undefined && plan.kind !== 'level_up') {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'planner_plan_target_level',
+        message:
+          'Уровень цели можно выбрать только в режиме «Поднять уровень» — включите его или уберите ступень',
+      });
+    }
+
+    // Срок — настоящая календарная дата и строго позже сегодняшнего локального
+    // дня сервера (тот же день, которым размечены агрегаты «Плана»).
+    if (plan.deadline !== undefined) {
+      const today = await this.today();
+      const daysLeft = isPlanDate(plan.deadline) ? diffDays(today, plan.deadline) : NaN;
+      if (!Number.isFinite(daysLeft) || daysLeft <= 0) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'planner_plan_deadline',
+          message: 'Срок должен быть в будущем — выберите дату после сегодняшней',
+        });
+      }
+    }
+
+    if (plan.minutesPerDay !== undefined && readPlanMinutes(plan.minutesPerDay) === null) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'planner_plan_minutes',
+        message: 'Минут в день должно быть целым числом от 5 до 480',
+      });
+    }
+
+    const saved = await this.settingsService.savePlanner({ ...current, plan });
+    return saved.plan;
+  }
+
+  /**
+   * `POST /api/planner/plan/propose` — предложение плана от модели.
+   *
+   * Вход — профиль (уровень, цели-строки, частые ошибки), ответы анкеты и факт
+   * за последние 14 дней (интенсивность и время, серия). Выход — `{
+   * dailyIntensity, mix, rationale }`, приведённый к границам `PATCH /goal`
+   * (`normalizePlanProposal`), плюс `generatedAt`.
+   *
+   * **Предложение не применяется само**: оно сохраняется в `plan.proposed` и
+   * возвращается на экран карточкой — цель меняется только кнопкой «Сохранить
+   * цель» (`PATCH /api/planner/goal`). Без ответа на анкету (`kind: null`) ручка
+   * отвечает `400` с подсказкой: собирать план «из ничего» бессмысленно.
+   *
+   * Ошибки модели — `503`-семейство с кодом шлюза (как у темы сочинения);
+   * ответы анкеты при этом целы.
+   */
+  async proposePlan(): Promise<PlannerProposal> {
+    const settings = await this.settingsService.getPlanner();
+    const plan = settings.plan ?? emptyPlannerPlan();
+
+    if (!plan.kind) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'planner_plan_empty',
+        message:
+          'Сначала ответьте на вопросы о цели — без них непонятно, какой план собирать',
+      });
+    }
+
+    const [today, profile] = await Promise.all([this.today(), this.profileService.get()]);
+    const fact = await this.loadPlanFact(settings.dailyIntensity, settings.mix, today);
+
+    const messages = buildPlanProposalMessages(
+      plan,
+      {
+        level: profile.level,
+        goals: Array.isArray(profile.goals) ? profile.goals : [],
+        errors: (profile.errors ?? []).map((error) => ({
+          kind: error.kind,
+          example: error.example,
+        })),
+      },
+      fact,
+    );
+
+    const data = await this.requestProposal(messages);
+    const proposal: PlannerProposal = {
+      ...normalizePlanProposal(data),
+      generatedAt: new Date().toISOString(),
+    };
+
+    await this.settingsService.savePlanner({ ...settings, plan: { ...plan, proposed: proposal } });
+    return proposal;
+  }
+
+  /**
+   * Факт за окно `PLAN_FACT_DAYS` (14 дней) для промпта предложения.
+   *
+   * Те же SQL-агрегаты и те же веса, что у недельной витрины, — меняется только
+   * окно (`loadDayCounts`/`loadSeconds` уже параметризованы датами). Секунды
+   * берём суммой по модулям: для модели важно «сколько всего сидел», а разрез
+   * времени по разделам ничего не добавит к разрезу интенсивности.
+   */
+  private async loadPlanFact(
+    goalIntensity: number,
+    mix: Record<PlannerMixModule, number>,
+    today: string,
+  ): Promise<PlanProposalFact> {
+    const from = addDays(today, -(PLAN_FACT_DAYS - 1));
+    const dates = lastDates(today, PLAN_FACT_DAYS);
+
+    const [countsByDay, secondsByDay, activityDays] = await Promise.all([
+      this.loadDayCounts(from, today),
+      this.loadSeconds(from, today),
+      this.loadActiveDays(),
+    ]);
+
+    const byModule = emptyByModule();
+    let intensityTotal = 0;
+    let activeDays = 0;
+    let secondsTotal = 0;
+
+    for (const date of dates) {
+      const { intensity, byModule: dayByModule } = dayIntensity(
+        countsByDay.get(date) ?? emptyDayCounts(),
+      );
+      intensityTotal += intensity;
+      if (intensity > 0) activeDays += 1;
+      for (const module of Object.keys(byModule) as PlannerModule[]) {
+        byModule[module] = roundIntensity(byModule[module] + (dayByModule[module] ?? 0));
+      }
+      secondsTotal += secondsByDay.get(date) ?? 0;
+    }
+
+    return {
+      windowDays: PLAN_FACT_DAYS,
+      activeDays,
+      streak: computeStreak(activityDays, today),
+      intensityTotal: roundIntensity(intensityTotal),
+      intensityPerDay: roundIntensity(intensityTotal / PLAN_FACT_DAYS),
+      intensityByModule: byModule,
+      secondsTotal,
+      goalIntensity,
+      mix: { ...mix },
+    };
+  }
+
+  /**
+   * Структурированный вызов модели для плана — с повтором на модели каталога.
+   *
+   * Модель — «мозг программы» (`settings.llm.brain`), как у темы сочинения:
+   * ответ — строгий JSON. Снятая с производства модель (`llm_model_unavailable`)
+   * один раз заменяется дефолтной из каталога — это смена модели, а не отказ.
+   */
+  private async requestProposal(
+    messages: LlmMessage[],
+  ): Promise<z.infer<typeof planProposalSchema>> {
+    const brain = (await this.settingsService.getLlm()).brain;
+    const models: string[] = brain ? [brain] : [];
+
+    let lastCode = 'llm_unavailable';
+    let lastMessage = 'Модель не ответила';
+
+    for (let attempt = 0; attempt < Math.max(models.length, 1); attempt += 1) {
+      const model = models[attempt];
+
+      const result = await this.llm.json({
+        schema: planProposalSchema,
+        messages,
+        temperature: PLAN_PROPOSAL_TEMPERATURE,
+        maxTokens: PLAN_PROPOSAL_MAX_TOKENS,
+        purpose: 'planner_plan',
+        ...(model ? { model } : {}),
+      });
+
+      if (result.ok === true) return result.data;
+
+      lastCode = result.code;
+      lastMessage = result.message;
+
+      if (result.code === 'llm_model_unavailable' && model) {
+        const next = fallbackModel('brain', model);
+        if (!models.includes(next)) {
+          models.push(next);
+          this.logger.warn(`План: модель ${model} недоступна — повторяю на ${next}`);
+          continue;
+        }
+      }
+
+      break;
+    }
+
+    // Ответы анкеты и профиль в лог не пишем (D27): только код отказа.
+    this.logger.warn(`План: предложение модели не собрано code=${lastCode}`);
+    throw planLlmError(lastCode, lastMessage);
   }
 
   /* ───────────────────────── запросы ───────────────────────── */
@@ -368,4 +728,15 @@ export class PlannerService {
     }
     return byDay;
   }
+}
+
+/**
+ * Цель без подсекции анкеты: то, что отдают `GET/PATCH /goal` и `stats.goal`.
+ *
+ * Ответы анкеты и предложение ездят своей ручкой (`GET /api/planner/plan`), а не
+ * в ответе цели: у них другой потребитель (форма анкеты и карточка предложения),
+ * и в «Сегодня»/«Миксе» они не нужны.
+ */
+function goalOf(settings: PlannerSettings): PlannerGoal {
+  return { dailyIntensity: settings.dailyIntensity, mix: settings.mix };
 }

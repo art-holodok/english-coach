@@ -296,10 +296,14 @@ export class ChatService {
     const userMessage = await this.saveUserMessage(session, dto);
 
     // 2. Промпт: профиль + окно истории (уже вместе с этой репликой).
-    const [history, profile, chatSettings] = await Promise.all([
+    const [history, profile, chatSettings, planner] = await Promise.all([
       this.messages.find({ where: { sessionId: session.id }, order: { id: 'ASC' } }),
       this.profile.get(),
       this.settings.getChat(),
+      // Анкета «зачем вы учите язык» (этап 8.2): из неё в промпт идёт одна
+      // строка о цели. Читаем всегда, даже при `coaching = false`: цель — не
+      // замечание, а контекст занятия.
+      this.settings.getPlanner(),
     ]);
 
     // «Темы в фокусе» — только в режиме «Разбор» (D29): в свободном разговоре
@@ -310,7 +314,7 @@ export class ChatService {
       profile,
       { title: session.title, summary: this.summaryText(session.summaryJson) },
       history,
-      { focus },
+      { focus, plan: planner.plan },
     );
 
     // Состав промпта — только в `debug` и без текстов: ни реплик ученика, ни

@@ -12,6 +12,19 @@ import { isFreeModel } from '../llm/llm.config';
 import { SettingEntity } from './entities/setting.entity';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { PLANNER_MIX_MODULES, type PlannerMixModule } from '../planner/planner.intensity';
+import {
+  PLAN_DAILY_INTENSITY_MAX,
+  PLAN_DAILY_INTENSITY_MIN,
+  PLAN_MIX_TOTAL,
+  emptyPlannerPlan,
+  isPlanDate,
+  isPlanFocus,
+  isPlanKind,
+  isPlanTargetLevel,
+  readPlanMinutes,
+  readProposal,
+  type PlannerPlan,
+} from '../planner/planner.plan';
 
 /** Настройки повторения карточек. */
 export interface CardsSettings {
@@ -66,10 +79,17 @@ export interface DrillSettings {
  * `0` («микс не задан», дефолт), либо `100`. Промежуточные суммы запрещены: цель
  * «карточки 40 %» без остального — это не микс, а обрывок, и считать доли было
  * бы не от чего.
+ *
+ * `plan` — анкета «зачем вы учите язык» и последнее предложение модели (этап
+ * 8.2, `docs/areas/planner.md`): режим, `targetLevel`, срок, минуты в день,
+ * приоритет и `proposed`. Живёт подсекцией `planner`, а не отдельной таблицей:
+ * владелец один, анкета — его настройки. Правит её только
+ * `PATCH /api/planner/plan` (у неё своя валидация), `PATCH /api/settings` — нет.
  */
 export interface PlannerSettings {
   dailyIntensity: number;
   mix: Record<PlannerMixModule, number>;
+  plan: PlannerPlan;
 }
 
 /** Модели LLM, выбранные владельцем (раздел `llm`).
@@ -129,11 +149,11 @@ export const PRODUCTION_PER_DAY_MAX = 50;
  * повторений с продукцией и сочинением на 200 слов даёт около 80–120 баллов,
  * поэтому 500 сверху — это не запрет, а защита от опечатки.
  */
-export const PLANNER_DAILY_INTENSITY_MIN = 0;
-export const PLANNER_DAILY_INTENSITY_MAX = 500;
+export const PLANNER_DAILY_INTENSITY_MIN = PLAN_DAILY_INTENSITY_MIN;
+export const PLANNER_DAILY_INTENSITY_MAX = PLAN_DAILY_INTENSITY_MAX;
 
 /** Сумма микса, когда он задан; `0` — «микс не задан». */
-export const PLANNER_MIX_TOTAL = 100;
+export const PLANNER_MIX_TOTAL = PLAN_MIX_TOTAL;
 
 /**
  * Значения по умолчанию: 10 новых карточек в день, 5 продуктивных повторов
@@ -152,8 +172,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   drills: { last: {} },
   llm: { brain: DEFAULT_BRAIN_MODEL, chat: DEFAULT_CHAT_MODEL },
   // Цель «Плана» по умолчанию не задана: продукт не навязывает план, пока
-  // владелец сам его не поставит.
-  planner: { dailyIntensity: 0, mix: emptyPlannerMix() },
+  // владелец сам его не поставит. Анкета «зачем учу язык» пустая (`kind: null`),
+  // предложения модели нет — и строки о цели в промпте репетитора тоже нет.
+  planner: { dailyIntensity: 0, mix: emptyPlannerMix(), plan: emptyPlannerPlan() },
 };
 
 /** Настройки + каталог моделей — ответ API (`GET`/`PATCH /api/settings`). */
@@ -174,7 +195,7 @@ export function todayDate(now: Date = new Date()): string {
  *
  * Хранятся как пары «раздел → JSON»: `cards` → `{ newPerDay, productionPerDay }`,
  * `chat` → `{ coaching }`, `llm` → `{ brain, chat }`, `drills` → `{ last }`,
- * `planner` → `{ dailyIntensity, mix }`. Чтение всегда
+ * `planner` → `{ dailyIntensity, mix, plan }`. Чтение всегда
  * возвращает полный корректный объект: неизвестные разделы игнорируются, битое
  * или выходящее за границы значение заменяется дефолтом. Так ручная правка БД
  * не может «сломать» ни экран повторения, ни занятие — она просто вернёт
@@ -225,11 +246,13 @@ export class SettingsService {
   }
 
   /**
-   * Сохраняет цель «Плана» (секция `planner`).
+   * Сохраняет цель «Плана» (секция `planner` целиком: цель, микс и анкета).
    *
-   * Отдельный путь, а не `update(dto)`: цель правит `PATCH /api/planner/goal`, у
-   * неё своя валидация (сумма микса), и она не должна проходить через DTO общих
-   * настроек. Значение приходит уже проверенным (`PlannerService`).
+   * Отдельный путь, а не `update(dto)`: цель и анкету правят ручки
+   * `PATCH /api/planner/goal` и `PATCH /api/planner/plan`, у них свои валидации
+   * (сумма микса, срок в будущем, ступень только при «поднять уровень»), и они
+   * не должны проходить через DTO общих настроек. Значение приходит уже
+   * проверенным (`PlannerService`).
    */
   async savePlanner(next: PlannerSettings): Promise<PlannerSettings> {
     const rows = await this.settingsRepo.find();
@@ -284,8 +307,9 @@ export class SettingsService {
       chat: { ...current.chat, ...this.pickChat(dto) },
       drills: current.drills,
       llm: { ...current.llm, ...llmPatch },
-      // `planner` тоже не правится через `PATCH /api/settings`: у цели своя
-      // ручка (`PATCH /api/planner/goal`) со своей проверкой суммы микса.
+      // `planner` тоже не правится через `PATCH /api/settings`: у цели и анкеты
+      // свои ручки (`PATCH /api/planner/goal`, `PATCH /api/planner/plan`) со
+      // своими проверками (сумма микса, срок в будущем).
       planner: current.planner,
     };
 
@@ -416,6 +440,7 @@ export class SettingsService {
     const fallback: PlannerSettings = {
       dailyIntensity: DEFAULT_SETTINGS.planner.dailyIntensity,
       mix: emptyPlannerMix(),
+      plan: emptyPlannerPlan(),
     };
     if (!row) return fallback;
 
@@ -437,7 +462,41 @@ export class SettingsService {
     }
     const sum = PLANNER_MIX_MODULES.reduce((total, module) => total + mix[module], 0);
 
-    return { dailyIntensity, mix: sum === 0 || sum === PLANNER_MIX_TOTAL ? mix : emptyPlannerMix() };
+    return {
+      dailyIntensity,
+      mix: sum === 0 || sum === PLANNER_MIX_TOTAL ? mix : emptyPlannerMix(),
+      plan: this.readPlan(section.plan),
+    };
+  }
+
+  /**
+   * Подсекция `planner.plan` — анкета «зачем вы учите язык» и предложение.
+   *
+   * Битое значение читается дефолтом (`kind: null`, `focus: null`,
+   * `proposed: null`), как и остальные секции: ручная правка БД не должна
+   * ломать ни экран «План», ни промпт репетитора. Каждое поле проверяется своей
+   * формой: режим и приоритет — из списков, ступень — из `CEFR_LADDER` и только
+   * при «поднять уровень», срок — настоящая дата, минуты — целое 5..480,
+   * предложение — контракт `PATCH /goal` (0..500, микс 0/100).
+   */
+  private readPlan(value: unknown): PlannerPlan {
+    const plan = emptyPlannerPlan();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return plan;
+
+    const raw = value as Record<string, unknown>;
+    plan.kind = isPlanKind(raw.kind) ? raw.kind : null;
+    plan.focus = isPlanFocus(raw.focus) ? raw.focus : null;
+
+    if (plan.kind === 'level_up' && isPlanTargetLevel(raw.targetLevel)) {
+      plan.targetLevel = raw.targetLevel;
+    }
+    if (isPlanDate(raw.deadline)) plan.deadline = String(raw.deadline).trim();
+
+    const minutes = readPlanMinutes(raw.minutesPerDay);
+    if (minutes !== null) plan.minutesPerDay = minutes;
+
+    plan.proposed = readProposal(raw.proposed);
+    return plan;
   }
 
   /**
