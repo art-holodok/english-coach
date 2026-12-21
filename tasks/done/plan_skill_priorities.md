@@ -97,5 +97,5 @@
 - **Файлы**: backend — planner.plan.ts, planner.service.ts, update-plan.dto.ts, planner.controller.ts, settings.service.ts; frontend — utils/planner.ts, components/plan/{SkillsPanel.vue (новый), PlanSurvey.vue, GoalForm.vue, ProposalCard.vue}, pages/plan/index.vue, pages/design.vue; e2e — planner-plan.spec.ts, planner-ui.spec.ts, helpers/fake-llm.ts; docs — 8 файлов (D35).
 - **E2E**: planner-plan.spec.ts + planner-ui.spec.ts переписаны; прогон 4 спек — 40 passed / 0 failed / 4 skipped (модельные ветки propose — условные, требуют fake-LLM, как cards-production).
 - **Docs**: обновлены (areas/planner.md, backend-api-structure.md, backend-modules.md, frontend-structure.md, testing.md, context-index.md, tutor/{10-decisions (D35), 90-state, 40-scope}).
-- **Коммит**: b33fa0503d0ea8916cd89b06bee30e4671c64ced.
+- **Коммит**: 565ddde6544c10b5a3a2683d880308f8e3f54655.
 - **Проверка**: tsc/vue-tsc OK, build OK, e2e зелёное (40/0/4), приёмка вида PASS (полный уровень, итерация 1: починены «в анкете ниже» и показ цели без «баллов» в «Сегодня»/ProposalCard).
