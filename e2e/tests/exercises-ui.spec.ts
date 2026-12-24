@@ -6,13 +6,14 @@ import type { Locator, Page } from '@playwright/test';
 //
 // D32: дневной набор на примитивах `mask`/`choice`/`typing`/`order` — это
 // интерактивный способ повторения карточек, поэтому он живёт четвёртым режимом
-// в «Карточках» (`cards-mode=exercises`), а раздел `/exercises` остался честной
-// заглушкой под учебниковые упражнения (шаг 10.2). Контракт ручек
-// (`GET /api/exercises/daily`, `POST /api/exercises/attempt`) уже покрыт
-// `exercises.spec.ts` (API-стиль, живой backend). Здесь проверяется то, что
-// видит и делает владелец: прохождение набора по одному заданию, разбор с
-// вердиктом и эталоном, итог, пустое состояние, клавиатура, офлайн и телефон,
-// плюс заглушка `/exercises`.
+// в «Карточках» (`cards-mode=exercises`). Раздел `/exercises` теперь —
+// библиотека учебниковых упражнений (шаг 10.2b, `pages/exercises/*`); её UI
+// покрыт `textbook-exercises-ui.spec.ts`, поэтому заглушки `/exercises` здесь
+// больше нет. Контракт ручек (`GET /api/exercises/daily`,
+// `POST /api/exercises/attempt`) уже покрыт `exercises.spec.ts` (API-стиль,
+// живой backend). Здесь проверяется то, что видит и делает владелец: прохождение
+// набора по одному заданию, разбор с вердиктом и эталоном, итог, пустое
+// состояние, клавиатура, офлайн и телефон.
 //
 // ПОЧЕМУ МОКИ (`page.route`). Набор дня собирается из словаря владельца по
 // рецептам и правильных ответов в заданиях не содержит (эталон приходит только
@@ -385,9 +386,35 @@ function maskResult() {
 
 /* ───────────────────────── помощники браузера ───────────────────────── */
 
-/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
-async function waitForHydration(page: Page) {
-  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+/**
+ * Ждём гидрации Vue (та же грабля, что в `essays.spec.ts`/`planner-ui.spec.ts`):
+ * мало дождаться `#__nuxt.__vue_app__` — `NuxtLayout`/`NuxtPage` под `<Suspense>`
+ * получают обработчики только после сброса `isHydrating`. Иначе клик по ссылке
+ * рейла уйдёт нативным (полным документным) переходом, следующий клик по
+ * сегменту режима случится до гидрации новой страницы и обработчик не сработает.
+ */
+async function waitForHydration(page: Page, timeout = 30_000) {
+  const hydrated = await page
+    .waitForFunction(
+      () => {
+        const app = (document.querySelector('#__nuxt') as any)?.__vue_app__;
+        if (!app) return false;
+        const nuxtApp = (window as any).useNuxtApp?.();
+        return typeof nuxtApp?.isHydrating === 'boolean' ? nuxtApp.isHydrating === false : true;
+      },
+      undefined,
+      { timeout },
+    )
+    .then(() => true)
+    .catch(() => false);
+
+  if (!hydrated) {
+    throw new Error(
+      `Страница ${page.url()} не гидрировалась за ${timeout} мс: ` +
+        '`#__nuxt.__vue_app__` не появился или Nuxt не сбросил `isHydrating` ' +
+        '(приложение не загрузилось?), проверьте стенд и консоль браузера.',
+    );
+  }
 }
 
 /** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
@@ -496,10 +523,19 @@ async function openDashboard(page: Page, viewport: { width: number; height: numb
 async function openExercisesMode(page: Page, calls: ExercisesCalls) {
   await railNav(page).getByRole('link', { name: 'Карточки', exact: true }).click();
   await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+  // Даже если клик по рейлу прошёл полным документным переходом (до гидрации),
+  // дожидаемся гидрации `/cards`, иначе клик по сегменту режима уйдёт в пустоту.
+  await waitForHydration(page);
 
   const segment = modeSegment(page);
   await expect(segment, 'сегмент режима на /cards').toBeVisible({ timeout: 20_000 });
-  await segment.getByRole('button', { name: 'Упражнения' }).click();
+  const exercisesButton = segment.getByRole('button', { name: 'Упражнения' });
+  await exercisesButton.click();
+  await expect(exercisesButton, 'сегмент «Упражнения» выбран после клика').toHaveAttribute(
+    'aria-pressed',
+    'true',
+    { timeout: 10_000 },
+  );
 
   // Стаб применился: набор запросил браузер, а не сервер Nuxt.
   await expect
@@ -524,9 +560,16 @@ async function openExercisesModeMobile(page: Page, calls: ExercisesCalls) {
   await link.click();
 
   await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+  await waitForHydration(page);
   const segment = modeSegment(page);
   await expect(segment, 'сегмент режима на /cards (390)').toBeVisible({ timeout: 20_000 });
-  await segment.getByRole('button', { name: 'Упражнения' }).click();
+  const exercisesButton = segment.getByRole('button', { name: 'Упражнения' });
+  await exercisesButton.click();
+  await expect(exercisesButton, 'сегмент «Упражнения» выбран после клика (390)').toHaveAttribute(
+    'aria-pressed',
+    'true',
+    { timeout: 10_000 },
+  );
 
   await expect
     .poll(() => calls.daily, {
@@ -1141,6 +1184,7 @@ uiDescribe('Карточки, режим «Упражнения»: прохож�
       // В «Карточки» заходим онлайн: очередь карточек приходит с сервера.
       await railNav(page).getByRole('link', { name: 'Карточки', exact: true }).click();
       await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+      await waitForHydration(page);
       const segment = modeSegment(page);
       await expect(segment).toBeVisible({ timeout: 20_000 });
 
@@ -1273,74 +1317,5 @@ uiDescribe('Карточки, режим «Упражнения» на 390 (UI)'
       'при 50 % — нейтральная подсказка, а не «провал»',
     ).toBeVisible();
     await expectNoHorizontalOverflow(page, main, 'итог');
-  });
-});
-
-/* ══════════════ заглушка /exercises (UI) ══════════════ */
-
-uiDescribe('Экран /exercises: заглушка «Учебниковые упражнения» (UI)', () => {
-  test('дневной набор больше не показывается: короткий текст и ссылка в «Карточки»', async ({
-    connectedPage,
-  }) => {
-    test.setTimeout(120_000);
-
-    const page = connectedPage;
-    await page.setViewportSize(DESKTOP);
-    await loginInBrowser(page);
-
-    // Считаем запросы к дневному набору из браузера: заглушка его не делает.
-    let dailyRequests = 0;
-    await page.route(
-      (url) => url.pathname === '/api/exercises/daily',
-      (route) => {
-        dailyRequests += 1;
-        return route.continue();
-      },
-    );
-
-    await page.goto(`${BASE_URL}/exercises`);
-    await waitForHydration(page);
-    await hideDevOverlay(page);
-
-    const main = page.getByRole('main');
-    await expect(main, 'раздел отрисовался').toBeVisible({ timeout: 20_000 });
-
-    // `title` вкладки — по правилу разделов: «Упражнения · <бренд>», даже без
-    // запроса данных (бренд берётся из `useBranding()`).
-    await expect(page, 'title вкладки — «Упражнения · <бренд>»').toHaveTitle(/^Упражнения · .+/);
-
-    // `h1` раздела — скрытый (`sr-only`), он остаётся в разметке для скринридера.
-    await expect(
-      main.getByRole('heading', { level: 1, name: 'Упражнения' }),
-      'в разметке ровно один h1 раздела',
-    ).toHaveCount(1, { timeout: 20_000 });
-
-    await expect(
-      main.getByText('Учебниковые упражнения', { exact: true }),
-      'заголовок заглушки',
-    ).toBeVisible();
-    await expect(main.getByText(/Здесь появятся упражнения из учебников/)).toBeVisible();
-
-    // Дневного набора здесь больше нет: ни заданий, ни проверки, ни запроса.
-    await expect(main.getByText('Задание 1 из')).toHaveCount(0);
-    await expect(main.getByRole('button', { name: 'Проверить' })).toHaveCount(0);
-    await expect(main.getByRole('button', { name: 'Ещё раз' })).toHaveCount(0);
-    expect(dailyRequests, 'заглушка не запрашивает `/api/exercises/daily`').toBe(0);
-
-    // Ссылка ведёт в «Карточки» — там теперь интерактивные задания.
-    const toCards = main.getByRole('link', { name: 'Открыть «Карточки»' });
-    await expect(toCards, 'ссылка на «Карточки»').toBeVisible();
-    await expect(toCards).toHaveAttribute('href', '/cards');
-
-    await toCards.click();
-    await page.waitForURL(/\/cards$/, { timeout: 15_000 });
-    await expect(
-      page.getByRole('main').getByRole('heading', { level: 1, name: 'Карточки' }),
-      'ссылка открывает «Карточки»',
-    ).toHaveCount(1, { timeout: 20_000 });
-    await expect(
-      page.getByRole('group', { name: 'Режим повторения' }).getByRole('button', { name: 'Упражнения' }),
-      'в «Карточках» есть режим «Упражнения»',
-    ).toBeVisible();
   });
 });

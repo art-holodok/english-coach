@@ -48,6 +48,9 @@ import axios from 'axios';
 //   * вложенные экраны (`/reading/:id`, `/chat/:id`, `/progress/drill/:topic`)
 //     не трогаем: там `h1` — название книги/занятия/темы, а не раздела, и его
 //     title требует подготовленных данных (загрузка книги, сессия с LLM).
+//     Исключение — `/exercises/new` и `/exercises/:id`: шаг 10.2b ставит им
+//     свой `title` через `useHead`, поэтому они проверяются отдельным тестом
+//     (упражнение для `/:id` создаётся через API и убирается в `finally`).
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:3000';
 const API_URL = process.env.E2E_API_URL || 'http://localhost:3001/api';
@@ -83,9 +86,9 @@ const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
  * Роль кнопки указана явно: `UButton` с `@click` — это `<button>`, а `UButton`
  * с `to` (прогресс → «К занятиям») рендерится ссылкой.
  *
- * `/exercises` без кнопки действия: у заглушки «Учебниковые упражнения» (D32,
- * шаг 10.1) нет строки действий над контентом — только карточка с коротким
- * текстом и ссылкой в «Карточки» (`action: null`).
+ * `/exercises` — библиотека учебниковых упражнений (D32, шаг 10.2b): над
+ * контентом есть кнопка «Добавить упражнение» (в пустом состоянии — CTA
+ * карточки, `role="link"`), она и проверяется как действие раздела.
  */
 const SECTIONS = [
   {
@@ -109,8 +112,9 @@ const SECTIONS = [
   {
     path: '/exercises',
     title: 'Упражнения',
-    description: 'Учебниковые упражнения (Мёрфи)',
-    action: null,
+    description:
+      'Учебниковые упражнения (Мёрфи): вставьте текст из учебника — приложение разберёт его на пропуски и эталоны, а вы пройдёте упражнение и получите разбор.',
+    action: { role: 'link', name: 'Добавить упражнение' } as const,
   },
   {
     path: '/dictionary',
@@ -165,6 +169,43 @@ async function fetchBrandTitle(): Promise<string> {
 
   const title = typeof res.data?.title === 'string' ? res.data.title.trim() : '';
   return title || DEFAULT_BRAND;
+}
+
+/**
+ * Токен админа для API: вложенный экран `/exercises/:id` требует упражнение в
+ * БД (как и `basic.spec.ts` — логин админа возвращает `access_token`).
+ */
+async function fetchAdminToken(): Promise<string> {
+  const res = await axios.post(
+    '/auth/login',
+    { login: ADMIN_LOGIN, password: ADMIN_PASSWORD },
+    API,
+  );
+  expect(res.status, 'POST /api/auth/login').toBe(200);
+  return res.data.access_token;
+}
+
+/**
+ * Создать временное учебниковое упражнение через API (вернёт id).
+ *
+ * Нужно только ради `title` вложенного экрана `/exercises/:id` — там оно берётся
+ * из названия упражнения (`useHead` в `pages/exercises/[id].vue`). Убирается в
+ * `finally` вместе с попытками (`DELETE` уносит и их).
+ */
+async function createTextbookExercise(token: string, title: string): Promise<number> {
+  const res = await axios.post(
+    '/textbook-exercises',
+    {
+      title,
+      source: 'Murphy Unit 1',
+      instruction: 'Вставьте am/is/are.',
+      bank: null,
+      items: [{ segments: ['I ', ' here.'], answers: ['am'] }],
+    },
+    { ...API, headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(res.status, 'POST /api/textbook-exercises').toBe(201);
+  return res.data.id;
 }
 
 /**
@@ -362,6 +403,49 @@ uiDescribe('Название раздела — только в шапке об�
           `на 390 контент «${section.path}» не шире <main> (${overflow.scrollWidth}/${overflow.clientWidth})`,
         ).toBeLessThanOrEqual(overflow.clientWidth + 1);
       });
+    }
+  });
+
+  test('вложенные экраны /exercises/new и /exercises/:id — свой видимый h1 и title «<Имя> · Упражнения · <бренд>»', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    const brand = await fetchBrandTitle();
+    await loginInBrowser(page);
+
+    // `/exercises/new` — без данных: заголовок экрана и title свои, не раздел.
+    await page.goto(`${BASE_URL}/exercises/new`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Новое упражнение' }),
+      'у формы добавления видимый h1 «Новое упражнение»',
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(page, 'title вложенного экрана — «Новое упражнение · Упражнения · <бренд>»').toHaveTitle(
+      `Новое упражнение · Упражнения · ${brand}`,
+      { timeout: 20_000 },
+    );
+
+    // `/exercises/:id` — нужен экземпляр: создаём через API, убираем в `finally`.
+    const token = await fetchAdminToken();
+    const title = `Вложенный заголовок ${Date.now()}`;
+    const id = await createTextbookExercise(token, title);
+    try {
+      await page.goto(`${BASE_URL}/exercises/${id}`);
+      await expect(
+        page.getByRole('heading', { level: 1, name: title }),
+        'у прохождения h1 — название упражнения (видимый)',
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page,
+        'title вложенного экрана — «<Название> · Упражнения · <бренд>»',
+      ).toHaveTitle(`${title} · Упражнения · ${brand}`, { timeout: 20_000 });
+    } finally {
+      const res = await axios.delete(`/textbook-exercises/${id}`, {
+        ...API,
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(res.status, 'DELETE /api/textbook-exercises/:id убирает упражнение').toBe(200);
     }
   });
 });
