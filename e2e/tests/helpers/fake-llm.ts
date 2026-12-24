@@ -51,6 +51,20 @@ import type { AddressInfo } from 'node:net';
  *    привести всё к контракту (`0..500`, сумма 100, непустое «почему так»);
  *  - `malformed` — вообще не JSON: шлюз отдаёт `llm_invalid_json`, ручка — `502` с
  *    русским текстом (никаких `500`).
+ *
+ * Учебниковые упражнения (этап 10.2a, спека `textbook-exercises.spec.ts`) ходят
+ * в ручку `POST /api/textbook-exercises/parse`. Промпт узнаётся по системной роли
+ * «Ты — методист, разбери текст упражнения английской грамматики в JSON», а
+ * вариант ответа переключается `setTextbookReply()` (как `setPlanReply`):
+ *  - `ok` — валидный черновик с банком слов, тремя пунктами (пропуски,
+ *    альтернативы, в т.ч. два пропуска в одном предложении);
+ *  - `no-bank` — черновик без банка (`bank: null` ⇒ вид `typing`);
+ *  - `out-of-bounds` — странный ответ модели (заголовок длиннее лимита, 45 слов в
+ *    банке, пункт-мусор, пустой эталон, лишние части `segments`, 7 пропусков):
+ *    `normalizeParsedDraft` обязан прижать его к контракту;
+ *  - `no-items` — JSON без единого валидного пункта: пост-обработке нечего
+ *    сохранить, ручка отвечает `502 llm_invalid_json` с русским текстом;
+ *  - `malformed` — не JSON: шлюз отдаёт `llm_invalid_json`, ручка — `502`.
  */
 
 /** Порт фейка по умолчанию: должен совпадать с `LLM_BASE_URL` стенда. */
@@ -109,7 +123,17 @@ export type FakeScenario =
   /** Та же ручка, но числа вне границ (`PATCH /goal`): проверка пост-обработки. */
   | 'planner-plan-out-of-bounds'
   /** Та же ручка, но модель вернула не JSON: деградация `llm_invalid_json`. */
-  | 'planner-plan-malformed';
+  | 'planner-plan-malformed'
+  /** `POST /api/textbook-exercises/parse`: валидный черновик с банком слов. */
+  | 'textbook_parse'
+  /** Тот же разбор, но без банка слов (`bank: null` — режим ввода). */
+  | 'textbook_parse_no_bank'
+  /** Странный ответ модели: проверка пост-обработки `normalizeParsedDraft`. */
+  | 'textbook_parse_out_of_bounds'
+  /** JSON без единого валидного пункта: пост-обработка → `502 llm_invalid_json`. */
+  | 'textbook_parse_no_items'
+  /** Модель вернула не JSON на разбор упражнения: деградация `502`. */
+  | 'textbook_parse_malformed';
 
 /** Один вызов модели: сценарий, время и текст запроса. */
 export interface FakeLlmHit {
@@ -146,6 +170,11 @@ export interface FakeLlm {
    * на закрытый сокет в своём пуле соединений).
    */
   setPlanReply(reply: FakePlanReply): void;
+  /**
+   * Переключить ответ на разбор учебникового упражнения без перезапуска сервера
+   * (та же причина, что у `setPlanReply`: `LLM_BASE_URL` читается только на старте).
+   */
+  setTextbookReply(reply: FakeTextbookReply): void;
   close(): Promise<void>;
 }
 
@@ -209,6 +238,115 @@ const PLAN_PROPOSAL_OUT_OF_BOUNDS_REPLY = JSON.stringify({
 
 /** «Модель вернула не JSON»: шлюз должен ответить `llm_invalid_json`, ручка — `502`. */
 const PLAN_PROPOSAL_MALFORMED_REPLY = 'Извините, я не могу собрать план в виде JSON — вот просто текст.';
+
+/**
+ * Ответ на `POST /api/textbook-exercises/parse` — валидный черновик с банком слов:
+ * три пункта, как ответила бы настоящая модель по промпту `textbook.prompt.ts`.
+ *
+ * Пункт `i2` — с двумя пропусками (`segments.length === answers.length + 1 === 3`),
+ * чтобы проверка видела несколько пропусков в одном предложении; у `i1` есть
+ * допустимый вариант (`alternatives`), у `i3` — пропуск в начале предложения
+ * (`segments[0] === ''`).
+ */
+const TEXTBOOK_PARSE_REPLY = JSON.stringify({
+  title: 'Present simple: вставьте глагол',
+  source: 'Murphy Unit 5',
+  instruction: 'Вставьте глагол в правильной форме. Слова из рамки можно использовать один раз.',
+  bank: ['go', 'goes', 'watch', 'watches'],
+  items: [
+    {
+      id: 'i1',
+      segments: ['I ', ' to school every day.'],
+      answers: ['go'],
+      alternatives: [['go', 'goes']],
+    },
+    {
+      id: 'i2',
+      segments: ['She ', ' to school by bus and ', ' her homework in the evening.'],
+      answers: ['goes', 'does'],
+      alternatives: [['goes'], ['does', 'do']],
+    },
+    {
+      id: 'i3',
+      segments: ['', ' my brother on Sundays.'],
+      answers: ['watch'],
+    },
+  ],
+});
+
+/** Тот же разбор, но банка слов в тексте нет: `bank: null` ⇒ вид `typing`. */
+const TEXTBOOK_PARSE_NO_BANK_REPLY = JSON.stringify({
+  title: 'Past simple: раскройте скобки',
+  source: 'Murphy Unit 11',
+  instruction: 'Раскройте скобки, поставив глагол в past simple.',
+  bank: null,
+  items: [
+    { id: 'i1', segments: ['We ', ' to the cinema last night.'], answers: ['went'] },
+    {
+      id: 'i2',
+      segments: ['She ', ' her keys, so she ', ' to look for them.'],
+      answers: ['lost', 'had'],
+    },
+  ],
+});
+
+/**
+ * Странный, но осмысленный ответ модели — проверка мягкой пост-обработки
+ * `normalizeParsedDraft` (`textbook.contract.ts`):
+ *  - заголовок длиннее 200 символов — обрезается до 200;
+ *  - `source` из пробелов и пустое `instruction` — становятся `null`;
+ *  - в банке 45 слов — остаётся 40;
+ *  - `'не пункт'` (не объект) и пункт с пустым `answers` — выбрасываются;
+ *  - пустой эталон `'   '` — пропуск исчезает, соседние части текста склеиваются;
+ *  - лишние части `segments` (4 при одном ответе) — уходят в хвост, а
+ *    `alternatives` чистятся от дублей/пустых и начинаются с эталона;
+ *  - 7 пропусков при пределе 6 — лишний отрезается, его текст уходит в хвост.
+ *
+ * После пост-обработки остаются ровно три пункта `i1..i3`.
+ */
+const TEXTBOOK_PARSE_OUT_OF_BOUNDS_REPLY = JSON.stringify({
+  title: `Очень длинный заголовок ${'из учебника '.repeat(20)}`,
+  source: '   ',
+  instruction: '',
+  bank: Array.from({ length: 45 }, (_, index) => `word${index + 1}`),
+  items: [
+    'не пункт',
+    { id: 'x', segments: ['Просто текст.'], answers: [] },
+    {
+      id: 'x',
+      segments: ['I ', ' to school and ', ' my homework.'],
+      answers: ['go', '   '],
+    },
+    {
+      id: 'x',
+      segments: ['He ', ' a doctor ', ' at the hospital.', ' лишняя часть'],
+      answers: ['is'],
+      alternatives: [['is', ' is ', '', ' works as']],
+    },
+    {
+      id: 'x',
+      segments: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'],
+      answers: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'],
+    },
+  ],
+});
+
+/**
+ * JSON-ответ модели, в котором нет ни одного валидного пункта: пост-обработке
+ * нечего сохранить, и ручка отвечает `502 llm_invalid_json` с русским текстом
+ * (а не `500` и не пустым черновиком).
+ */
+const TEXTBOOK_PARSE_NO_ITEMS_REPLY = JSON.stringify({
+  title: 'Пустой разбор',
+  source: null,
+  instruction: null,
+  bank: null,
+  items: ['не пункт', { id: 'x', segments: ['Без пропусков.'], answers: [] }],
+});
+
+/** «Модель вернула не JSON» на разбор упражнения: шлюз → `llm_invalid_json`, ручка → `502`. */
+const TEXTBOOK_PARSE_MALFORMED_REPLY =
+  'Извините, не могу разобрать это упражнение в JSON — вот просто текст с пропусками.';
 
 /**
  * Ответ на извлечение лексики (общий промпт занятия и сочинения).
@@ -305,17 +443,44 @@ interface ChatRequestBody {
 /** Режим ответа фейка на `POST /api/planner/plan/propose`. */
 export type FakePlanReply = 'ok' | 'out-of-bounds' | 'malformed';
 
+/** Режим ответа фейка на `POST /api/textbook-exercises/parse`. */
+export type FakeTextbookReply = 'ok' | 'no-bank' | 'out-of-bounds' | 'no-items' | 'malformed';
+
 /** Настройки фейка: по умолчанию все сценарии — «как у настоящей модели». */
 export interface FakeLlmOptions {
   /** Что отвечать на предложение плана (`startFakeLlm` слушает порт стенда). */
   planReply?: FakePlanReply;
+  /** Что отвечать на разбор учебникового упражнения. */
+  textbookReply?: FakeTextbookReply;
 }
 
 /** Сценарий и тело ответа по тексту запроса к модели. */
 function replyFor(
   text: string,
   planReply: FakePlanReply = 'ok',
+  textbookReply: FakeTextbookReply = 'ok',
 ): { scenario: FakeScenario; content: string } {
+  // Учебниковые упражнения (этап 10.2a, `textbook.prompt.ts`): роль методиста в
+  // системной части промпта. Вариант ответа — тем же переключателем, что у
+  // планировщика (`setTextbookReply`).
+  if (text.includes('разбери текст упражнения английской грамматики в JSON')) {
+    if (textbookReply === 'malformed') {
+      return { scenario: 'textbook_parse_malformed', content: TEXTBOOK_PARSE_MALFORMED_REPLY };
+    }
+    if (textbookReply === 'no-items') {
+      return { scenario: 'textbook_parse_no_items', content: TEXTBOOK_PARSE_NO_ITEMS_REPLY };
+    }
+    if (textbookReply === 'out-of-bounds') {
+      return {
+        scenario: 'textbook_parse_out_of_bounds',
+        content: TEXTBOOK_PARSE_OUT_OF_BOUNDS_REPLY,
+      };
+    }
+    if (textbookReply === 'no-bank') {
+      return { scenario: 'textbook_parse_no_bank', content: TEXTBOOK_PARSE_NO_BANK_REPLY };
+    }
+    return { scenario: 'textbook_parse', content: TEXTBOOK_PARSE_REPLY };
+  }
   // Репетитор-планировщик (этап 8.2, `planner.plan.ts`): роль в системной части.
   if (text.includes('Ты — репетитор-планировщик')) {
     if (planReply === 'malformed') {
@@ -390,6 +555,7 @@ export async function startFakeLlm(
 ): Promise<FakeLlm> {
   const hits: FakeLlmHit[] = [];
   let planReply: FakePlanReply = options.planReply ?? 'ok';
+  let textbookReply: FakeTextbookReply = options.textbookReply ?? 'ok';
 
   const server = http.createServer((req, res) => {
     // Список моделей шлюзу не нужен, но пусть отвечает по-человечески.
@@ -414,7 +580,7 @@ export async function startFakeLlm(
       const text = (Array.isArray(payload?.messages) ? payload.messages : [])
         .map((message) => String(message?.content ?? ''))
         .join('\n');
-      const { scenario, content } = replyFor(text, planReply);
+      const { scenario, content } = replyFor(text, planReply, textbookReply);
       hits.push({ scenario, at: Date.now(), text });
 
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -461,6 +627,9 @@ export async function startFakeLlm(
     },
     setPlanReply(reply: FakePlanReply): void {
       planReply = reply;
+    },
+    setTextbookReply(reply: FakeTextbookReply): void {
+      textbookReply = reply;
     },
     async close(): Promise<void> {
       // Keep-alive соединения backend не должны держать сервер открытым.
