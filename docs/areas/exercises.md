@@ -2,10 +2,10 @@
 
 > **D32, шаг 10.1 выполнен (2026-12-14).** Дневной набор на примитивах перенесён из
 > `/exercises` в «Карточки» как четвёртый режим повторения (`cards-mode=exercises`,
-> компонент `components/exercises/ExerciseFlow.vue`). Сам раздел `/exercises` теперь
-> заглушка «Учебниковые упражнения» под шаг 10.2b (экран; бэкенд — 10.2a, библиотека интерактивных
-> учебниковых упражнений Мёрфи: пропуски, формы, предлоги/артикли, перетаскивание
-> слов — конструктор сценария). Бэкенд `exercises` при переносе **не менялся**
+> компонент `components/exercises/ExerciseFlow.vue`). Сам раздел `/exercises` с шага 10.2b —
+> экран библиотеки интерактивных учебниковых упражнений Мёрфи (пропуски, формы,
+> предлоги/артикли, перетаскивание слов); конструктор сценария — шаг 10.3.
+> Устройство библиотеки — `docs/areas/textbook-exercises.md`. Бэкенд `exercises` при переносе **не менялся**
 > (`GET /api/exercises/daily`, `POST /api/exercises/attempt`, таблицы, рецепты — те же),
 > планировщик по-прежнему считает `exercise_attempts` в модуле `exercises`. Подробности —
 > D32 и `../tutor/40-scope.md`.
@@ -14,7 +14,7 @@
 Бэкенд — этап 7, задача `tasks/todo/06_exercises_scaffold_backend.md`; фронтенд-поток —
 задача `tasks/todo/07_exercises_screen_ui.md`, с D32 (шаг 10.1) он живёт в «Карточках»
 как режим `exercises` (раздел «Режим «Упражнения» в «Карточках»» ниже), а `/exercises` —
-заглушка под 10.2b (бэкенд 10.2a — `docs/areas/textbook-exercises.md`, экран ещё не сделан).
+экран библиотеки учебниковых упражнений (шаг 10.2b, `docs/areas/textbook-exercises.md`).
 
 Главное решение — **D22** (`docs/tutor/10-decisions.md`): тип упражнения — это
 **рецепт-данные**, а не код. Рецепт = строка в `exercise_recipes` (`renderer` из
@@ -150,14 +150,17 @@ JWT. Тело: `{ attemptId (uuid), startedAt?, answers: [{ itemId, answer? }] }
 Дневной набор заданий переехал из `/exercises` в `/cards` четвёртым режимом сегмента
 (`cards-mode=exercises`, `useCardsMode`): по сути это интерактивный способ повторять
 карточки, а не отдельный раздел. Пункт «Упражнения» в рейле (`/exercises`,
-`i-lucide-pen-line`, после «Карточек» до «Словаря») остаётся, но ведёт на заглушку;
-описание раздела в `utils/app-nav.ts` — «Учебниковые упражнения (Мёрфи)».
+`i-lucide-pen-line`, после «Карточек» до «Словаря») остаётся и ведёт в библиотеку
+учебниковых упражнений (шаг 10.2b, `docs/areas/textbook-exercises.md`);
+описание раздела в `utils/app-nav.ts` — «Учебниковые упражнения (Мёрфи): вставьте текст из
+учебника — приложение разберёт его на пропуски и эталоны, а вы пройдёте упражнение и
+получите разбор» (обновлено на 10.2b).
 
 | Файл | Роль |
 |---|---|
 | `apps/frontend/app/components/exercises/ExerciseFlow.vue` | Весь поток режима: `useAsyncData('exercises-daily')` → `GET /api/exercises/daily`; состояние прохождения (`index`, `answers` по `itemId`, `draft`, `attemptId`, `startedAt`), разбор, итог, `defineShortcuts` (`1..4`, `Enter`, `Backspace`); проп `showCardsLink` (в «Карточках» ссылка «К карточкам» скрыта) |
 | `apps/frontend/app/pages/cards/index.vue` | В режиме `exercises` монтирует `ExerciseFlow`, прячет счётчики и настройки карточек, не запрашивает очередь; офлайн — блок «Упражнения офлайн недоступны» + «К самооценке»; `useActivityTime('cards')` пишет время в модуль `cards` |
-| `apps/frontend/app/pages/exercises/index.vue` | Заглушка «Учебниковые упражнения» (10.2b): короткий текст, ссылка на `/cards`, `h1` sr-only, `title` «Упражнения · <бренд>»; без запросов к `/api/exercises/daily` |
+| `apps/frontend/app/pages/exercises/index.vue` | Экран библиотеки учебниковых упражнений (шаг 10.2b): `h1` sr-only, `title` «Упражнения · <бренд>»; поток экрана — `docs/areas/textbook-exercises.md` |
 | `components/exercises/ExerciseCard.vue` | Обвязка задания: метка примитива (`EXERCISE_RENDERER_LABELS`), подсказка-перевод, вопрос; тело (рендерер и кнопка) — слотом, годится и для прохождения, и для разбора |
 | `components/exercises/ChoiceAnswer.vue` | `choice` (и `mask` с `options`): кнопки-варианты `outline` с номером клавиши (`aria-keyshortcuts`), выбранный — акцентная рамка + `aria-pressed`; без оценки до разбора |
 | `components/exercises/MaskAnswer.vue` | `mask`: `before` + слот пропуска + `after`; есть `options` — выбор, нет — поле ввода |

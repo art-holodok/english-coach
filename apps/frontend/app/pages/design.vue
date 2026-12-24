@@ -25,6 +25,7 @@ import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
 import { emptyPlanSkills } from '~/utils/planner';
 import type { PlannerDay, PlannerGoal, PlannerPlan, PlannerProposal } from '~/utils/planner';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
+import type { TextbookBlankResult } from '~/utils/textbook';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
@@ -559,6 +560,29 @@ const demoExerciseTypingValue = ref('');
 
 const demoExerciseOrderWords = ['doctor', 'She', 'a', 'is'];
 const demoExerciseOrderValue = ref('She is');
+
+/* ── Учебниковые упражнения (Мёрфи, D32, шаг 10.2b) ───────────────────────
+   Образцы экрана `/exercises/:id`: строка с пропуском-инпутом, банк слов и
+   пропуски-слоты в трёх состояниях (обычный / выбранный / заполненный) и разбор
+   верно/неверно. Проверки на витрине нет: поле живёт в локальном ref, слоты
+   ничего не отправляют, а вердикт разбора задан явно — ровно так его присылает
+   `POST /api/textbook-exercises/:id/attempt`. */
+const demoTextbookTypingSegments = ['I ', ' to the shop every morning.'];
+const demoTextbookTypingAnswers = ref(['']);
+
+const demoTextbookBankWords = ['go', 'goes', 'going', 'went', 'gone'];
+
+const demoTextbookSlotSegments = ['Yesterday I ', ' to the shop.'];
+const demoTextbookSlotEmpty = ref(['']);
+const demoTextbookSlotTarget = ref(['']);
+const demoTextbookSlotFilled = ref(['went']);
+
+const demoTextbookReviewSegments = ['Yesterday I ', ' to the shop and ', ' a new book.'];
+const demoTextbookReviewAnswers = ['went', 'buy'];
+const demoTextbookReviewResults: TextbookBlankResult[] = [
+  { index: 0, given: 'went', correct: true, expected: 'went' },
+  { index: 1, given: 'buy', correct: false, expected: 'bought' },
+];
 
 /** Пример из журнала ошибок — тот же вид, что в детали темы. */
 const demoErrorEvent = {
@@ -1709,6 +1733,105 @@ const demoPlanFilled: PlannerPlan = {
           <p class="text-sm text-muted">
             Эталон и вердикт показываются только после проверки; ошибка — не «двойка»: слово
             нейтральное, рядом правильный вариант и ответ владельца.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Учебниковые упражнения: пропуск-инпут, банк слов и слоты, разбор (D32, этап 10.2) -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Учебниковые упражнения</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Экран прохождения упражнения из учебника (<code class="font-mono text-xs">/exercises/:id</code>):
+        пункт — текст с пропусками в строку (<code class="font-mono text-xs">segments</code>), эталонов в нём
+        нет — верность пропусков, итог и правильные ответы присылает сервер после проверки. Вид упражнения
+        задаёт банк слов: без банка слова вписываются с клавиатуры, с банком — перетаскиваются на
+        компьютере или ставятся тапом (слово → пропуск). На витрине ничего не отправляется.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Строка с пропуском: ввод</p>
+          <TextbookSentence
+            v-model:answers="demoTextbookTypingAnswers"
+            :segments="demoTextbookTypingSegments"
+            :numbers="[1]"
+            mode="typing"
+          />
+          <p class="text-sm text-muted">
+            Поле стоит прямо в строке предложения: <code class="font-mono text-xs">text-base</code>
+            (16px) — на телефоне нет зума при фокусе, ширина по числу символов, а подпись
+            «Пропуск 1» читает скринридер.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">
+            Банк слов: обычное, выбранное, использованное
+          </p>
+          <TextbookWordBank :words="demoTextbookBankWords" :selected="1" :used="[4]" />
+          <p class="text-sm text-muted">
+            Тап выбирает слово (плотная подложка акцента и
+            <code class="font-mono text-xs">aria-pressed</code>), повторный тап снимает выбор.
+            Расставленное слово расходуется и в банке недоступно — его возвращает нажатие по пропуску.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">
+            Пропуск-слот: обычный, выбранный, заполненный
+          </p>
+          <div class="space-y-3">
+            <div class="space-y-1">
+              <p class="text-xs text-muted">Обычный</p>
+              <TextbookSentence
+                v-model:answers="demoTextbookSlotEmpty"
+                :segments="demoTextbookSlotSegments"
+                :numbers="[1]"
+                mode="bank"
+              />
+            </div>
+            <div class="space-y-1">
+              <p class="text-xs text-muted">Выбранный — слово в банке выбрано, слот ждёт тапа</p>
+              <TextbookSentence
+                v-model:answers="demoTextbookSlotTarget"
+                :segments="demoTextbookSlotSegments"
+                :numbers="[1]"
+                mode="bank"
+                :selected-word="1"
+              />
+            </div>
+            <div class="space-y-1">
+              <p class="text-xs text-muted">Заполненный — слово из банка уже в пропуске</p>
+              <TextbookSentence
+                v-model:answers="demoTextbookSlotFilled"
+                :segments="demoTextbookSlotSegments"
+                :numbers="[1]"
+                mode="bank"
+              />
+            </div>
+          </div>
+          <p class="text-sm text-muted">
+            Слот — кнопка не меньше 36×36 (зона на телефоне), поэтому по пропуску можно попасть
+            пальцем и с клавиатуры; заполненный слот возвращает слово в банк.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">
+            Разбор пункта: верно и неверно, эталон рядом с ошибкой
+          </p>
+          <TextbookSentence
+            :answers="demoTextbookReviewAnswers"
+            :segments="demoTextbookReviewSegments"
+            :numbers="[1, 2]"
+            mode="typing"
+            :results="demoTextbookReviewResults"
+          />
+          <TextbookSummary :correct="1" :total="2" :percent="50" />
+          <p class="text-sm text-muted">
+            Верный пропуск — зелёный с галочкой, неверный — красный, а рядом эталон. Итог — числа
+            сервера («Верно N из M · P%»): клиент их не досчитывает, а ошибка не «двойка».
           </p>
         </div>
       </div>

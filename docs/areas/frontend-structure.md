@@ -16,8 +16,8 @@ Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4*
 в частых ошибках достаточно темы, а поле «Тема» — autocomplete с подсказками из журнала) — `docs/areas/chat.md`.
 Раздел «Сочинения»: `/essays` (список) и `/essays/:id` (текст, автосохранение, отправка
 на разбор, разбор и слова из сочинения) — `docs/areas/essays.md`.
-Раздел «Упражнения»: `/exercises` — заглушка под библиотеку учебниковых упражнений
-(Мёрфи, шаг 10.2b, D32, ещё не реализованы); дневной набор на примитивах `mask`/`choice`/`typing`/`order` —
+Раздел «Упражнения»: `/exercises` — библиотека учебниковых упражнений
+(Мёрфи, шаг 10.2b, D32; `docs/areas/textbook-exercises.md`); дневной набор на примитивах `mask`/`choice`/`typing`/`order` —
 четвёртый режим «Карточек» (`ExerciseFlow`) — `docs/areas/exercises.md`.
 Раздел «Настройки»: `/settings` (повторение, режимы занятий, модели LLM, аккаунт, сводка вида
 + вход в панель вида) —
@@ -45,7 +45,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   ├── pages/
 │   │   ├── index.vue           # Раздел «Дашборд» (`/`): гостю — публичная карточка (SSR user count), вошедшему — дашборд по макету (components/today/*); `title` вкладки — «Дашборд · <бренд>»
 │   │   ├── login.vue           # Форма входа (middleware: guest)
-│   │   ├── design.vue          # Витрина компонентов и состояний (эталон вида)
+│   │   ├── design.vue          # Витрина компонентов и состояний (эталон вида; секция «Учебниковые упражнения» — пропуск-инпут, банк и слоты, разбор)
 │   │   ├── preview.vue         # Макет оболочки + панель примерки вида (см. «Макет /preview»)
 │   │   ├── reading/
 │   │   │   ├── index.vue       # Библиотека книг: карточки, загрузка, удаление
@@ -53,7 +53,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards/
 │   │   │   └── index.vue       # Экран повторения: счётчики дня, карточка, четыре режима (сегмент; в «Упражнениях» — `ExerciseFlow`), лимит, офлайн-режим (снимок + outbox, D23)
 │   │   ├── exercises/
-│   │   │   └── index.vue       # Заглушка «Учебниковые упражнения» под 10.2b (D32): короткий текст + ссылка на /cards, без запросов
+│   │   │   ├── index.vue       # Библиотека учебниковых упражнений (10.2b, D32): карточки из `GET /api/textbook-exercises` (title/source, бейдж `bank`/`typing`, «N пунктов · M пропусков», попытки/лучший %), пустое состояние с CTA, удаление с подтверждением в `UModal`
+│   │   │   ├── new.vue         # Добавление: textarea ≤20 000 → «Разобрать» (`POST /parse`) → предпросмотр черновика (`TextbookDraftPreview`) → «Сохранить» (`POST /`) → `/exercises/:id`; ошибка модели — русский текст + «Повторить»
+│   │   │   └── [id].vue        # Прохождение: пропуски inline (`segments`), `typing` (`<input>` с aria «Пропуск N») или `bank` (чипы, тап «слово → пропуск», desktop HTML5 DnD, возврат тапом/`Backspace`), один `POST /:id/attempt` с `attemptId`, разбор (верно/неверно + эталон, итог «Верно N из M · P%»), «Ещё раз» (новый `attemptId`), «К списку»; ошибка сети — повтор с тем же `attemptId`; удаление с подтверждением
 │   │   ├── dictionary/
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
@@ -85,6 +87,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── reading/            # BookCard, UploadZone, ChapterList, SettingsPanel, TextBody, WordPopover
 │   │   ├── cards/              # ReviewCard (в т.ч. contextOnFront), RatingButtons (предложение модели), ChoiceOptions, ProductionAnswer (поле и разбор), SettingsPanel
 │   │   ├── exercises/          # ExerciseFlow (поток режима «Упражнения» в «Карточках»), ExerciseCard (обвязка задания), ChoiceAnswer, MaskAnswer, TypingAnswer, OrderAnswer (рендереры примитивов), ExerciseResult («Верно»/«Неверно» + эталон)
+│   │   ├── textbook/           # TextbookCard (строка-ссылка библиотеки + удаление), TextbookDraftPreview (черновик: title/source/instruction + пункты с эталонами бледным и alternatives), TextbookSentence (пункт с пропусками inline из `segments`), TextbookGap (пропуск: `<input>` typing / слот bank / разбор верно-неверно), TextbookWordBank (чипы банка: `aria-pressed`, `used`, dragstart), TextbookSummary (итог «Верно N из M · P%»)
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
 │   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
@@ -101,7 +104,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
 │   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
-│   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards` (модуль `cards`, включая режим «Упражнения»), `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9); `/exercises`-заглушка время не пишет
+│   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards` (модуль `cards`, включая режим «Упражнения»), `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9); `/exercises`, `/exercises/new` и `/exercises/:id` время не пишут (на `/exercises/:id` замер пока НЕ подключён — 10.2b; минуты не считаются, баллы — только от попыток через `textbook_attempts`, 10.2a)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
@@ -117,6 +120,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── exercises.ts        # Типы `/api/exercises/*` (набор дня, попытка, разбор), подписи примитивов, `isExerciseAnswerReady`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()`
+│   │   ├── textbook.ts         # Типы `/api/textbook-exercises/*` (`TextbookSummary`, `TextbookDraft`, `TextbookExerciseView`/`Managed`, `TextbookItemView`, `TextbookAttemptResult`, `TextbookBlankResult`), лимиты (`TEXTBOOK_TEXT_MAX` = 20 000 и др.), подписи вида (`TEXTBOOK_KIND_LABELS`, `TEXTBOOK_KIND_HINTS`), `textbookKindLabel`, `textbookCountsLabel`, `textbookAttemptsLabel`, `textbookBlankCount`/`textbookBlanksTotal`/`textbookBlankNumbers`, `emptyTextbookList`/`emptyTextbookAnswers`, `textbookRemainingLabel`, `textbookResultTitle`, русские тексты ошибок (`textbookParseErrorText`, `textbookSaveErrorText`, `textbookAttemptErrorText`)
 │   │   ├── planner.ts          # Типы `/api/planner/*` (`PlannerStats`/`PlannerDay`/`PlannerGoal`/`PlannerPlan`/`PlanSkill`/`PlanSkills`/`PlannerProposal`/`PlannerDrift`), `PLANNER_MODULES` (6, включая `reading`)/`PLANNER_MIX_MODULES` (5, включая `reading`)/`PLANNER_MIX_LABELS` («Чтение»), границы `0..500`, `5..480`, `PLAN_SKILL_MIN..MAX` (0..10), `emptyPlannerStats`/`emptyPlannerPlan`/`emptyPlanSkills`/`normalizePlannerPlan`/`normalizePlanSkills`/`normalizeProposal`, `PLAN_KINDS`/`PLAN_SKILLS`/`PLAN_TARGET_LEVELS`/подписи (`PLAN_SKILL_LABELS`), `driftHint`, `planDateLabel`/`proposalDateLabel`, `intensityLabel`/`pointsWord`/`minutesLabel`, `weekMixPoints`/`weekMixShares`/`mixSum`, `plannerErrorText`
 │   │   ├── progress.ts         # Типы `/api/progress*` и `/api/drills*` (в т.ч. `ErrorTopicRef` — подписи тем), подписи/иконки/цвета статусов тем, формат «на 100 слов», точки спарклайна
 │   │   ├── markdown.ts         # Markdown-минимум ответов репетитора: структура (не HTML), экранирование через Vue
@@ -349,6 +353,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/reading/:id` | `app/pages/reading/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/cards` | `app/pages/cards/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/exercises` | `app/pages/exercises/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/exercises/new` | `app/pages/exercises/new.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/exercises/:id` | `app/pages/exercises/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/dictionary` | `app/pages/dictionary/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat` | `app/pages/chat/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat/:id` | `app/pages/chat/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
@@ -385,7 +391,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 |---|---|
 | `layouts/app.vue` | композиция оболочки: рейл (240/64), шапка-панель, контент, вызов палитры; меню профиля (`accountLinks`) — «Прогресс» и «Настройки» (`i-lucide-settings` → `/settings`): их название и описание автоматически попадают в шапку и палитру `Cmd+K` |
 | `middleware/shell.ts` | вошедшему ставит лейаут `app`, гостю оставляет `default`; страницы включают его через `definePageMeta({ middleware: ['auth', 'shell'] })` |
-| `utils/app-nav.ts` | Разделы — **все 8 активны** (`Дашборд`, `Чтение`, `Занятия`, `Сочинения`, `Карточки`, `Упражнения`, `Словарь`, `План`; `soon` снят у «Плана» на этапе 8.1) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись. «Сочинения» стоят **сразу после «Занятий»**: это второй способ поработать с репетитором (сначала разговор, потом письменный текст). «Упражнения» (`i-lucide-pen-line`) стоят после «Карточек» и до «Словаря»: это второй шаг повторения (слова в деле), а словарь — вход в повторение, а не отчёт после него; описание раздела с D32 — «Учебниковые упражнения (Мёрфи)», экран `/exercises` — заглушка под 10.2b. «План» (`i-lucide-calendar-check`) — последний пункт: отчёт по усилию за день и неделю |
+| `utils/app-nav.ts` | Разделы — **все 8 активны** (`Дашборд`, `Чтение`, `Занятия`, `Сочинения`, `Карточки`, `Упражнения`, `Словарь`, `План`; `soon` снят у «Плана» на этапе 8.1) + `sectionPathMatches()` + типы палитры. Это **единственный источник** подписи и описания раздела: из `APP_SECTIONS` их берут рейл, шапка-панель (`description` → подсказка у названия) и палитра команд, поэтому текст меняется одной строкой, а страницы его не дублируют. Раздел `/` называется «Дашборд» (был «Сегодня»), маршрут `/` и иконка `i-lucide-sparkles` не менялись. «Сочинения» стоят **сразу после «Занятий»**: это второй способ поработать с репетитором (сначала разговор, потом письменный текст). «Упражнения» (`i-lucide-pen-line`) стоят после «Карточек» и до «Словаря»: это второй шаг повторения (слова в деле), а словарь — вход в повторение, а не отчёт после него; описание раздела с D32 — «Учебниковые упражнения (Мёрфи): вставьте текст из учебника — приложение разберёт его на пропуски и эталоны, а вы пройдёте упражнение и получите разбор», экран `/exercises` — библиотека учебниковых упражнений (шаг 10.2b). «План» (`i-lucide-calendar-check`) — последний пункт: отчёт по усилию за день и неделю |
 | `components/AppCommandPalette.vue` | `UModal` + `UCommandPalette`: группы «Разделы» и «Действия» |
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) и там **гибкий по высоте**: корень `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1` с полом 96px (`week_activity_panel_scale`, подробности — ниже) |
 | `components/today/*` | Экран «Дашборд» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
@@ -472,11 +478,11 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `i-lucide-sparkles`), «Чтение» (`/reading`, `i-lucide-book-open`), «Занятия» (`/chat`,
   `i-lucide-message-circle`, между «Чтением» и «Сочинениями»), «Сочинения» (`/essays`,
   `i-lucide-feather`, сразу после «Занятий»), «Карточки» (`/cards`, `i-lucide-layers`),
-  «Упражнения» (`/exercises`, `i-lucide-pen-line`, после «Карточек» и до «Словаря»; описание — «Учебниковые упражнения (Мёрфи)», сам экран — заглушка 10.2b),
+  «Упражнения» (`/exercises`, `i-lucide-pen-line`, после «Карточек» и до «Словаря»; описание — «Учебниковые упражнения (Мёрфи)», сам экран — библиотека учебниковых упражнений, шаг 10.2b),
   «Словарь» (`/dictionary`, `i-lucide-library-big`) и «План» (`/plan`,
   `i-lucide-calendar-check`, последний — включён на этапе 8.1, `soon` снят). Новый
   раздел добавляется снятием `soon` и полем `to` в `utils/app-nav.ts` — рейл и
-  палитра подхватывают сами. Экраны `/exercises` (заглушка под 10.2b) — `docs/areas/exercises.md`,
+  палитра подхватывают сами. Экран `/exercises` (библиотека учебниковых упражнений, 10.2b) — `docs/areas/textbook-exercises.md`, а режим «Упражнения» в «Карточках» — `docs/areas/exercises.md`,
   `/plan` — `docs/areas/planner.md`.
 - **Вложенные пути:** активность пункта считает `sectionPathMatches(to, path)`:
   `/reading/12` подсвечивает «Чтение» (у самих страниц название раздела — скрытый `h1`).
@@ -558,6 +564,15 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   `opacity-80`: полный `text-inverted` на `primary` — 5.98:1 тёмная / 6.29:1 светлая
   (было 4.41:1 — axe serious на `/design` и `/cards` снят). API, модель и состояния экрана —
   `docs/areas/cards.md`, поток упражнений — `docs/areas/exercises.md`.
+- **Раздел «Упражнения»:** `/exercises` — библиотека учебниковых упражнений (D32, 10.2b):
+  карточки из `GET /api/textbook-exercises` (`components/textbook/TextbookCard.vue`), CTA
+  «Добавить упражнение» → `/exercises/new` (вставка текста → разбор моделью → черновик),
+  `/exercises/:id` — прохождение с пропусками inline (`typing` или `bank`) и разбором
+  после одного `POST /:id/attempt`. Компоненты — `components/textbook/*`, утилиты —
+  `utils/textbook.ts`; секция «Учебниковые упражнения» есть на `/design`.
+  `useActivityTime('exercises')` на `/exercises/:id` **пока не подключён** — минуты не
+  считаются, баллы в «План» идут только от попыток (`textbook_attempts`, 10.2a). API и поток —
+  `docs/areas/textbook-exercises.md`.
 - **Раздел «Сочинения»:** `/essays` (список) и `/essays/:id` (текст и разбор),
   компоненты — `components/essays/`, типы/пределы/подписи — `utils/essays.ts`, API и
   модель — `docs/areas/essays.md`. Список: строка целиком — ссылка (`Row.vue`),
