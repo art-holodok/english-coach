@@ -4,11 +4,10 @@
 
 ## Todo
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
-<!-- Этап 9 закрыт 2026-12-24 (бэкапы restic + restore-test, деплой 6–9, полный e2e 204 passed / 0 failed / 4 skipped). -->
+<!-- Этап 9 закрыт 2026-12-24; этап 10: 10.1 закрыт 2026-12-24 (e2e 209 passed / 0 failed / 4 skipped). -->
 
-1. [10.1_primitive_exercises_to_cards.md](todo/10.1_primitive_exercises_to_cards.md) — этап 10.1 (D32): дневной набор упражнений переезжает в «Карточки» четвёртым режимом, `/exercises` — заготовка под учебниковые упражнения
-2. [10.2a_textbook_exercises_backend.md](todo/10.2a_textbook_exercises_backend.md) — этап 10.2a (D32): учебниковые упражнения (Мёрфи), бэкенд — таблицы `textbook_exercises`/`textbook_attempts`, `POST /parse` (LLM), CRUD, попытка с проверкой на сервере, вклад в «План»
-3. [10.2b_textbook_exercises_ui.md](todo/10.2b_textbook_exercises_ui.md) — этап 10.2b (D32): экран `/exercises` — библиотека, загрузка текста с разбором, прохождение с пропусками (ввод и банк слов drag/тап), разбор и итог
+1. [10.2a_textbook_exercises_backend.md](todo/10.2a_textbook_exercises_backend.md) — этап 10.2a (D32): учебниковые упражнения (Мёрфи), бэкенд — таблицы `textbook_exercises`/`textbook_attempts`, `POST /parse` (LLM), CRUD, попытка с проверкой на сервере, вклад в «План»
+2. [10.2b_textbook_exercises_ui.md](todo/10.2b_textbook_exercises_ui.md) — этап 10.2b (D32): экран `/exercises` — библиотека, загрузка текста с разбором, прохождение с пропусками (ввод и банк слов drag/тап), разбор и итог
 
 <!-- Этап 10 (после 8–9): «Упражнения» — интерактивные учебниковые + конструктор (D32). -->
 <!-- Этап 11 (черновик, видение владельца): «Контент и навыки из внешних источников» — подборки статей/подкастов под уровень, проверка понимания, обсуждение; см. docs/tutor/40-scope.md. -->
@@ -24,6 +23,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [10.1_primitive_exercises_to_cards.md](done/10.1_primitive_exercises_to_cards.md) — этап 10.1 (D32): режим «Упражнения» в «Карточках» (четвёртый в сегменте `cards-mode`, `ExerciseFlow.vue`, офлайн-блок «К самооценке»), `/exercises` — заглушка «Учебниковые упражнения»; design-tester PASS, полный e2e 209 passed / 0 failed / 4 skipped, выложено на прод (2026-12-24)
 
 - [09_backups_restic_restore.md](done/09_backups_restic_restore.md) — этап 9: внешний restic-бэкап на `pi-agent` (SFTP, `backup-restic.sh`), тест восстановления на чистом томе (`restore-test.sh`), cron, выкладка этапов 6–9 на прод (миграции `AddExercises`/`AddPlanner`/`AddReadingEvents`), прод-приёмка, доки (2026-12-24)
 - [09_acceptance_fixes.md](done/09_acceptance_fixes.md) — доводка после приёмки: `POST /planner/plan/propose` → `200`, `/design` без 401 в демо (`ProfileForm demo`), контраст `RatingButtons` 4.41→5.98/6.29, зоны ≥36×36 (`/login`, `/reading`, `/design`); design-tester PASS (2026-12-24)
