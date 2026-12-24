@@ -319,9 +319,46 @@ const WEEK_SUMMARY =
 
 /* ───────────────────────── помощники браузера ───────────────────────── */
 
-/** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
-async function waitForHydration(page: Page) {
-  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
+/**
+ * Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный).
+ *
+ * ГРАБЛЯ (та же, что в `chat-sessions-profile.spec.ts` и `essays.spec.ts`): мало
+ * дождаться `#__nuxt.__vue_app__`. Приложение создаётся ДО того, как гидрация
+ * доедет до компонентов страницы: `#__nuxt.__vue_app__` появляется раньше, а
+ * `NuxtLayout`/`NuxtPage` лежат под `<Suspense>` (у страницы `await useAsyncData`)
+ * и получают обработчики только после его разрешения. Замерено на этом стенде:
+ * между `__vue_app__` и готовностью рейла ~115–130 мс.
+ *
+ * Для этой спеки это критично: клик по «Плану» в рейле в это окно — обычный
+ * клик по `<a href="/plan">` без перехвата роутером → полная перезагрузка
+ * документа, `useAsyncData` уходит с сервера Nuxt, стаб `page.route` не
+ * применяется (`calls.stats` = 0) и ожидание падает по таймауту 20 с.
+ *
+ * Поэтому ждём, пока Nuxt сбросит `isHydrating` — после этого обработчики на
+ * месте. Флаг есть только в dev-сборке; в проде откатываемся к `__vue_app__`.
+ */
+async function waitForHydration(page: Page, timeout = 30_000) {
+  const hydrated = await page
+    .waitForFunction(
+      () => {
+        const app = (document.querySelector('#__nuxt') as any)?.__vue_app__;
+        if (!app) return false;
+        const nuxtApp = (window as any).useNuxtApp?.();
+        return typeof nuxtApp?.isHydrating === 'boolean' ? nuxtApp.isHydrating === false : true;
+      },
+      undefined,
+      { timeout },
+    )
+    .then(() => true)
+    .catch(() => false);
+
+  if (!hydrated) {
+    throw new Error(
+      `Страница ${page.url()} не гидрировалась за ${timeout} мс: ` +
+        '`#__nuxt.__vue_app__` не появился или Nuxt не сбросил `isHydrating` ' +
+        '(приложение не загрузилось?), проверьте стенд и консоль браузера.',
+    );
+  }
 }
 
 /** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */

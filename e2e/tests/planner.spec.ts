@@ -41,7 +41,8 @@ import { buildEpubBook } from './helpers/book-fixtures';
 //
 // УБОРКА. Всё, что можно убрать, убирается в `finally` и поиском по маркеру
 // прогона (а не по сохранённым id): свои слова (`DELETE /api/lexemes/:id` вместе
-// с карточками), сочинение (`DELETE /api/essays/:id`), занятие
+// с карточками), сочинение (`DELETE /api/essays/:id`) и вспомогательное
+// сочинение «базы дня» (см. `ensureEssayDayBase`), занятие
 // (`DELETE /api/sessions/:id`), настройки `cards.newPerDay`/`productionPerDay`
 // и цель владельца (`PATCH /api/planner/goal`) возвращаются к снимку до теста.
 // Остаются только строки истории (`reviews`, `exercise_attempts`, `essays`-
@@ -92,6 +93,32 @@ const WRONG_ANSWER = 'this sentence is definitely not the corrected variant';
 /** Сочинение ровно из 40 слов: 0,15 × 40 = 6 баллов (в границах пола 3 и потолка 30). */
 const ESSAY_WORDS = Array.from({ length: 40 }, (_, index) => `word${index + 1}`);
 const ESSAY_TEXT = ESSAY_WORDS.join(' ');
+
+/**
+ * Контракт сочинения в интенсивности дня (`planner.intensity.ts`):
+ * `0,15` за слово, пол `3` балла и потолок `30`.
+ *
+ * Важно: и пол, и потолок применяются к **сумме слов дня**, а не к каждому
+ * сочинению по отдельности. Поэтому чужая короткая запись в дне (например,
+ * 14 слов от легаси-ручки `POST /api/progress/essay` в `error-tracking.spec`:
+ * `0,15 × 14 = 2,1` → пол `3`) искажает дельту измеряемого сочинения: `8,1 − 3
+ * = 5,1` вместо `6`. Гигиену дня делает `ensureEssayDayBase`.
+ */
+const ESSAY_POINT_PER_WORD = 0.15;
+const ESSAY_MIN_POINTS = 3;
+const ESSAY_MAX_POINTS = 30;
+
+/** Сколько слов дня нужно, чтобы пол `3` перестал действовать (`3 / 0,15`). */
+const ESSAY_FLOOR_WORDS = Math.ceil(ESSAY_MIN_POINTS / ESSAY_POINT_PER_WORD);
+
+/** Сколько слов дня включает потолок `30` (`30 / 0,15`). */
+const ESSAY_CAP_WORDS = Math.floor(ESSAY_MAX_POINTS / ESSAY_POINT_PER_WORD);
+
+/** Вспомогательное сочинение: 40 слов → 6 баллов, уверенно выше пола. */
+const ESSAY_BASE_WORDS = 40;
+
+/** Ожидаемая прибавка за наше сочинение: 40 × 0,15 = 6. */
+const ESSAY_EXPECTED_POINTS = Math.round(ESSAY_WORDS.length * ESSAY_POINT_PER_WORD * 10) / 10;
 
 /* ───────────────────────── типы ответов API ───────────────────────── */
 
@@ -269,6 +296,103 @@ async function listLexemes(token: string, query: string): Promise<Array<{ id: nu
   });
   expect(res.status, 'GET /lexemes').toBe(200);
   return (res.data?.items ?? []) as Array<{ id: number; text: string }>;
+}
+
+/* ─────────────── гигиена дня сочинений (`essays` в интенсивности) ─────────────── */
+
+/** Сочинение из `GET /api/essays` в объёме, нужном гигиене дня. */
+interface EssayListItem {
+  id: number;
+  status: string;
+  wordCount: number;
+  createdAt: string;
+}
+
+/**
+ * Календарный день `YYYY-MM-DD` в локальной зоне процесса.
+ *
+ * Сервер группирует сочинения по `date(created_at, 'localtime')`, а тест живёт
+ * на той же машине, поэтому «сегодня» для него — та же локальная дата.
+ */
+function localDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Сколько слов сочинений уже учтено в интенсивности дня `today`.
+ *
+ * Считаем ровно то же, что SQL в `planner.service.ts`: строки в статусах
+ * `submitted`/`reviewed` с `word_count > 0` за сегодняшний день. Нужно, чтобы
+ * тест не зависел от чистоты dev-БД: чужие сочинения дня (и свои из соседних
+ * спек) видны в базе, а не предполагаются отсутствующими.
+ */
+async function countedEssayWordsToday(token: string, today: string): Promise<number> {
+  const res = await axios.get('/essays', {
+    ...API,
+    headers: authHeaders(token),
+    params: { limit: 100 },
+  });
+  expect(res.status, 'GET /essays').toBe(200);
+  const items = (res.data?.items ?? []) as EssayListItem[];
+  return items
+    .filter((item) => ['submitted', 'reviewed'].includes(item.status) && item.wordCount > 0)
+    .filter((item) => localDate(item.createdAt) === today)
+    .reduce((sum, item) => sum + item.wordCount, 0);
+}
+
+/** Баллы сочинений дня по контракту (`0,15` за слово, пол `3`, потолок `30`). */
+function essayDayPoints(words: number): number {
+  if (!Number.isFinite(words) || words <= 0) return 0;
+  return Math.min(ESSAY_MAX_POINTS, Math.max(ESSAY_MIN_POINTS, words * ESSAY_POINT_PER_WORD));
+}
+
+/**
+ * Поднять базу дня сочинений до `ESSAY_BASE_WORDS` слов вспомогательным
+ * сочинением и вернуть его id (или `null`, если база уже достаточная).
+ *
+ * Зачем: пол `ESSAY_MIN_POINTS = 3` действует на **сумму слов дня**. Если до
+ * теста в дне лежит чужое короткое сочинение (14 слов → 2,1 → пол 3), то
+ * измеряемое сочинение на 40 слов даёт `8,1 − 3 = 5,1` вместо `6`. Своя база в
+ * 40 слов (6 баллов, выше пола) снимает искажение: дельта снова ровно 6.
+ * Вспомогательное сочинение создаётся ДО снимка `before` и удаляется в
+ * `finally` — как и измеряемое.
+ */
+async function ensureEssayDayBase(
+  token: string,
+  today: string,
+  marker: string,
+): Promise<number | null> {
+  const existing = await countedEssayWordsToday(token, today);
+  if (existing >= ESSAY_BASE_WORDS) return null;
+
+  const created = await axios.post(
+    '/essays',
+    { topic: `${marker}: база дня` },
+    { ...API, headers: authHeaders(token) },
+  );
+  expect(created.status, 'POST /essays (вспомогательное сочинение дня)').toBe(201);
+  const id = created.data.id as number;
+
+  const patched = await axios.patch(
+    `/essays/${id}`,
+    { text: ESSAY_TEXT },
+    { ...API, headers: authHeaders(token) },
+  );
+  expect(patched.status, 'PATCH /essays/:id (вспомогательное сочинение дня)').toBe(200);
+
+  const submitted = await axios.post(
+    `/essays/${id}/submit`,
+    {},
+    { ...API, headers: authHeaders(token) },
+  );
+  expect(submitted.status, 'POST /essays/:id/submit (вспомогательное сочинение дня)').toBe(200);
+  expect(['submitted', 'reviewed']).toContain(submitted.data.status);
+
+  return id;
 }
 
 /* ═══════════════════════ закрытость (без JWT) ═══════════════════════ */
@@ -618,16 +742,33 @@ test.describe('План: интенсивность по модулям (API)', 
     const token = await getAdminToken();
     const marker = `${RUN_ID}-plan`;
 
-    const before = await getStats(token);
-    const today = before.today.date;
-    const pointsBefore = { ...todayDay(before).byModule };
-
     const originalSettings = await getSettings(token);
     const createdLexemes: number[] = [];
+    let auxEssayId: number | null = null;
     let essayId: number | null = null;
     let sessionId: number | null = null;
 
     try {
+      /* ── Гигиена дня сочинений: пол 3 балла действует на СУММУ слов дня ──
+         Если в дне лежит чужое короткое сочинение (например, 14 слов от
+         `POST /api/progress/essay` в `error-tracking.spec`), то `0,15 × 14 = 2,1`
+         поднимается полом до 3 — и измеряемое сочинение на 40 слов даёт дельту
+         5,1 вместо 6. Поэтому ДО снимка `before` поднимаем базу дня до 40 слов
+         вспомогательным сочинением (оно убирается в `finally`).
+         Пол и потолок — контракт продукта, веса не меняются. */
+      const todayDate = (await getStats(token)).today.date;
+      auxEssayId = await ensureEssayDayBase(token, todayDate, marker);
+
+      const before = await getStats(token);
+      const today = before.today.date;
+      const pointsBefore = { ...todayDay(before).byModule };
+      const essayWordsBefore = await countedEssayWordsToday(token, today);
+
+      expect(
+        essayWordsBefore,
+        'база дня сочинений — не меньше 40 слов: пол 3 не искажает дельту',
+      ).toBeGreaterThanOrEqual(ESSAY_BASE_WORDS);
+
       /* ── Настройки: чтобы наши новые карточки попали в очередь и хватило
             дневного лимита продукции (как в `exercises.spec.ts`) ── */
       const bumped = await patchSettings(token, {
@@ -793,16 +934,39 @@ test.describe('План: интенсивность по модулям (API)', 
 
       expect(delta('cards'), 'карточки: self 1 + choice 1 + production 3').toBe(5);
       expect(delta('exercises'), 'упражнение: один ответ = 2 балла').toBe(2);
-      expect(delta('essays'), 'сочинение: 40 слов × 0,15 = 6 баллов').toBe(6);
+
+      /* ── Сочинение: 40 слов × 0,15 = 6 баллов (пол 3, потолок 30) ──
+         Слова дня читаем из API (`GET /essays`): база дня произвольная (чужие
+         сочинения, наше вспомогательное, статус после фонового разбора), а пол
+         и потолок считаются от суммы слов дня, а не от одного сочинения.
+         При базе ≥ 20 слов и сумме ≤ 200 слов (потолок 30) прибавка — ровно 6. */
+      const essayWordsAfter = await countedEssayWordsToday(token, today);
+      // Слова дня без нашего сочинения — база, к которой применяется пол/потолок.
+      const essayBaseWords = essayWordsAfter - ESSAY_WORDS.length;
+      const expectedEssayDelta =
+        Math.round((essayDayPoints(essayWordsAfter) - essayDayPoints(essayBaseWords)) * 10) / 10;
+
+      if (essayBaseWords >= ESSAY_FLOOR_WORDS && essayWordsAfter <= ESSAY_CAP_WORDS) {
+        expect(
+          expectedEssayDelta,
+          `сочинение: ${ESSAY_WORDS.length} слов × ${ESSAY_POINT_PER_WORD} = ${ESSAY_EXPECTED_POINTS} баллов`,
+        ).toBe(ESSAY_EXPECTED_POINTS);
+      }
+
+      expect(
+        delta('essays'),
+        `сочинение: прибавка ${expectedEssayDelta} баллов (слов в дне ${essayBaseWords} → ${essayWordsAfter})`,
+      ).toBe(expectedEssayDelta);
       expect(delta('chat'), 'реплика ученика в занятии = 1 балл').toBe(1);
       expect(delta('drills'), 'попытка отработки = 2 балла').toBe(2);
       expect(delta('reading'), 'глав в этом тесте не читали — чтение на нуле').toBe(0);
 
       // Сумма по модулям = прибавка общей интенсивности дня.
+      const expectedTotal = Math.round((5 + 2 + expectedEssayDelta + 1 + 2) * 10) / 10;
       expect(
         Math.round((after.today.intensity - before.today.intensity) * 10) / 10,
-        'общая интенсивность дня выросла на сумму весов (16)',
-      ).toBe(16);
+        `общая интенсивность дня выросла на сумму весов (${expectedTotal})`,
+      ).toBe(expectedTotal);
       expect(todayDay(after).intensity, 'и в дне недели — то же число').toBe(
         after.today.intensity,
       );
@@ -826,6 +990,13 @@ test.describe('План: интенсивность по модулям (API)', 
       if (essayId !== null) {
         await axios
           .delete(`/essays/${essayId}`, { ...API, headers: authHeaders(token) })
+          .catch(() => undefined);
+      }
+      // Вспомогательное сочинение базы дня — тоже своё, убирается вместе с
+      // измеряемым: иначе оно осело бы в дне и мешало следующему прогону.
+      if (auxEssayId !== null) {
+        await axios
+          .delete(`/essays/${auxEssayId}`, { ...API, headers: authHeaders(token) })
           .catch(() => undefined);
       }
       if (sessionId !== null) {

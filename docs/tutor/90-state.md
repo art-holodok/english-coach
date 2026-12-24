@@ -1,44 +1,33 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2026-12-21** — **приоритеты навыков в «Плане»** (`plan_skill_priorities`, D35).
-> В анкете `settings.planner.plan` поле `focus` удалено, вместо него `skills`:
-> `vocabulary|grammar|speaking|writing|reading|listening`, каждое целое `0..10` (0 — «не сейчас»,
-> 10 — «очень хочу»), санитизация при чтении (битое → 0, старый `focus` игнорируется, миграция не
-> нужна); `PATCH /api/planner/plan` — `skills` частично, `400` с русскими сообщениями, старый
-> `focus` whitelist’ом → `200` и игнор. Микс из приоритетов — чистая `skillsToMix` (доля = балл /
-> сумма измеримых; `vocabulary→cards`, `grammar→exercises`, `speaking→chat`, `writing→essays`,
-> `reading→reading`; **у `listening` модуля нет** — в микс не входит; сумма 0 → нули), округление
-> наибольшими остатками вынесено в `allocateShares` (общее с `normalizeProposalMix`);
-> `prioritySkills` (топ-2, включая аудирование) — для `planGoalLine`. `propose` получает все 6
-> навыков + «Доли по приоритетам»; контракт ответа не менялся. `skills` **не затирают** цель
-> (`settings.mix`), цель меняет только `PATCH /api/planner/goal`. Фронт: новый
-> `components/plan/SkillsPanel.vue` («Приоритеты», степпер −/+ 36×36, aria), `PlanSurvey.vue` —
-> приоритеты вместо «Что важнее», `GoalForm.vue` — ручной ввод баллов и долей убран, цель
-> показывается «Сегодня N % от цели дня» + `UProgress`, кнопки «Полегче»/«Амбициознее» (±20 %),
-> `ProposalCard.vue` — без «Интенсивности в день»; `/design` обновлена. e2e: `planner-plan.spec.ts`
-> и `planner-ui.spec.ts` переписаны (`helpers/fake-llm.ts` — `FakeLlmHit.text`); прогон 4 спек —
-> 40 passed / 4 skipped (модельные ветки propose — с `LLM_BASE_URL=http://127.0.0.1:4010/v1`),
-> `tsc`/`vue-tsc` чистые. Детали — `areas/planner.md`.
+> Обновлён: **2026-12-24** — **этап 9 «Бэкапы + e2e» закрыт; прод обновлён 2026-12-24**.
+> Внешний слой бэкапа — restic 0.18.0 на `pi-agent` (`scripts/backup-restic.sh`, cron `30 4 * * *`,
+> retention 14 дней / 8 недель / 12 месяцев + `prune`) и ежемесячный тест восстановления
+> `scripts/restore-test.sh` (снимок → `integrity_check` + счётчики ключевых таблиц → временный
+> backend на чистом томе `--network none` → `GET /api/health`); процедуры — `70-runbook.md` §5–§6.
+> Проверено вживую: снимок `dd83c1b1` (18 файлов, 249.7 KiB; репозиторий 1.3M), restore-test —
+> `integrity_check=ok`, `migrations=16`, `error_events=12`, `/api/health` = `{"status":"ok"}`.
+> Выкладка на прод (rsync + `compose up -d --build`): накатились `AddExercises`, `AddPlanner`,
+> `AddReadingEvents` (всего 16, последняя `AddReadingEvents`), контейнеры `healthy`, `/healthz` = `ok`;
+> на прод выложены этапы 6–9 целиком (сочинения, упражнения на чанках, план 8.1/8.2/8.3,
+> чтение в плане, приоритеты навыков, бэкапы restic). Прод-приёмка 2026-12-24:
+> `ui:check:prod` PASS; `design-check --auth` — 10 разделов (60 конфигураций) PASS;
+> `/design` гостем был FAIL (401 + контраст) — исправлено (`ProfileForm` проп `demo` без
+> `GET /api/progress`; `RatingButtons` без `opacity-80`, контраст ≥ 5.98:1; зоны ≥36×36
+> на `/login`, `/reading`, `/design`), после выкладки правок ожидается PASS. Полный
+> прогон e2e (`npm run test:e2e`) — **204 passed / 0 failed / 4 skipped** (13.2 мин; skipped —
+> условные ветки без модели/деградации). Визуальные эталоны пересозданы 2026-12-24
+> (`npm run test:visual` — 6 passed). Финальные точечные правки перед закрытием этапа 9:
+> `today/Greeting.vue` — колонке текста `min-w-0 grow` (рамка маски не зависит от длины сводки,
+> вид тот же); `design-visual.spec.ts` — `/cards` снимается со стабом очереди/снимка
+> (`page.route` + клиентский переход, детерминированно от dev-БД), `settle` усилен;
+> `planner-ui.spec.ts` — `waitForHydration` ждёт `useNuxtApp().isHydrating === false`;
+> `planner.spec.ts` — устойчив к короткому чужому сочинению дня (вспомогательная база ≥40 слов,
+> `essayPoints`), `error-tracking.spec.ts` удаляет легаси-сочинение. Детали хвоста —
+> `70-runbook.md` §8.
 >
-> До этого, 2026-12-21 — **чтение в «Плане»** (`plan_reading_activity`, модуль `reading`):
-> `PLANNER_MODULES` = 6 (`reading` — дочитанная глава = 2 балла из журнала `reading_events`,
-> миграция `1797500000000-AddReadingEvents`, пишет `BooksService.saveProgress` при переходе главы
-> вперёд), `PLANNER_MIX_MODULES` = 5 (с чтением), `useActivityTime('reading')` на `/reading/:id`,
-> `POST /api/planner/time` принимает `reading`; демо `/design` обновлено; e2e `planner`/
-> `planner-plan`/`planner-ui` расширены — 35 passed / 0 failed / 3 skipped.
->
-> До этого, 2026-12-16 — **этап 8.2 «Репетитор-планировщик»** (`08.2_planner_tutor`, D34):
-> анкета `settings.planner.plan`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose`
-> (только черновик), `drift` в `/stats`, строка о цели в промпте (`planGoalLine`), UI на `/plan`.
-> Ранее (2026-12-14): этап 8.1 (`08.1_planner_activity`, D33), решение D32, экран упражнений
-> (`07_exercises_screen_ui`) — в `areas/*`, `10-decisions.md` и в таблице этапов ниже.
->
-> Старые записи «До этого» (2026-12-11…2026-12-13: приёмка этапа 2, перевод
-> фрагмента, лексика из занятия, устойчивость моделей LLM, раздел «Настройки»,
-> оболочка и заголовки, пример частой ошибки без примера, контраст плейсхолдеров
-> и два `Esc`, выкладка на прод, продукция и офлайн-повторения, а также каркас упражнений
-> и цикл сочинений) вынесены в `91-history.md`,
-> более ранние (2026-12-03…2026-12-11) — в `92-history-earlier.md` — чтобы этот файл оставался коротким.
+> До этого (2026-12-21) — **чтение в «Плане»** (`plan_reading_activity`) и **приоритеты навыков**
+> (`plan_skill_priorities`, D35) — полные записи вынесены в `91-history.md`.
 >
 > Этот файл — «эстафетная палочка»: читать первым после `README.md`. Здесь только состояние и следующий шаг.
 > Факты стенда, процедуры и траблшутинг — `70-runbook.md`. История сессий — журнал в `50-risks-and-questions.md`.
@@ -79,11 +68,11 @@
 | Этап 7 «Упражнения (чанки)» — бэкенд (D22) | ✅ 2026-12-14 (`06_exercises_scaffold_backend`): таблицы `exercise_recipes` + `exercise_attempts` (миграция `AddExercises`), модуль `exercises` (сид 3 рецептов `upsert`-ом по `key`, `GET /api/exercises/daily` ≤10 заданий без эталона, `POST /api/exercises/attempt` с мягкой проверкой и идемпотентностью по `attemptId`), e2e `exercises` (3 кейса, API). Детали — `areas/exercises.md` |
 | Этап 7 «Упражнения (чанки)» — экран (D22) | ✅ 2026-12-14 (`07_exercises_screen_ui`): экран `/exercises` (`pages/exercises/index.vue`, `components/exercises/*`, `utils/exercises.ts`) — задания по одному, рендереры `mask`/`choice`/`typing`/`order`, «Верно»/«Неверно» с эталоном, итог `correct/total/percent` и «Ещё раз»; один `POST /api/exercises/attempt` на всё прохождение с одним `attemptId` (uuid) на прохождение, проверка только серверная; пункт «Упражнения» в рейле включён (после «Карточек», перед «Словарём», `i-lucide-pen-line`), `soon: true` осталось только у «Плана»; секция «Упражнения» на витрине `/design`; контраст ховера `primary`/`outline` — `hover:bg-primary-soft` в `app.config.ts` (`DESIGN.md` §8); e2e `exercises-ui` (4 кейса), `/exercises` добавлен в `page-titles` и `shell-rail`, прогон 29 passed, приёмка вида PASS (12 конфигураций, axe 0). Детали — `areas/exercises.md` |
 | Этап 8 «Планировщик» — шаг 8.1: интенсивность и время, цель, экран `/plan` (D33) | ✅ 2026-12-14 (`08.1_planner_activity`): модуль `planner` (`planner.intensity.ts` — веса и чистые функции дней, SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`), таблица `planner_activity_time` (миграция `AddPlanner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal` (цель — секция `settings.planner`), экран `/plan` (`components/plan/*`), замер времени `useActivityTime` на пяти экранах, пункт «План» в рейле включён, секция «План» на `/design`; e2e `planner` + `planner-ui`. Детали — `areas/planner.md` |
-| Этап 8 «Планировщик» — шаг 8.2: репетитор-планировщик (D34) | ✅ 2026-12-16 (`08.2_planner_tutor`): анкета `settings.planner.plan` (`GET/PATCH /api/planner/plan`), предложение плана моделью (`POST /api/planner/plan/propose`, `purpose: planner_plan`, черновик), `drift` в `/stats`, строка о цели в промпте, UI на `/plan` (`PlanSurvey`, `ProposalCard`, `GoalForm.draft`, дрейф-баннер), витрина `/design`; e2e `planner-plan` + расширен `planner-ui` (42 passed / 0 failed / 3 skipped). На прод ещё не выкладывалось |
-| Чтение в «Плане» (`plan_reading_activity`, модуль `reading`) | ✅ 2026-12-21: модуль `reading` в интенсивности (дочитанная глава = `READING_CHAPTER_POINTS` = 2), журнал `reading_events` (миграция `1797500000000-AddReadingEvents`, `ReadingEventEntity`; пишет `BooksService.saveProgress` при переходе главы вперёд), `PLANNER_MODULES` = 6, `PLANNER_MIX_MODULES` = 5 (с чтением), `POST /api/planner/time` принимает `reading`, `useActivityTime('reading')` на `/reading/:id`, поле «Чтение» в форме цели, демо `/design`; e2e `planner` + `planner-plan` + `planner-ui` расширены (35 passed / 0 failed / 3 skipped). На прод не выкладывалось |
-| Приоритеты навыков в «Плане» (`plan_skill_priorities`, D35) | ✅ 2026-12-21: в `settings.planner.plan` `focus` → `skills` (6 навыков `0..10`, санитизация → 0, `focus` игнорируется); `PATCH /api/planner/plan` — `skills` частично, русские `400`, старый `focus` — whitelist `200`; `skillsToMix`/`allocateShares`/`prioritySkills`, аудирование без модуля; `propose` получает все 6 навыков и «Доли по приоритетам»; `planGoalLine` — приоритеты; фронт: `SkillsPanel.vue`, `GoalForm.vue` без ручного ввода («Полегче»/«Амбициознее» ±20 %), `ProposalCard.vue` без баллов; e2e `planner-plan`/`planner-ui` переписаны — 40 passed / 4 skipped. На прод не выкладывалось |
-| Этап 9 «Бэкапы + e2e» | ⬜ не начат |
-| Этап 10 «Упражнения» — учебниковые + конструктор (D32) | ⬜ после 8–9 (см. `40-scope.md`) |
+| Этап 8 «Планировщик» — шаг 8.2: репетитор-планировщик (D34) | ✅ 2026-12-16 (`08.2_planner_tutor`): анкета `settings.planner.plan` (`GET/PATCH /api/planner/plan`), предложение плана моделью (`POST /api/planner/plan/propose`, `purpose: planner_plan`, черновик), `drift` в `/stats`, строка о цели в промпте, UI на `/plan` (`PlanSurvey`, `ProposalCard`, `GoalForm.draft`, дрейф-баннер), витрина `/design`; e2e `planner-plan` + расширен `planner-ui` (42 passed / 0 failed / 3 skipped). На прод выложено 2026-12-24 |
+| Чтение в «Плане» (`plan_reading_activity`, модуль `reading`) | ✅ 2026-12-21: модуль `reading` в интенсивности (дочитанная глава = `READING_CHAPTER_POINTS` = 2), журнал `reading_events` (миграция `1797500000000-AddReadingEvents`, `ReadingEventEntity`; пишет `BooksService.saveProgress` при переходе главы вперёд), `PLANNER_MODULES` = 6, `PLANNER_MIX_MODULES` = 5 (с чтением), `POST /api/planner/time` принимает `reading`, `useActivityTime('reading')` на `/reading/:id`, поле «Чтение» в форме цели, демо `/design`; e2e `planner` + `planner-plan` + `planner-ui` расширены (35 passed / 0 failed / 3 skipped). На прод выложено 2026-12-24 |
+| Приоритеты навыков в «Плане» (`plan_skill_priorities`, D35) | ✅ 2026-12-21: в `settings.planner.plan` `focus` → `skills` (6 навыков `0..10`, санитизация → 0, `focus` игнорируется); `PATCH /api/planner/plan` — `skills` частично, русские `400`, старый `focus` — whitelist `200`; `skillsToMix`/`allocateShares`/`prioritySkills`, аудирование без модуля; `propose` получает все 6 навыков и «Доли по приоритетам»; `planGoalLine` — приоритеты; фронт: `SkillsPanel.vue`, `GoalForm.vue` без ручного ввода («Полегче»/«Амбициознее» ±20 %), `ProposalCard.vue` без баллов; e2e `planner-plan`/`planner-ui` переписаны — 40 passed / 4 skipped. На прод выложено 2026-12-24 |
+| Этап 9 «Бэкапы + e2e» | ✅ закрыт 2026-12-24: внешний restic 0.18.0 на `pi-agent` (`scripts/backup-restic.sh`, cron `30 4 * * *`, retention 14 дней / 8 недель / 12 месяцев + `prune`) и ежемесячный `scripts/restore-test.sh` (cron `0 5 1 * *`, проверка на чистом томе), e2e по разделам (`docs/testing.md`); полный прогон `npm run test:e2e` — 204 passed / 0 failed / 4 skipped (13.2 мин; skipped — условные ветки без модели/деградации). Проверено вживую: снимок `dd83c1b1` (18 файлов, 249.7 KiB; репозиторий 1.3M), `integrity_check=ok`, `migrations=16`, `error_events=12`, `/api/health` = `{"status":"ok"}`. Детали — `70-runbook.md` §5–§6 |
+| Этап 10 «Упражнения» — учебниковые + конструктор (D32) | ⬜ следующий: 10.1 перенос примитивов в «Карточки» → 10.2 учебниковые упражнения (Мёрфи) → 10.3 конструктор (см. `40-scope.md`) |
 
 Кроме оболочки есть **восемь** рабочих разделов продукта — **«Чтение»** (`/reading`),
 **«Карточки»** (`/cards`), **«Упражнения»** (`/exercises`), **«Словарь»** (`/dictionary`),
@@ -148,62 +137,18 @@ a по действию — перевод предложения или абз�
 
 ## Следующий шаг
 
-1. **Этап 6 выложен на прод и принят живьём (2026-12-14).** Коммиты этапа 6 (`1a3c997`,
-   `ab4dcb0`, `b853d0b`, `0fe3edf`, `3e3e372`) на сервере, миграции
-   `AddReviewLlmRating`/`AddReviewClientEventId`/`AddEssays` накатились сами. Живая приёмка:
-   тема сочинения пришла по профилю, сочинение 133 слова → `reviewed` с 3 ошибками и отзывом,
-   лексика — с реальным контекстом; SW на проде active, офлайн-перезагрузка `/cards` = 200.
-   Плюс фикс `scripts/design-check.mjs` (`65329a7`): логин через fetch внутри страницы, поэтому
-   `--auth` работает на проде с `--resolve` (прод-приёмка `/essays` и `/cards` залогиненной —
-   0 проблем, 0 критичных a11y).
-2. **Этап 7 «Упражнения (чанки)» закрыт** (2026-12-14): бэкенд-каркас
-   (`06_exercises_scaffold_backend` — `exercise_recipes` + `exercise_attempts`, `GET /api/exercises/daily`,
-   `POST /api/exercises/attempt`, три рецепта в сиде, e2e `exercises`) и экран
-   (`07_exercises_screen_ui` — `/exercises` на примитивах `mask`/`choice`/`typing`/`order`,
-   один `POST /attempt` на прохождение с `attemptId`, пункт «Упражнения» в рейле; e2e
-   `exercises-ui` — 4 кейса, приёмка вида PASS; детали — `docs/areas/exercises.md`). На прод этап 7
-   ещё не выкладывался. Задачи этапов 6–8.2 (`01…08.2`) — в `tasks/done/`; в Todo новых нет.
-3. **Этап 8.2 «Репетитор-планировщик» закрыт** (2026-12-16, `08.2_planner_tutor`, D34):
-   анкета «зачем вы учите язык» (`settings.planner.plan`, `GET/PATCH /api/planner/plan`),
-   предложение плана моделью (`POST /api/planner/plan/propose` — только черновик, цель меняет
-   лишь `PATCH /goal`), `drift` в `/stats` (только подсказка), одна строка о цели в промпте
-   репетитора, UI на `/plan` и витрина `/design`; e2e `planner-plan` (новый) +
-   расширенный `planner-ui` — 42 passed / 0 failed / 3 skipped, приёмка вида PASS.
-   На прод ещё не выкладывалось.
-4. **Чтение в «Плане» закрыто** (2026-12-21, `plan_reading_activity`): шестой модуль `reading`
-   (дочитанная глава = 2 балла), журнал `reading_events` (миграция `AddReadingEvents`, пишет
-   `BooksService.saveProgress` при переходе главы вперёд), `PLANNER_MODULES` = 6,
-   `PLANNER_MIX_MODULES` = 5, `useActivityTime('reading')` на `/reading/:id`, поле «Чтение» в форме
-   цели и демо `/design`; e2e `planner`/`planner-plan`/`planner-ui` расширены — 35 passed /
-   0 failed / 3 skipped, приёмка вида PASS. На прод не выкладывалось.
-5. **Приоритеты навыков в «Плане» закрыты** (2026-12-21, `plan_skill_priorities`, D35): в анкете
-   `focus` заменён шкалой `skills` 0..10 по шести навыкам, доля микса считается из них
-   (`skillsToMix`, аудирование — только в промпты и строку цели), ручной ввод баллов и процентов
-   убран (`GoalForm.vue` — прогресс в % и ±20 % кнопками), `propose`/`planGoalLine` учитывают
-   приоритеты; e2e `planner-plan`/`planner-ui` переписаны, прогон 4 спек — 40 passed / 4 skipped.
-   **Следующий шаг — этап 9 «Бэкапы + e2e»** (`docs/tutor/40-scope.md`), затем — D32 (этап 10):
-   перенос примитивов в «Карточки» → учебниковые упражнения (Мёрфи) → конструктор сценария.
-5. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз
-   делает один короткий повтор и уходит на следующую модель, а получившая `429`
-   остывает 60 с — R20; состояние моделей каталога видно в секции `catalog` у
-   `GET /api/llm/health`; на проде 2026-12-13 работали super-vl/lightning/ultra, обе gemma — `429`)
-   и за `LLM_DAILY_TOKEN_LIMIT` там же;
-   живая приёмка вида (свой профиль на телефоне и ноутбуке, фото фона, чистые темы)
-   с устройства — по-прежнему не пройдена. `UPLOADS_DIR` на проде не задан: фото
-   профилей и файлы админки лягут на `/data/uploads` (тот же том, что SQLite, — входит
-   в бэкап). Пригодится `S3_*`, если файлов станет много.
-4. **Переход на дизайн макета `/preview` закрыт целиком** (2026-12-05, три части в
-   `tasks/done/`: `01_mockup_shell_layout`, `02_mockup_surfaces_tokens`,
-   `03_theme_profiles_server`). По запросу владельца — **аудит дизайна** существующего
-   интерфейса (`design-reviewer`, находки P0–P3 без правок; порядок —
-   `.pi/skills/design-review/SKILL.md`).
-5. **Проход 2026-12-06 закрыт**: 12 задач владельца по макету «Дашборд» разобраны,
-   все файлы в `tasks/done/`, Todo в `tasks/index.md` пуст (коммиты `6a1f777…6b08f34`).
-6. Хвосты этапа 1 закрыты 2026-12-02: код выложен на LXC (оболочка, счётчик,
-   дизайн-система; миграция `AddAppOpens` применилась сама), брендинг —
-   «English Coach» (prod `BRAND_TITLE`, dev `.env` поправлен). Всё остальное по
-   этапу 1 (сертификат, `/healthz`, `/api/health`, HTTPS через ZT, бэкап +
-   восстановление, автозапуск, PWA на проде, swap хоста — Q4) — `70-runbook.md` §4.
+1. **Этап 9 «Бэкапы + e2e» закрыт** (2026-12-24): внешний restic-бэкап на `pi-agent` и
+   ежемесячный `scripts/restore-test.sh` (проверено вживую: `integrity_check=ok`, `migrations=16`,
+   `error_events=12`, `/api/health` на чистом томе — `ok`); прод обновлён тем же днём — этапы 6–9
+   выложены целиком, миграций 16 (последняя `AddReadingEvents`), контейнеры `healthy`,
+   `/healthz` = `ok`. Процедуры — `70-runbook.md` §5–§6, §8.
+2. **Следующий — этап 10 «Упражнения»** (D32, `40-scope.md`): 10.1 перенос текущих примитивов
+   в «Карточки» → 10.2 интерактивные учебниковые упражнения (Мёрфи) → 10.3 конструктор сценария.
+3. **Эксплуатационные хвосты (не блокеры):** следить за `429` free-моделей (шлюз делает
+   короткий повтор и уходит на следующую модель, остывшая — 60 с; R20; секция `catalog` в
+   `GET /api/llm/health`) и `LLM_DAILY_TOKEN_LIMIT`; живая приёмка вида с устройства
+   (свой профиль, фото фона, чистые темы) по-прежнему не пройдена. `UPLOADS_DIR` на проде
+   не задан — фото и файлы лягут на `/data/uploads` (том данных, входит в restic).
 
 ## Открытые вопросы
 
@@ -213,7 +158,7 @@ a по действию — перевод предложения или абз�
 
 ## Чего не делать на этом шаге
 
-- Не начинать конструктор упражнений (он — этап 10, D32) и не добавлять «пока заодно» финансы/заметки (R2); упражнения/сочинения/план — только по `40-scope.md`.
+- Не начинать этап 11 (внешние источники — черновик, без дат) и не добавлять «пока заодно» финансы/заметки (R2); этап 10 — строго по шагам 10.1 → 10.2 → 10.3 (`40-scope.md`, D32).
 - Не публиковать сервер наружу и не пробрасывать 80/443 на публичный IP; A-запись — только на ZT-IP.
 - Не монтировать `docker.sock` ни в один контейнер.
 - Не коммитить `docker/env`, `docker/volumes/`, ID ZeroTier-сети.
@@ -258,10 +203,10 @@ UI-оболочка (рейл, Cmd+K, счётчик app_opens) сделана. 
 (две карточки на слово, дневной лимит новых, три режима — самооценка, выбор, «своими словами»).
 Раздел «Словарь» (`/dictionary`): список слов/чанков со статусами и счётчиками,
 ручное добавление с дедупликацией, поиск/фильтры/сортировка, правка перевода и удаление.
-Этап 2: LLM-шлюз (`llm`) и занятия с репетитором (`/chat`, `/chat/:id`, профиль
-ученика, ответ потоком SSE) — выложены на LXC и приняты живьём 2026-12-11; там же
-приняты настройки с выбором моделей, лексика из занятия и перевод фрагмента в читалке.
-Следующий шаг — этапы 3+ по `40-scope.md` — `90-state.md`.
+Этапы 1–9 закрыты (включая бэкапы restic на `pi-agent` и ежемесячный тест восстановления).
+Прод обновлён 2026-12-24 (этапы 6–9 целиком: сочинения, упражнения на чанках, план 8.1–8.3,
+чтение в плане, приоритеты навыков, restic-бэкапы).
+Следующий шаг — этап 10 «Упражнения» (D32: 10.1 → 10.2 → 10.3) по `40-scope.md` и `90-state.md`.
 Продолжи с раздела «Следующий шаг» в 90-state.md.
 По завершении обнови 90-state.md (состояние) и 50-risks-and-questions.md (журнал, риски).
 LLM-трафик — только через прокси VPN-gateway (D27), РФ-посредники запрещены.

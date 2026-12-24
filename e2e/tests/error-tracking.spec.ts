@@ -33,9 +33,12 @@ import axios from 'axios';
 // Данные. Приложение однопользовательское, в dev-БД лежат настоящие данные
 // владельца, поэтому:
 //   * ничего не создаём в журнале ошибок (ручки создания нет — только фон);
-//   * сочинение ставим ОДИН раз и с заведомо чистым коротким текстом: удалить
-//     задачу разбора через API нельзя, а `word_count` попадёт в знаменатель
-//     «ошибок на 100 слов»;
+//   * сочинение ставим ОДИН раз и с заведомо чистым коротким текстом: его
+//     `word_count` попадает в знаменатель «ошибок на 100 слов», а само оно —
+//     в интенсивность дня «Плана» (см. `planner.spec.ts`). Поэтому сочинение
+//     удаляется в `finally` (`DELETE /api/essays/:id` — ручка уносит и строку
+//     `essays`, и задачу разбора, и её события), иначе легаси-строка на 14 слов
+//     (пол `ESSAY_MIN_POINTS = 3`) искажала бы чужие дельты в дне;
 //   * профиль возвращаем в исходное состояние тем же `PATCH` (снимок до правок),
 //     `level` не трогаем вообще — его пишет только `LevelService`.
 //
@@ -661,8 +664,8 @@ test.describe('Разбор сочинения (API)', () => {
     // `await` дистилляции в HTTP-хендлере запрещён: ответ не должен ждать
     // бесплатную модель (на стенде без ключа она недоступна вовсе).
     //
-    // Текст короткий и грамматически чистый: удалить задачу разбора через API
-    // нельзя, а её `word_count` попадёт в знаменатель «ошибок на 100 слов».
+    // Текст короткий и грамматически чистый: `word_count` попадает в
+    // знаменатель «ошибок на 100 слов». Само сочинение удаляется в `finally`.
     const essayText = 'The weather is nice today and I walk in the park with my friend.';
 
     const startedAt = Date.now();
@@ -677,20 +680,36 @@ test.describe('Разбор сочинения (API)', () => {
     expect(Number.isInteger(queued.data.sourceId)).toBe(true);
     expect(queued.data.sourceId).toBeGreaterThan(0);
 
-    // Хендлер не ждёт модель: даже с недоступным провайдером ответ мгновенный.
-    expect(elapsedMs, 'ответ не ждёт дистилляцию').toBeLessThan(5_000);
+    // `sourceId` легаси-ручки — id строки в `essays` (тема «Сочинение без темы»).
+    const essayId = queued.data.sourceId as number;
 
-    // Второй POST не делаем: задача разбора остаётся в БД навсегда (ручки
-    // удаления нет), а её `word_count` участвует в знаменателе «на 100 слов».
-    // Один источник за прогон — достаточно, чтобы проверить контракт 202.
+    try {
+      // Хендлер не ждёт модель: даже с недоступным провайдером ответ мгновенный.
+      expect(elapsedMs, 'ответ не ждёт дистилляцию').toBeLessThan(5_000);
 
-    // ── Витрина после постановки: контракт не сломался ──
-    // (на стенде без LLM события не появятся — проверяем только форму и счётчики)
-    const overview = await getProgress(token);
-    expect(overview.totals.words, 'текст сочинения учтён в знаменателе').toBeGreaterThanOrEqual(0);
-    expect(overview.totals.sessions, 'поставленный источник учтён в sessions').toBeGreaterThanOrEqual(1);
-    expect(Array.isArray(overview.focus)).toBe(true);
-    expect(overview.focus.length).toBeLessThanOrEqual(FOCUS_MAX);
+      // Второй POST не делаем: один источник за прогон — достаточно, чтобы
+      // проверить контракт 202.
+
+      // ── Витрина после постановки: контракт не сломался ──
+      // (на стенде без LLM события не появятся — проверяем только форму и счётчики)
+      const overview = await getProgress(token);
+      expect(overview.totals.words, 'текст сочинения учтён в знаменателе').toBeGreaterThanOrEqual(0);
+      expect(overview.totals.sessions, 'поставленный источник учтён в sessions').toBeGreaterThanOrEqual(1);
+      expect(Array.isArray(overview.focus)).toBe(true);
+      expect(overview.focus.length).toBeLessThanOrEqual(FOCUS_MAX);
+    } finally {
+      // ── Уборка: своё легаси-сочинение уносим из дня ──
+      // Строка в `essays` (14 слов, статус `submitted`/`reviewed`) входит в
+      // интенсивность дня «Плана»: 0,15 × 14 = 2,1 поднимается полом
+      // `ESSAY_MIN_POINTS = 3`, и дельта измеряемого сочинения в
+      // `planner.spec.ts` становится 5,1 вместо 6. `DELETE /api/essays/:id`
+      // удаляет строку вместе с задачей разбора и её событиями.
+      const removed = await axios.delete(`/essays/${essayId}`, {
+        ...API,
+        headers: authHeaders(token),
+      });
+      expect(removed.status, 'DELETE /essays/:id (уборка легаси-сочинения)').toBe(200);
+    }
   });
 });
 
