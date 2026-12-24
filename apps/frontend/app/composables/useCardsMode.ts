@@ -5,16 +5,22 @@
  * сервер, и клиент, поэтому страница рендерится сразу в нужном режиме — без
  * «прыжка» после гидрации. Значение маленькое и не секретное.
  *
- * Режимов три (`self` | `choice` | `production`), и они **взаимоисключающие**:
- * это не набор независимых переключателей, а один выбор — поэтому экран меняет
- * их сегментом, а не свитчами (иначе два свитча могли бы «включиться» вместе).
+ * Режимов четыре (`self` | `choice` | `production` | `exercises`), и они
+ * **взаимоисключающие**: это не набор независимых переключателей, а один выбор —
+ * поэтому экран меняет их сегментом, а не свитчами (иначе два свитча могли бы
+ * «включиться» вместе).
+ *
+ * Четвёртый режим — «Упражнения» (D32, шаг 10.1): дневной набор заданий на
+ * примитивах `mask`/`choice`/`typing`/`order`. Раньше это был отдельный раздел
+ * `/exercises`, но по сути это тот же способ повторения карточек, поэтому он
+ * живёт сегментом рядом с остальными.
  */
-export type CardsMode = 'self' | 'choice' | 'production';
+export type CardsMode = 'self' | 'choice' | 'production' | 'exercises';
 
 /**
- * Три режима для сегмента на `/cards` — подписи и иконки в одном месте.
+ * Режимы для сегмента на `/cards` — подписи и иконки в одном месте.
  *
- * Витрина `/design` берёт их же, поэтому «четвёртый режим» не появится на экране
+ * Витрина `/design` берёт их же, поэтому новый режим не появится на экране
  * без строки здесь (`DESIGN.md` §1).
  */
 export const CARDS_MODE_OPTIONS: ReadonlyArray<{
@@ -25,13 +31,14 @@ export const CARDS_MODE_OPTIONS: ReadonlyArray<{
   { value: 'self', label: 'Самооценка', icon: 'i-lucide-eye' },
   { value: 'choice', label: 'С выбором', icon: 'i-lucide-list-checks' },
   { value: 'production', label: 'Своими словами', icon: 'i-lucide-pen-line' },
+  { value: 'exercises', label: 'Упражнения', icon: 'i-lucide-pen-line' },
 ];
 
 const COOKIE_NAME = 'cards-mode';
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 /** Известные режимы: чужое/старое значение cookie читается как `self`. */
-const MODES: readonly CardsMode[] = ['self', 'choice', 'production'];
+const MODES: readonly CardsMode[] = ['self', 'choice', 'production', 'exercises'];
 
 export function useCardsMode() {
   const cookie = useCookie<CardsMode | null>(COOKIE_NAME, {

@@ -1,5 +1,6 @@
 /**
- * Типы и подписи экрана упражнений (`/exercises`).
+ * Типы и подписи потока упражнений — режим «Упражнения» в «Карточках»
+ * (`pages/cards/index.vue` → `components/exercises/ExerciseFlow.vue`; до шага 10.1 — экран `/exercises`).
  *
  * Повторяют контракт бэкенда (`apps/backend/src/exercises/exercises.recipes.ts`
  * и `exercises.service.ts`): дневной набор заданий по рецептам и разбор попытки.

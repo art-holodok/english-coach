@@ -12,8 +12,7 @@
 
 - Бэкенд — `apps/backend/src/cards/` (`CardsModule`, все ручки под JWT) и
   `apps/backend/src/settings/` (`SettingsModule`).
-- Фронтенд — `app/pages/cards/index.vue`, `app/components/cards/`,
-  `composables/useCardsMode.ts`, `utils/cards.ts`.
+- Фронтенд — `app/pages/cards/index.vue`, `app/components/cards/`, `components/exercises/ExerciseFlow.vue` (режим «Упражнения», D32), `composables/useCardsMode.ts`, `utils/cards.ts`.
 - Колонки таблиц — `docs/areas/database-entities.md`; эндпоинты в общей карте —
   `docs/areas/backend-api-structure.md`; тесты — `docs/testing.md`.
 - Офлайн-повторение (снимок due-карточек, outbox, пачка оценок, service worker) —
@@ -40,11 +39,12 @@ LLM-оценкой по смыслу и правом переоценки), **D2
 | `apps/backend/src/settings/settings.service.ts` | Настройки `cards.newPerDay` / `cards.productionPerDay` (дефолты, границы, чтение битого значения) |
 | `apps/backend/src/migrations/1796300000000-AddCards.ts` | Таблицы `cards`, `reviews`, `settings` |
 | `apps/backend/src/lexemes/lexemes.service.ts` | Зовёт `CardsService.ensureForLexeme` при появлении слова/перевода и `removeForLexeme`/`restoreForLexeme` при удалении/возврате слова (`docs/areas/lexemes.md`) |
-| `apps/frontend/app/pages/cards/index.vue` | Экран повторения: счётчики, карточка, оценки/варианты, настройки, клавиатура |
+| `apps/frontend/app/pages/cards/index.vue` | Экран повторения: счётчики, карточка, оценки/варианты, настройки, клавиатура; сегмент четырёх режимов; в режиме «Упражнения» монтирует `ExerciseFlow` (счётчики и настройки скрыты, офлайн — блок «Упражнения офлайн недоступны»); `useActivityTime('cards')` пишет время в модуль `cards` |
 | `apps/frontend/app/components/cards/` | `ReviewCard` (`contextOnFront` — контекст при скрытом обороте), `RatingButtons` (вариант «предложение модели предвыбрано»), `ChoiceOptions`, `ProductionAnswer` (поле ответа + разбор), `SettingsPanel` |
-| `apps/frontend/app/composables/useCardsMode.ts` | Режим в cookie `cards-mode` (`self` / `choice` / `production`); `CARDS_MODE_OPTIONS` — подписи и иконки сегмента (их же берёт витрина `/design`) |
+| `apps/frontend/app/components/exercises/ExerciseFlow.vue` | Поток режима «Упражнения» (D32, шаг 10.1): дневной набор на примитивах `mask`/`choice`/`typing`/`order` — две фазы, один `POST /attempt`, клавиатура (`docs/areas/exercises.md`) |
+| `apps/frontend/app/composables/useCardsMode.ts` | Режим в cookie `cards-mode` (`self` / `choice` / `production` / `exercises`, взаимоисключающие); `CARDS_MODE_OPTIONS` — подписи и иконки сегмента (их же берёт витрина `/design`) |
 | `apps/frontend/app/utils/cards.ts` | Типы ответов API (`ProductionGrade`, `ProductionErrorHit`) + подписи/роли кнопок оценок, `cardFront`/`cardBack`, `closenessLabel`/`closenessColor`, `REVIEW_ANSWER_MAX` (2000) |
-| `e2e/tests/cards-srs.spec.ts` | 4 кейса: API-жизненный цикл, настройки, UI-экран, сегмент режима (три кнопки, cookie `cards-mode`) |
+| `e2e/tests/cards-srs.spec.ts` | 4 кейса: API-жизненный цикл, настройки, UI-экран, сегмент режима (четыре кнопки, cookie `cards-mode`) |
 | `e2e/tests/cards-production.spec.ts` | 9 API-кейсов продукции (оценка смысла, лимит, `llm_rating`, ошибки в журнале); 3 из них — только с фейковым LLM |
 | `e2e/tests/cards-production-ui.spec.ts` | 4 UI-кейса режима «Своими словами» на `page.route`-стабах: проверка → разбор → одна запись оценки, переоценка, лимит, деградация (клавиатура поля — в первом кейсе) |
 | `e2e/tests/cards-offline.spec.ts` | 3 API-кейса (снимок, пачка: идемпотентность/порядок/`skipped`) + 2 UI (экран без сети, оболочка SW) |
@@ -242,7 +242,8 @@ enqueue(...)` остаётся страховкой и дублей не дас�
 | Режим `self` | «Показать ответ» → оборот с переводом и контекстом → 4 кнопки `Again/Hard/Good/Easy` с интервалами |
 | Режим `choice` | 4 варианта перевода → верно = `good`, неверно = `again` + показ правильного, затем «Далее» |
 | Режим `production` (D26) | Слово и контекст-предложение (оборот скрыт) → `UTextarea` «Ваше определение своими словами» (≤2000, счётчик) → «Проверить» (`POST /api/reviews/production`) → блок разбора: близость словами, `feedback`, ошибки «тема · как было → как надо» (подписи — `GET /api/progress/topics`) → `CardsRatingButtons` с предвыбранным предложением модели («Подтвердить: Good») и тремя остальными → `POST /api/reviews` с `mode='production'`, `answer` и `llmRating` (только если владелец переоценил) |
-| Переключатель режима | Сегмент из трёх кнопок («Самооценка / С выбором / Своими словами», `role="group"` + `aria-pressed`), cookie `cards-mode`, SSR без мигания |
+| Переключатель режима | Сегмент из четырёх кнопок («Самооценка / С выбором / Своими словами / Упражнения», `role="group"` + `aria-pressed`), cookie `cards-mode`, SSR рисует выбранный режим сразу |
+| Режим `exercises` (D32, 10.1) | Дневной набор упражнений (перенесён из `/exercises`): `ExerciseFlow.vue` — задания по одному, разбор и итог, один `POST /api/exercises/attempt`, клавиатура `1..4`/`Enter`/`Backspace`; счётчики и настройки карточек скрыты, очередь карточек не запрашивается; устройство потока — `docs/areas/exercises.md` |
 | Лимит продукции | `productionRemaining === 0` → вместо поля объяснение «Продуктивных повторов на сегодня не осталось — N из N» (при `productionPerDay = 0` — «выключены в настройках») и кнопки «К самооценке» / «С выбором ответа»; `429 production_limit` в том же блоке (а не «ошибка сервера»), счётчики обновляются |
 | Деградация модели | `503`/`llm_unavailable` → `UAlert` «Репетитор сейчас недоступен» + «К самооценке»; текст ответа остаётся в поле, отправка повторяется; узнавание работает |
 | Лимит новых | `USlideover` «Новых в день» → `PATCH /api/settings`, после сохранения очередь перезапрашивается |
@@ -250,7 +251,7 @@ enqueue(...)` остаётся страховкой и дублей не дас�
 | Загрузка | Скелетоны формы карточки — только на первой загрузке |
 | Ошибка очереди | `UAlert role="alert"` + «Повторить» |
 | Ошибка ответа | `role="alert"` + «Повторить»; ошибка привязана к карточке (id, оценка, режим), карточка возвращается в очередь в том же виде |
-| Офлайн | баннер «Оценки сохранятся и отправятся, когда появится связь», «N оценок ждут связи», «Сначала откройте повторение с интернетом — офлайн-снимка ещё нет», «Оценки не отправились» + «Отправить снова» (`docs/areas/cards-offline.md`) |
+| Офлайн | баннер «Оценки сохранятся и отправятся, когда появится связь», «N оценок ждут связи», «Сначала откройте повторение с интернетом — офлайн-снимка ещё нет», «Оценки не отправились» + «Отправить снова» (`docs/areas/cards-offline.md`); в режиме `exercises` — блок «Упражнения офлайн недоступны» + «К самооценке» |
 | Продукция офлайн | вместо поля — «Своими словами офлайн недоступно» + «К самооценке» / «С выбором ответа» |
 
 - Клавиатура (`defineShortcuts`, `layoutIndependent`): `Space`/`Enter` — показать
@@ -271,10 +272,9 @@ enqueue(...)` остаётся страховкой и дублей не дас�
   После успешной записи очередь перезапрашивается (счётчики дня — с сервера).
 - В режиме `choice` вопрос всегда «слово → перевод» — **для обоих направлений**
   (`cardFront` не используется), карточка без `choices` остаётся в самооценке.
-- Витрина `/design` — блок «Карточки повторения» (лицо/оборот, кнопки оценок, варианты)
-  в двух темах; тема `USwitch` — в `app/app.config.ts` (правила — `DESIGN.md`). Витрина
-  показывает и продукцию: `ProductionAnswer` с готовым разбором, кнопки с предвыбранным
-  предложением модели и сегмент из трёх режимов (запросов с витрины нет).
+- Витрина `/design` — блоки «Карточки повторения» (лицо/оборот, кнопки оценок, варианты,
+  продукция и сегмент из четырёх режимов) и «Упражнения» (образцы режима `exercises`,
+  демо-рендереры); запросов с витрины нет. Тема `USwitch` — в `app/app.config.ts` (`DESIGN.md`).
 
 ## Ограничения и осознанные упрощения
 
@@ -295,6 +295,6 @@ enqueue(...)` остаётся страховкой и дублей не дас�
 
 ## Тесты
 
-`cards-srs` — узнавание и сегмент режима; `cards-production` — продукция (9 API-кейсов,
+`cards-srs` — узнавание и сегмент режима (4 кнопки/cookie); `cards-production` — продукция (9 API-кейсов,
 три — только с фейковым LLM); `cards-production-ui` — экран «Своими словами» (4 кейса
 на `page.route`-стабах); `cards-offline` — снимок, пачка и офлайн-экран. Запуск — `docs/testing.md`.

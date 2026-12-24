@@ -37,27 +37,37 @@ import {
 /**
  * /cards — экран повторения.
  *
- * Что здесь происходит: одна карточка за раз, и три режима ответа (`DESIGN.md`,
+ * Что здесь происходит: одна карточка за раз, и четыре режима ответа (`DESIGN.md`,
  * `useCardsMode`):
  *  - «Самооценка» — «Показать ответ», затем четыре кнопки с интервалами FSRS;
  *  - «С выбором» — четыре варианта перевода;
  *  - «Своими словами» (продукция, D26) — владелец пишет определение слова,
  *    модель `POST /api/reviews/production` предлагает оценку по смыслу вместе с
  *    близостью, обратной связью и ошибками, а итоговую оценку ставит он сам
- *    (`POST /api/reviews` с `mode = 'production'`).
+ *    (`POST /api/reviews` с `mode = 'production'`);
+ *  - «Упражнения» (D32, шаг 10.1) — вместо карточек дневной набор заданий на
+ *    примитивах `mask`/`choice`/`typing`/`order` (`components/exercises/ExerciseFlow.vue`):
+ *    задания по одному, разбор с эталонами и итог. Набор собирает и проверяет
+ *    сервер (`GET /api/exercises/daily`, `POST /api/exercises/attempt`), поэтому
+ *    счётчики и настройки дня в этом режиме скрыты (они про карточки), а офлайн
+ *    он недоступен честно: вместо потока — объяснение и возврат к «Самооценке».
  *
  * Оценку применяет сервер, интервалы и счётчики дня тоже приходят с сервера:
  * клиент ничего не считает про FSRS и не форматирует даты (иначе SSR/браузер
  * разойдутся, `DESIGN.md` §8).
  *
- * Офлайн (D23). Без сети экран продолжает работать узнаванием: очередь берётся из
+ * Офлайн (D23) — про режимы карточек (`self`/`choice`). Без сети экран
+ * продолжает работать узнаванием: очередь берётся из
  * снимка в IndexedDB (`GET /api/cards/snapshot` сохраняется при каждом успешном
  * онлайн-ответе), оценки копятся в outbox и уходят пачкой
  * (`POST /api/reviews/batch`), когда появляется связь. Поэтому у экрана есть
  * второй источник очереди, но **не** второе состояние: `useAsyncData` сам решает,
  * отдать данные сервера или снимок (`data.source`), а `answeredIds` по-прежнему
  * только скрывает отвеченное. Продукция офлайн недоступна честно: её проверяет
- * модель, поэтому вместо поля — объяснение и возврат к узнаванию.
+ * модель, поэтому вместо поля — объяснение и возврат к узнаванию. Упражнения —
+ * тоже: задания собирает и проверяет сервер, поэтому в этом режиме без сети
+ * вместо потока — объяснение и кнопка «К самооценке»; очередь карточек в режиме
+ * упражнений вообще не запрашивается (снимок ей не нужен).
  *
  * Состояние экрана — из одного `useAsyncData` (без копий в `ref` + `watch`):
  * `answeredIds` хранит только «что оценено в этой сессии», поэтому карточка
@@ -105,7 +115,7 @@ const isOffline = computed(() => online.value === false);
 // без сети (`useAsyncData` ниже).
 
 /**
- * Режимы повторения — один выбор из трёх, а не два свитча.
+ * Режимы повторения — один выбор из четырёх, а не два свитча.
  *
  * `DESIGN.md` §5: сегмент из кнопок-пилюль (зона ≥ 36×36, `size="lg"`),
  * выбранный — `soft`, остальные — `outline` (тот же паттерн, что у режима
@@ -114,6 +124,15 @@ const isOffline = computed(() => online.value === false);
  * Подписи и иконки — `CARDS_MODE_OPTIONS` (тот же список на витрине `/design`).
  */
 const modeOptions = CARDS_MODE_OPTIONS;
+
+/** Режим «Упражнения» (D32, шаг 10.1): дневной набор вместо карточек. */
+const exercisesMode = computed(() => mode.value === 'exercises');
+
+/**
+ * Упражнения офлайн недоступны: набор собирает и проверяет сервер. Не «тихо
+ * деградируем» в самооценку — объясняем и предлагаем вернуться к ней.
+ */
+const exercisesOffline = computed(() => exercisesMode.value && isOffline.value);
 
 /**
  * Обрыв сети (а не ответ сервера с ошибкой): у `$fetch` в этом случае нет
@@ -211,6 +230,10 @@ const { data, status, refresh, error: fetchError } = await useAsyncData<CardsQue
     }
   },
   {
+    // В режиме «Упражнения» очередь карточек не нужна: экран показывает поток
+    // заданий, а лишний `GET /cards/queue` (и запись снимка) в этом режиме —
+    // работа впустую. Вернулись к карточкам — `watch(mode)` догрузит очередь.
+    immediate: mode.value !== 'exercises',
     default: (): CardsQueue => ({
       due: 0,
       newTotal: 0,
@@ -570,6 +593,11 @@ watch(
  * модели и вернуться.
  */
 watch(mode, () => {
+  // Вернулись из «Упражнений» в режим карточек: в упражнениях очередь не
+  // запрашивалась (`immediate` выключен), поэтому догружаем её — иначе экран
+  // показал бы пустоту вместо карточек.
+  if (!exercisesMode.value && status.value !== 'success') void refresh();
+
   if (reviewError.value) return;
   revealed.value = false;
   grade.value = null;
@@ -1003,10 +1031,19 @@ async function reload(): Promise<void> {
  *     сервис-воркера со старой очередью, а снимок в IndexedDB свежее;
  *  3) с сетью — отправить накопленное (открытие экрана — один из моментов
  *     отправки; backoff при сбое `useReviewOutbox` берёт на себя).
+ *
+ * В режиме «Упражнения» офлайн-механика карточек не работает: очередь не
+ * запрашивалась (`immediate` выключен), снимок не нужен, а накопленное из
+ * прошлых офлайн-оценок всё равно досылаем (оно про карточки).
  */
 onMounted(async () => {
   clientReady.value = true;
   await refreshPending();
+
+  if (exercisesMode.value) {
+    await flush();
+    return;
+  }
 
   if (isOffline.value) {
     await refresh();
@@ -1018,8 +1055,8 @@ onMounted(async () => {
   // пришла клиентским запросом (`refresh`, переход по SPA), снимок уже записан
   // обработчиком; офлайн-ветку (`snapshot`/`missing`) и ошибку загрузки
   // `shouldCacheSnapshot` отсекает.
-  const loaded = data.value;
-  if (loaded && shouldCacheSnapshot()) await cacheSnapshot(loaded);
+  const queueData = data.value;
+  if (queueData && shouldCacheSnapshot()) await cacheSnapshot(queueData);
 
   await flush();
 });
@@ -1034,10 +1071,17 @@ onMounted(async () => {
  * открытой (критерий 13 задачи `03_theme_profiles_server`). Пока закрывать
  * нечего, `Esc` остаётся им (шорткат самой оболочки в `layouts/app.vue` тоже
  * условный — только на открытый drawer).
+ *
+ * В режиме «Упражнения» шорткаты страницы выключены совсем: у потока заданий
+ * свои (`components/exercises/ExerciseFlow.vue` — `1..4`, `Enter`, `Backspace`), а
+ * `defineShortcuts` не делит клавиши между двумя экземплярами — оба сработали бы
+ * разом и оценка карточки «съела» бы выбор варианта.
  */
 type CardsShortcuts = Record<string, (() => void) | { handler: () => void }>;
 
 const shortcuts = computed<CardsShortcuts>(() => {
+  if (exercisesMode.value) return {};
+
   const config: CardsShortcuts = {
     space: () => primaryAction(),
     enter: () => primaryAction(),
@@ -1065,8 +1109,9 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
   <div class="w-full space-y-4">
     <h1 class="sr-only">Карточки</h1>
 
-    <!-- Счётчики дня -->
-    <div class="grid grid-cols-3 gap-2 sm:gap-3">
+    <!-- Счётчики дня, прогресс дня и пометка сети — про карточки: в режиме
+         «Упражнения» они бы спорили с прогрессом по заданиям, поэтому скрыты. -->
+    <div v-if="!exercisesMode" class="grid grid-cols-3 gap-2 sm:gap-3">
       <div class="rounded-xl border border-default bg-elevated/60 p-3 text-center sm:p-4">
         <p class="text-xs text-muted">К повторению</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counters.due }}</p>
@@ -1081,7 +1126,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </div>
     </div>
 
-    <div class="space-y-1">
+    <div v-if="!exercisesMode" class="space-y-1">
       <div class="flex items-center justify-between text-xs text-muted">
         <span>Прогресс дня</span>
         <span>{{ dayProgress }}%</span>
@@ -1092,7 +1137,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
     <!-- Состояние сети: офлайн говорит, что оценки не потеряются, а «ждут
          связи» — что накопленное уже лежит в очереди, а не пропало. -->
     <UAlert
-      v-if="offlineNotice"
+      v-if="!exercisesMode && offlineNotice"
       :color="offlineNotice.color"
       variant="soft"
       :icon="offlineNotice.icon"
@@ -1117,7 +1162,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
     <!-- Режим повторения и настройки -->
     <div class="flex flex-wrap items-center gap-3">
       <!-- Сегмент режима: `role="group"` + `aria-pressed` — это один выбор из
-           трёх, а не три независимых переключателя. Кнопки-пилюли `size="lg"`
+           четырёх, а не четыре независимых переключателя. Кнопки-пилюли `size="lg"`
            (`DESIGN.md` §4/§5: зона ≥ 36×36, радиус — только из `app.config.ts`),
            выбранный — `soft`, остальные — `outline` (тот же вид, что у режима
            занятия на `/settings`). Свитчей два не делаем: они могли бы быть
@@ -1139,6 +1184,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </div>
 
       <UButton
+        v-if="!exercisesMode"
         icon="i-lucide-settings-2"
         color="neutral"
         variant="outline"
@@ -1150,6 +1196,36 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </UButton>
     </div>
 
+    <!-- Режим «Упражнения» (D32, шаг 10.1): дневной набор на примитивах вместо
+         карточек. Без сети он недоступен честно — задания собирает и проверяет
+         сервер, поэтому вместо потока объяснение и возврат к «Самооценке». -->
+    <template v-if="exercisesMode">
+      <div v-if="exercisesOffline" class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-base font-medium text-highlighted">Упражнения офлайн недоступны</p>
+        <p class="text-sm text-muted">
+          Задания собирает и проверяет сервер — для этого нужна связь. Самооценка и выбор
+          работают офлайн: оценки сохранятся и отправятся, когда появится связь.
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            size="lg"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-eye"
+            @click="setMode('self')"
+          >
+            К самооценке
+          </UButton>
+        </div>
+      </div>
+
+      <!-- Ссылка «К карточкам» в итоге набора здесь не нужна: мы уже в «Карточках»,
+           режим переключается сегментом выше. -->
+      <ExercisesExerciseFlow v-else :show-cards-link="false" />
+    </template>
+
+    <!-- Карточки: три режима повторения (самооценка, выбор, продукция) -->
+    <template v-else>
     <!-- Действие алерта — нейтральное и `lg`: soft-кнопка внутри soft-алерта
          складывала две полупрозрачные подложки и давала 4.07:1 на «Повторить»
          (ниже AA), а размер 80×24 не проходил тап-таргет (`DESIGN.md` §5). -->
@@ -1427,7 +1503,11 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
       </div>
     </UCard>
 
+    </template>
+
+    <!-- Настройки — про лимит карточек: в режиме упражнений панель не нужна. -->
     <CardsSettingsPanel
+      v-if="!exercisesMode"
       v-model:open="settingsOpen"
       :new-per-day="counters.newPerDay"
       @saved="onSettingsSaved"
