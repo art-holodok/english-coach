@@ -4,9 +4,9 @@
 
 ## Todo
 <!-- готовые к реализации задачи, порядок — сверху вниз -->
-<!-- Этап 9 закрыт 2026-12-24; этап 10: 10.1 закрыт 2026-12-24 (e2e 209 passed / 0 failed / 4 skipped). -->
+<!-- Этап 9 закрыт 2026-12-24; этап 10: 10.1 и 10.2 закрыты и выложены 2026-12-24 (e2e 232 passed / 0 failed / 5 skipped), следующий — 10.3 (конструктор). -->
 
-1. [10.2b_textbook_exercises_ui.md](todo/10.2b_textbook_exercises_ui.md) — этап 10.2b (D32): экран `/exercises` — библиотека, загрузка текста с разбором, прохождение с пропусками (ввод и банк слов drag/тап), разбор и итог
+1. [10.3_scenario_constructor.md](todo/10.3_scenario_constructor.md) — этап 10.3 (D32): конструктор сценария по описанию словами — модель собирает черновик (bank_fill → chunk_pick → chunk_gap), проверка точная + семантическая через LLM, результаты в карточки/ошибки/профиль, экран конструктора и прохождения
 
 <!-- Этап 10 (после 8–9): «Упражнения» — интерактивные учебниковые + конструктор (D32). -->
 <!-- Этап 11 (черновик, видение владельца): «Контент и навыки из внешних источников» — подборки статей/подкастов под уровень, проверка понимания, обсуждение; см. docs/tutor/40-scope.md. -->
@@ -22,6 +22,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [10.2b_textbook_exercises_ui.md](done/10.2b_textbook_exercises_ui.md) — этап 10.2b (D32): экран `/exercises` — библиотека, `/exercises/new` (вставка текста → разбор моделью → предпросмотр с эталонами → сохранение), `/exercises/:id` (прохождение: ввод в пропуски и банк слов drag/тап, разбор, итог, повтор с тем же `attemptId`), секция на `/design`; design-tester PASS, полный e2e 232 passed / 0 failed / 5 skipped, выложено на прод (2026-12-24)
 
 - [10.2a_textbook_exercises_backend.md](done/10.2a_textbook_exercises_backend.md) — этап 10.2a (D32): бэкенд учебниковых упражнений — модуль `textbook`, таблицы `textbook_exercises`/`textbook_attempts` (миграция `AddTextbookExercises`), `/api/textbook-exercises/*` (`parse` через LLM purpose `textbook_parse`, CRUD, `attempt` с проверкой/идемпотентностью), +2 балла в «План»; e2e `textbook-exercises` (13 passed / 1 skipped), затронутые спеки 58 passed / 0 failed / 5 skipped (2026-12-24)
 
