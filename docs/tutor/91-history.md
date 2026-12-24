@@ -9,6 +9,20 @@
 
 ---
 
+> До этого, 2026-12-24 — **этап 10, шаг 10.1 закрыт (D32); на прод выложено 2026-12-24**.
+> Дневной набор упражнений (`mask`/`choice`/`typing`/`order`) переехал в «Карточки»
+> четвёртым режимом `exercises` (`components/exercises/ExerciseFlow.vue`, сегмент режимов
+> на `/cards`; счётчики и настройки карточек в этом режиме скрыты, очередь не запрашивается);
+> `/exercises` — заглушка «Учебниковые упражнения» под 10.2 (`areas/exercises.md`, `areas/cards.md`).
+> Приёмка вида `design-tester` — PASS: 0 ошибок консоли/запросов, 0 critical/serious a11y,
+> `overflowX` 0 на `/cards` в режиме упражнений и на `/exercises`; эталоны `cards-1440-light`
+> и `design-1440-light` пересозданы. e2e: `exercises-ui` — 9 кейсов, `cards-srs` — 4 кнопки
+> режима; попутно починены ожидание скелетонов `aria-busy` в `design-surfaces` и локатор
+> в `exercises-ui`. Полный прогон `npm run test:e2e` — **209 passed / 0 failed / 4 skipped**
+> (13.5 мин; skipped — `wired`-ветки без модели: `planner-plan`, `essays`,
+> `cards-production`, `reader-translation`). Выкладка 10.1 на прод — rsync + `compose up -d --build`
+> (2026-12-24).
+>
 > До этого, 2026-12-24 — **этап 9 «Бэкапы + e2e» закрыт; прод обновлён 2026-12-24**.
 > Внешний слой бэкапа — restic 0.18.0 на `pi-agent` (`scripts/backup-restic.sh`, cron `30 4 * * *`,
 > retention 14 дней / 8 недель / 12 месяцев + `prune`) и ежемесячный тест восстановления
@@ -268,25 +282,3 @@
 > Доки: `DESIGN.md` §2/§3/§6.1/§8, `areas/frontend-structure.md`, `areas/chat.md`, `testing.md`.
 > Код: `apps/frontend/app/assets/css/main.css`, `apps/frontend/app/components/chat/ProfileForm.vue`,
 > `e2e/tests/{settings,chat-sessions-profile}.spec.ts`.
-
-> До этого, 2026-12-13 — **на прод выложены все правки 12 декабря, модель общения на проде
-> переключена, список моделей почищен**. Выложено по процедуре `70-runbook.md` §8
-> (`rsync` + `docker compose up -d --build`, без git на сервере): в проде теперь быстрый уход
-> с `429`, кулдаун модели 60 с, чистый каталог, а также настройки (модель общения в «Занятиях»,
-> типографика, сводка вида), шапка с названием 16px и форма частых ошибок без обязательного
-> примера. В `docker/env` на сервере (копия `env.bak.20261213-090227`) `LLM_MODELS` приведён
-> к рабочим моделям: `nvidia/nemotron-3.5-super-vl:free`, `nemotron-3.5-lightning`, `nemotron-3-ultra-550b-a55b`,
-> затем gemma запасом; `meta/muse-ember-1.1:free` убран. В `/settings` на проде модель общения
-> была `google/gemma-4-31b-it:free` (429 у провайдера) — переключена на
-> `nvidia/nemotron-3.5-super-vl:free` (`brain` уже был такой). Живая проверка после выкладки:
-> `GET /api/llm/health` — `ok: true` (super-vl 2417 мс, lightning 371 мс, ultra 698 мс; обе gemma — `ok: false`/429),
-> реплика в занятии — `model=nvidia/nemotron-3.5-super-vl:free status=ok ms=1368` против 5,4–6,4 с
-> до выкладки; домен `/healthz` и `/login` — 200, контейнеры `healthy`, миграции 13/13,
-> `ui:check:prod` — 2/2 без ошибок, `design:check:prod` — 0 критичных a11y (18 конфигураций;
-> 6 «проблем» — известные замечания витрины `/design` и декоративные круги за экраном).
-> Побочно: локальный стенд разработки живёт без ключа OpenRouter (`apps/backend/.env`,
-> `OPENROUTER_API_KEY=`), поэтому занятия на нём падают сразу — это конфигурация стенда, не код;
-> старый `LLM_MODELS` в этом файле (llama-3.3-70b/gemma-2-9b/qwen-2.5-72b) — все три `404` у провайдера.
-> Следующая пачка задач заведена в `tasks/index.md` (этапы 4–6: продуктивное повторение,
-> офлайн-повторения, сочинения). Контраст плейсхолдеров и `Esc` в подсказках тем
-> (`01_placeholders_contrast_and_esc`) — сделаны, см. блок выше.
