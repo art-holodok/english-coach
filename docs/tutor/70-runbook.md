@@ -25,10 +25,10 @@
 | Код | `/srv/tutor` (rsync рабочей копии, `.git` на сервер не переносится) |
 | Секреты | `/srv/tutor/docker/env` (600): `DUCKDNS_TOKEN`, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `ADMIN_PASSWORD`, `LLM_PROXY_URL` |
 | Docker | 29.10.1, compose v5.8.0, overlayfs, cgroup v2/systemd → Q5 закрыт |
-| Пакеты хоста | git, curl, rsync, sqlite3, jq, less, htop |
+| Пакеты хоста | git, curl, rsync, sqlite3, jq, less, htop, restic 0.18.0 |
 | Стек | `english-tutor-caddy/frontend/backend` — все `healthy`, `restart: unless-stopped` |
 | Сертификат | Let's Encrypt **DNS-01** (DuckDNS), выпущен 2026-11-26 14:14 UTC, действует до 2027-02-24 |
-| Бэкап | `scripts/backup-sqlite.sh` (`integrity_check` = ok, восстановление проверено), cron `15 4 * * *`, ротация 14 дней |
+| Бэкап | SQLite-копии (`scripts/backup-sqlite.sh`, cron `15 4 * * *`) + restic по SFTP на `pi-agent` (`scripts/backup-restic.sh`, cron `30 4 * * *`); тест восстановления — `scripts/restore-test.sh` (`0 5 1 * *`). Параметры и процедуры — §5–§6 |
 | ZeroTier | 1.16.2, узел **`2287d3a154`**, сеть `8d1c…994f` (Private), интерфейс `ztu7tixm5v`, ZT-IP **`10.36.28.40/24`** |
 | A-запись | `en-coach.duckdns.org` → **`10.36.28.40`** (ZT-IP) |
 | Устройства (ZT) | Mac `8233efe0b8` → `10.36.28.84`; Pixel 7 `6db69a6b2d` → `10.36.28.89` |
@@ -164,35 +164,28 @@ docker compose --env-file env -f compose.tutor.yml logs -f caddy | head -50
 | Бэкап | `cd /srv/tutor && ./scripts/backup-sqlite.sh` | `OK: tutor-*.sqlite.gz`, `integrity_check` = ok |
 | Восстановление | см. §6 | данные на месте |
 
-## 5. Cron: бэкап
+## 5. Cron: бэкапы
 
 ```bash
-crontab -e
-# каждый день в 04:15 UTC
 15 4 * * * cd /srv/tutor && ./scripts/backup-sqlite.sh >> docker/volumes/backups/backup.log 2>&1
+30 4 * * * cd /srv/tutor && ./scripts/backup-restic.sh >> docker/volumes/backups/restic.log 2>&1
+0 5 1 * *  cd /srv/tutor && ./scripts/restore-test.sh >> docker/volumes/backups/restore-test.log 2>&1
 ```
 
-Ротация — 14 дней внутри `backup-sqlite.sh`; внешний слой (restic на USB-диск / папку хоста Proxmox) добавляется на этапе 9.
+| Слой | Что делает | Куда |
+|---|---|---|
+| Локальный | `backup-sqlite.sh`: `sqlite3 .backup` → `tutor-*.sqlite.gz`, ротация 14 дней | `docker/volumes/backups` (тот же диск, что и БД) |
+| Внешний (этап 9) | `backup-restic.sh`: restic 0.18.0 по SFTP, шифрованный репозиторий, retention 14 дней / 8 недель / 12 месяцев + `prune` | `pi-agent` (второй LXC, другой диск): `sftp:piagent@192.168.9.155:/home/piagent/backups/tutor-restic` |
 
-Бэкапится **только SQLite**. Файлы книг читалки лежат в `/data/books` (тот же том `volumes/data`, `BOOKS_DIR` по умолчанию) и в бэкап не входят: текст глав хранится в БД (`book_chapters`), поэтому для чтения бэкапа базы достаточно, а оригиналы EPUB/FB2 при переезде копируются вместе с `volumes/data` (см. `docs/areas/books.md`). Словарь читалки — артефакт сборки (`dict:fetch`), в бэкап не нужен.
+Restic: конфиг `/root/.tutor-backup/restic.env`, пароль `/root/.tutor-backup/restic-password` (копия рядом с репозиторием на `pi-agent`, 600), ключ `/root/.ssh/id_restic_backup` — в `authorized_keys` на `pi-agent` ограничен: `restrict,from="192.168.9.165,10.36.28.40",command="/usr/lib/openssh/sftp-server"`. В снимок входят `docker/volumes/backups`, `docker/volumes/data/uploads` (живой `tutor.sqlite*` исключён) и `docker/env`. `restic init` — автоматически при первом запуске; сменить цель (USB/папка хоста) — `RESTIC_REPOSITORY` в `restic.env`. Проверено 2026-12-24: снимок 18 файлов / 249.7 KiB, репозиторий 1.3M.
+
+Файлы книг читалки (`/data/books`, тот же том `volumes/data`, `BOOKS_DIR`) в бэкап не входят: текст глав — в БД (`book_chapters`), оригиналы EPUB/FB2 переносятся с `volumes/data` (`docs/areas/books.md`). Словарь читалки — артефакт сборки (`dict:fetch`), в бэкап не нужен.
 
 ## 6. Тест восстановления (раз в месяц, обязательно)
 
-```bash
-cd /srv/tutor/docker
-LAST=$(ls -1t volumes/backups/tutor-*.sqlite.gz | head -1)
-gunzip -c "$LAST" > /tmp/restore.sqlite
-docker compose -f compose.tutor.yml exec -T backend sqlite3 /backups/../data/../../tmp/restore.sqlite "PRAGMA integrity_check;"
-```
+На сервере: `cd /srv/tutor && ./scripts/restore-test.sh` (cron `0 5 1 * *`). Скрипт забирает последний restic-снимок во временный каталог, находит свежий `tutor-*.sqlite.gz`, распаковывает, проверяет `PRAGMA integrity_check` и счётчики ключевых таблиц (`lexemes`, `cards`, `reviews`, `essays`, `error_events`, `migrations`), поднимает временный backend на чистом томе (`--network none`, порт не публикуется) и ждёт `GET /api/health`; за собой чистит. Успех — `OK: восстановление из внешнего бэкапа проверено`, лог — `docker/volumes/backups/restore-test.log`.
 
-Проще и надёжнее — восстановить в отдельный контейнер/каталог и сравнить количество строк в ключевых таблицах:
-
-```bash
-docker run --rm -v /tmp:/t -v $PWD/volumes/backups:/b alpine sh -c \
-  'apk add -q sqlite && sqlite3 /t/restore.sqlite "SELECT count(*) FROM lexemes;"'
-```
-
-Отсутствие `lexemes` до выкладки читалки, часть 2 — нормально; после неё таблица есть (миграция `AddLexemes`), и запрос выше вернёт число слов. Главное — база открывается и `integrity_check` = ok.
+Проверено вживую 2026-12-24 (снимок `dd83c1b1`): `integrity_check=ok`, `migrations=16`, `error_events=12`, `/api/health` на чистом томе — `{"status":"ok"}`.
 
 ## 7. Типовые проблемы
 
@@ -234,6 +227,8 @@ rsync -az --delete --exclude .git --exclude node_modules --exclude docker/env \
   -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
 ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
+
+**Выкладка 2026-12-24** (этапы 6–9 целиком: сочинения, упражнения на чанках, план 8.1/8.2/8.3, чтение в плане, приоритеты навыков, бэкапы restic): миграции `AddExercises`, `AddPlanner`, `AddReadingEvents` накатились (всего 16, последняя `AddReadingEvents`), контейнеры `healthy`, `/healthz` = `ok`. Если сборка зависает с ошибкой buildkit `only one connection allowed` — помогает перезапуск команды с `setsid nohup docker compose --env-file env -f compose.tutor.yml up -d --build >/tmp/deploy-build.log 2>&1 &` (результат — в `/tmp/deploy-build.log`).
 
 Почему именно так: `--delete` синхронизирует удаления, поэтому исключения обязательны — `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать, они живут только на сервере; `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, они собираются в образе; `.git` не переносится сознательно — сервер только рантайм, история версий в репозитории разработчика.
 

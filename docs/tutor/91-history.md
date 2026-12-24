@@ -9,6 +9,39 @@
 
 ---
 
+> До этого, 2026-12-21 — **приоритеты навыков в «Плане»** (`plan_skill_priorities`, D35):
+> в анкете `settings.planner.plan` поле `focus` удалено, вместо него `skills`:
+> `vocabulary|grammar|speaking|writing|reading|listening`, каждое целое `0..10` (0 — «не сейчас»,
+> 10 — «очень хочу»), санитизация при чтении (битое → 0, старый `focus` игнорируется, миграция не
+> нужна); `PATCH /api/planner/plan` — `skills` частично, `400` с русскими сообщениями, старый
+> `focus` whitelist’ом → `200` и игнор. Микс из приоритетов — чистая `skillsToMix` (доля = балл /
+> сумма измеримых; `vocabulary→cards`, `grammar→exercises`, `speaking→chat`, `writing→essays`,
+> `reading→reading`; **у `listening` модуля нет** — в микс не входит; сумма 0 → нули), округление
+> наибольшими остатками вынесено в `allocateShares` (общее с `normalizeProposalMix`);
+> `prioritySkills` (топ-2, включая аудирование) — для `planGoalLine`. `propose` получает все 6
+> навыков + «Доли по приоритетам»; контракт ответа не менялся. `skills` **не затирают** цель
+> (`settings.mix`), цель меняет только `PATCH /api/planner/goal`. Фронт: новый
+> `components/plan/SkillsPanel.vue` («Приоритеты», степпер −/+ 36×36, aria), `PlanSurvey.vue` —
+> приоритеты вместо «Что важнее», `GoalForm.vue` — ручной ввод баллов и долей убран, цель
+> показывается «Сегодня N % от цели дня» + `UProgress`, кнопки «Полегче»/«Амбициознее» (±20 %),
+> `ProposalCard.vue` — без «Интенсивности в день»; `/design` обновлена. e2e: `planner-plan.spec.ts`
+> и `planner-ui.spec.ts` переписаны (`helpers/fake-llm.ts` — `FakeLlmHit.text`); прогон 4 спек —
+> 40 passed / 4 skipped (модельные ветки propose — с `LLM_BASE_URL=http://127.0.0.1:4010/v1`),
+> `tsc`/`vue-tsc` чистые. Детали — `areas/planner.md`.
+>
+> До этого, 2026-12-21 — **чтение в «Плане»** (`plan_reading_activity`, модуль `reading`):
+> `PLANNER_MODULES` = 6 (`reading` — дочитанная глава = 2 балла из журнала `reading_events`,
+> миграция `1797500000000-AddReadingEvents`, пишет `BooksService.saveProgress` при переходе главы
+> вперёд), `PLANNER_MIX_MODULES` = 5 (с чтением), `useActivityTime('reading')` на `/reading/:id`,
+> `POST /api/planner/time` принимает `reading`; демо `/design` обновлено; e2e `planner`/
+> `planner-plan`/`planner-ui` расширены — 35 passed / 0 failed / 3 skipped.
+>
+> До этого, 2026-12-16 — **этап 8.2 «Репетитор-планировщик»** (`08.2_planner_tutor`, D34):
+> анкета `settings.planner.plan`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose`
+> (только черновик), `drift` в `/stats`, строка о цели в промпте (`planGoalLine`), UI на `/plan`.
+> Ранее (2026-12-14): этап 8.1 (`08.1_planner_activity`, D33), решение D32, экран упражнений
+> (`07_exercises_screen_ui`) — в `areas/*`, `10-decisions.md` и в `90-state.md`.
+>
 > До этого, 2026-12-14 — **этап 8.1 «Планировщик»: интенсивность и время, цель, экран `/plan`**
 > (`08.1_planner_activity`, D33). Интенсивность (баллы усилия) сервер считает из уже
 > существующих таблиц модулей (`planner/planner.intensity.ts`: карточка `self`/`choice` 1,
