@@ -126,6 +126,24 @@ async function waitForHydration(page: Page) {
   await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as any)?.__vue_app__));
 }
 
+/**
+ * Ждём, пока экран перестанет быть «в скелетонах» и догрузит таблицы.
+ *
+ * `USkeleton` размечается `role="alert" aria-busy="true"`, а `UTable` на время
+ * загрузки вешает `aria-busy="true"` на `<table>`. Ждать нужно и гидрацию
+ * (иначе `ClientOnly` в `/admin` и `/admin/files` успевает перемонтировать
+ * карточку из fallback-скелетонов в таблицу уже после первых замеров), и
+ * окончание загрузки: `evaluateAll` по отсоединённому узлу возвращает пустые
+ * строки `getComputedStyle`, и проверка панели падает на "" вместо "28px".
+ */
+async function waitForScreenContent(page: Page) {
+  await waitForHydration(page);
+  await expect(
+    page.locator('main [aria-busy="true"]'),
+    'экран догрузился: скелетонов и загружающихся таблиц не осталось',
+  ).toHaveCount(0);
+}
+
 /** Вход через форму: httpOnly cookie от backend Playwright-контекст хранит сам. */
 async function loginInBrowser(page: Page) {
   await page.goto(`${BASE_URL}/login`);
@@ -624,6 +642,9 @@ uiDescribe('Поверхности: рабочие экраны держат т�
       await expect(page.getByRole('main'), `${label}: экран открылся`).toBeVisible({
         timeout: 25_000,
       });
+      // Сначала дожидаемся гидрации и конца загрузки: иначе панели/строки
+      // перемонтируются между `count()` и сбором computed-стилей.
+      await waitForScreenContent(page);
       // Мышь уводим в угол: иначе строка под курсором уже подсвечена, и фон
       // `.surface-row` не совпадёт с токеном.
       await page.mouse.move(0, 0);

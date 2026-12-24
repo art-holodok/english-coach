@@ -1,12 +1,18 @@
 import { test, expect } from '../fixtures';
 import type { Locator, Page } from '@playwright/test';
 
-// Экран упражнений `/exercises` — UI-часть задачи 07 (`tasks/todo/07_exercises_screen_ui.md`).
+// Режим «Упражнения» на `/cards` — UI-часть задачи 10.1
+// (`tasks/todo/10.1_primitive_exercises_to_cards.md`).
 //
-// Контракт ручек (`GET /api/exercises/daily`, `POST /api/exercises/attempt`) уже
-// покрыт `exercises.spec.ts` (API-стиль, живой backend). Здесь проверяется то,
-// что видит и делает владелец: прохождение дневного набора по одному заданию,
-// разбор с вердиктом и эталоном, итог, пустое состояние, клавиатура и телефон.
+// D32: дневной набор на примитивах `mask`/`choice`/`typing`/`order` — это
+// интерактивный способ повторения карточек, поэтому он живёт четвёртым режимом
+// в «Карточках» (`cards-mode=exercises`), а раздел `/exercises` остался честной
+// заглушкой под учебниковые упражнения (шаг 10.2). Контракт ручек
+// (`GET /api/exercises/daily`, `POST /api/exercises/attempt`) уже покрыт
+// `exercises.spec.ts` (API-стиль, живой backend). Здесь проверяется то, что
+// видит и делает владелец: прохождение набора по одному заданию, разбор с
+// вердиктом и эталоном, итог, пустое состояние, клавиатура, офлайн и телефон,
+// плюс заглушка `/exercises`.
 //
 // ПОЧЕМУ МОКИ (`page.route`). Набор дня собирается из словаря владельца по
 // рецептам и правильных ответов в заданиях не содержит (эталон приходит только
@@ -18,13 +24,13 @@ import type { Locator, Page } from '@playwright/test';
 // словаря, дневного лимита и порядка обхода рецептов.
 //
 // ГРАБЛЯ (та же, что в `cards-production-ui.spec.ts`). `page.route` видит
-// **только клиентские** запросы. Страница загружает набор в
-// `await useAsyncData('exercises-daily', …)`, поэтому при `page.goto('/exercises')`
-// запрос уходит с сервера Nuxt и стаб не применяется — экран показал бы
-// настоящий набор. Лечится клиентским переходом: поднимаемся на `/` (дашборд,
-// SSR) и заходим в раздел по ссылке рейла (на 390 рейл — drawer, его открывает
-// «бургер») — тогда `useAsyncData` выполняется в браузере и попадает в стаб.
-// Это и настоящий путь владельца, а не обход.
+// **только клиентские** запросы. Поток упражнений загружает набор в
+// `useAsyncData('exercises-daily', …)` и живёт только при `cards-mode=exercises`;
+// поэтому `page.goto('/cards')` с этой cookie отправил бы запрос с сервера Nuxt
+// (стаб не применился бы). Лечится клиентским путём владельца: поднимаемся на
+// `/` (дашборд, SSR), переходим по ссылке рейла в «Карточки» (клиентский
+// переход) и включаем сегмент «Упражнения» — тогда поток монтируется в браузере
+// и `GET /api/exercises/daily` попадает в стаб.
 //
 // `POST /api/exercises/attempt` на backend **не пробрасывается**: счётчик в
 // самом стабе. Поэтому прогон не пишет строк в `exercise_attempts` владельца
@@ -266,6 +272,117 @@ function longResult() {
   };
 }
 
+/* ── набор для повтора после ошибки сети: выбор → ввод ── */
+
+const ID_RETRY_CHOICE = 'a0000011-0000-4000-8000-000000000011';
+const ID_RETRY_TYPING = 'a0000012-0000-4000-8000-000000000012';
+
+const RETRY_CHOICE_QUESTION = 'Как это по-английски: «компас»?';
+const RETRY_CHOICE_OPTIONS = ['compass', 'lantern', 'kayak', 'zeppelin'];
+/** Верный вариант — первый: клик по нему однозначен. */
+const RETRY_CHOICE_ANSWER = RETRY_CHOICE_OPTIONS[0];
+const RETRY_TYPING_QUESTION = 'Напишите по-английски: «фонарь»';
+const RETRY_TYPING_ANSWER = 'lantern';
+
+function retrySet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_RETRY_CHOICE, 'translate_choice', 'choice', 401, {
+        question: RETRY_CHOICE_QUESTION,
+        options: RETRY_CHOICE_OPTIONS,
+      }),
+      itemStub(ID_RETRY_TYPING, 'translate_typing', 'typing', 402, {
+        question: RETRY_TYPING_QUESTION,
+      }),
+    ],
+  };
+}
+
+/** Разбор успешного повтора: оба ответа верные (2 из 2). */
+function retryResult() {
+  return {
+    results: [
+      { itemId: ID_RETRY_CHOICE, correct: true, expected: RETRY_CHOICE_ANSWER },
+      { itemId: ID_RETRY_TYPING, correct: true, expected: RETRY_TYPING_ANSWER },
+    ],
+    correct: 2,
+    total: 2,
+    percent: 100,
+  };
+}
+
+/* ── набор из одной перестановки: клавиша Backspace ── */
+
+function orderOnlySet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_ORDER, 'order_sentence', 'order', 403, {
+        words: ORDER_WORDS,
+        hint: ORDER_HINT,
+      }),
+    ],
+  };
+}
+
+/** Разбор единственного задания: предложение собрано верно (1 из 1). */
+function orderOnlyResult() {
+  return {
+    results: [{ itemId: ID_ORDER, correct: true, expected: ORDER_ANSWER }],
+    correct: 1,
+    total: 1,
+    percent: 100,
+  };
+}
+
+/* ── набор с пропуском в предложении (`mask`): с вариантами и без ── */
+
+const ID_MASK_CHOICE = 'a0000021-0000-4000-8000-000000000021';
+const ID_MASK_TYPING = 'a0000022-0000-4000-8000-000000000022';
+
+/** `mask` с вариантами (`cloze_context`): вопроса нет — предложение читается целиком. */
+const MASK_CHOICE_BEFORE = 'They took out a ';
+const MASK_CHOICE_AFTER = ' to buy the house.';
+const MASK_CHOICE_OPTIONS = ['mortgage', 'kitchen', 'bicycle', 'holiday'];
+const MASK_CHOICE_ANSWER = MASK_CHOICE_OPTIONS[0];
+
+/** `mask` без вариантов: слово вписывают в поле («Пропущенное слово»). */
+const MASK_TYPING_BEFORE = 'A copper lantern burned beside the ';
+const MASK_TYPING_AFTER = '.';
+const MASK_TYPING_QUESTION = 'Впишите пропущенное слово из книги';
+const MASK_TYPING_ANSWER = 'garden';
+
+function maskSet(): DailySetStub {
+  return {
+    date: SET_DATE,
+    items: [
+      itemStub(ID_MASK_CHOICE, 'cloze_context', 'mask', 411, {
+        before: MASK_CHOICE_BEFORE,
+        after: MASK_CHOICE_AFTER,
+        options: MASK_CHOICE_OPTIONS,
+      }),
+      itemStub(ID_MASK_TYPING, 'cloze_typing', 'mask', 412, {
+        before: MASK_TYPING_BEFORE,
+        after: MASK_TYPING_AFTER,
+        question: MASK_TYPING_QUESTION,
+      }),
+    ],
+  };
+}
+
+function maskResult() {
+  return {
+    results: [
+      { itemId: ID_MASK_CHOICE, correct: true, expected: MASK_CHOICE_ANSWER },
+      { itemId: ID_MASK_TYPING, correct: true, expected: MASK_TYPING_ANSWER },
+    ],
+    correct: 2,
+    total: 2,
+    percent: 100,
+  };
+}
+
 /* ───────────────────────── помощники браузера ───────────────────────── */
 
 /** Ждём гидрации Vue: иначе клик уйдёт до навешивания обработчиков (dev-рендер медленный). */
@@ -305,8 +422,13 @@ function railNav(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Разделы приложения' });
 }
 
+/** Сегмент режима на `/cards` — `role="group"` с этим доступным именем. */
+function modeSegment(page: Page): Locator {
+  return page.getByRole('group', { name: 'Режим повторения' });
+}
+
 /**
- * Подменить ручки экрана `/exercises` в браузере.
+ * Подменить ручки потока упражнений в браузере.
  *
  * Пути сравниваем по `pathname`: клиент идёт на свой origin (`/api/**`, через
  * прокси Nitro), префикс `E2E_API_URL` (backend на 3001) в браузерных запросах
@@ -314,13 +436,18 @@ function railNav(page: Page): Locator {
  *
  * `POST /attempt` **не пробрасывается** на backend: прогон не должен писать
  * строки в `exercise_attempts` владельца.
+ *
+ * `failAttempts` — сколько первых `POST /attempt` оборвать на уровне сети
+ * (`route.abort`): так воспроизводится «сеть пропала при отправке» без 5xx от
+ * сервера (у обрыва нет HTTP-статуса и тела, как у настоящей потери связи).
  */
 async function stubExercisesApi(
   page: Page,
-  options: { set: DailySetStub; result?: unknown },
+  options: { set: DailySetStub; result?: unknown; failAttempts?: number },
 ): Promise<ExercisesCalls> {
   const calls: ExercisesCalls = { daily: 0, attempts: [] };
   const result = options.result ?? threeItemResult();
+  let failuresLeft = options.failAttempts ?? 0;
 
   await page.route(
     (url) => url.pathname === '/api/exercises/daily',
@@ -333,7 +460,15 @@ async function stubExercisesApi(
   await page.route(
     (url) => url.pathname === '/api/exercises/attempt',
     (route) => {
+      // Тело записываем всегда — даже у оборванной попытки: именно по нему
+      // видно, что повтор уходит тем же `attemptId` и с теми же ответами.
       calls.attempts.push(route.request().postDataJSON() as AttemptBody);
+
+      if (failuresLeft > 0) {
+        failuresLeft -= 1;
+        return route.abort('failed');
+      }
+
       return route.fulfill({ status: 201, json: result });
     },
   );
@@ -342,9 +477,7 @@ async function stubExercisesApi(
 }
 
 /**
- * Войти, встать на дашборд и зайти в `/exercises` **клиентским переходом** по
- * ссылке рейла — тогда `useAsyncData` страницы отработает в браузере и набор
- * придёт из стаба (почему не `page.goto` — см. шапку файла).
+ * Войти и встать на дашборд — точка старта клиентского перехода в «Карточки».
  */
 async function openDashboard(page: Page, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
@@ -355,32 +488,46 @@ async function openDashboard(page: Page, viewport: { width: number; height: numb
   await hideDevOverlay(page);
 }
 
-/** Клик по «Упражнениям» в рейле (десктоп: рейл виден всегда). */
-async function openExercises(page: Page, calls: ExercisesCalls) {
-  await railNav(page).getByRole('link', { name: 'Упражнения', exact: true }).click();
-  await page.waitForURL(/\/exercises$/, { timeout: 15_000 });
+/**
+ * Включить режим «Упражнения» **клиентским путём** владельца: рейл → «Карточки»
+ * → сегмент режима «Упражнения». Тогда поток монтируется в браузере и набор
+ * приходит из стаба (почему не `page.goto('/cards')` — см. шапку файла).
+ */
+async function openExercisesMode(page: Page, calls: ExercisesCalls) {
+  await railNav(page).getByRole('link', { name: 'Карточки', exact: true }).click();
+  await page.waitForURL(/\/cards$/, { timeout: 15_000 });
 
-  // Стаб применился: набор запрошен браузером, а не сервером Nuxt.
+  const segment = modeSegment(page);
+  await expect(segment, 'сегмент режима на /cards').toBeVisible({ timeout: 20_000 });
+  await segment.getByRole('button', { name: 'Упражнения' }).click();
+
+  // Стаб применился: набор запросил браузер, а не сервер Nuxt.
   await expect
     .poll(() => calls.daily, {
       timeout: 20_000,
       message:
-        'клиентский переход на /exercises должен запрашивать набор из браузера — иначе стаб не применён',
+        'включение режима «Упражнения» должно запрашивать набор из браузера — иначе стаб не применён',
     })
     .toBeGreaterThan(0);
 }
 
-/** То же на 390: рейл там — выезжающий drawer, его открывает «бургер». */
-async function openExercisesMobile(page: Page, calls: ExercisesCalls) {
+/**
+ * То же на 390: рейл там — выезжающий drawer, его открывает «бургер».
+ */
+async function openExercisesModeMobile(page: Page, calls: ExercisesCalls) {
   const burger = page.locator('[aria-controls="app-rail"]');
   await expect(burger, '«бургер» мобильного drawer’а').toBeVisible({ timeout: 20_000 });
   await burger.click();
 
-  const link = railNav(page).getByRole('link', { name: 'Упражнения', exact: true });
-  await expect(link, 'пункт «Упражнения» в открытом drawer’е').toBeVisible({ timeout: 10_000 });
+  const link = railNav(page).getByRole('link', { name: 'Карточки', exact: true });
+  await expect(link, 'пункт «Карточки» в открытом drawer’е').toBeVisible({ timeout: 10_000 });
   await link.click();
 
-  await page.waitForURL(/\/exercises$/, { timeout: 15_000 });
+  await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+  const segment = modeSegment(page);
+  await expect(segment, 'сегмент режима на /cards (390)').toBeVisible({ timeout: 20_000 });
+  await segment.getByRole('button', { name: 'Упражнения' }).click();
+
   await expect
     .poll(() => calls.daily, {
       timeout: 20_000,
@@ -423,7 +570,7 @@ const uiDescribe = USE_BROWSER ? test.describe : test.describe.skip;
 
 /* ══════════════ прохождение набора и разбор (UI, 1440) ══════════════ */
 
-uiDescribe('Экран /exercises: прохождение дневного набора (UI)', () => {
+uiDescribe('Карточки, режим «Упражнения»: прохождение дневного набора (UI)', () => {
   test('набор из трёх примитивов (choice → typing → order): 2/3, один POST /attempt со всеми ответами', async ({
     connectedPage,
   }) => {
@@ -434,17 +581,28 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     await openDashboard(page, DESKTOP);
 
     const calls = await stubExercisesApi(page, { set: threeItemSet() });
-    await openExercises(page, calls);
+    await openExercisesMode(page, calls);
 
     const main = page.getByRole('main');
     const checkButton = main.getByRole('button', { name: 'Проверить' });
     const nextButton = main.getByRole('button', { name: 'Дальше' });
 
-    // Один `h1` раздела — скрытый (`sr-only`), он остаётся в разметке для скринридера.
+    // Один `h1` страницы — «Карточки» (скрытый, `sr-only`); режим упражнений
+    // своего `h1` не добавляет.
     await expect(
-      main.getByRole('heading', { level: 1, name: 'Упражнения' }),
-      'в разметке ровно один h1 раздела',
+      main.getByRole('heading', { level: 1, name: 'Карточки' }),
+      'в разметке ровно один h1 страницы',
     ).toHaveCount(1, { timeout: 20_000 });
+
+    // Счётчики и настройки карточек в этом режиме не мешают потоку заданий.
+    await expect(
+      main.getByText('К повторению'),
+      'счётчики карточек в режиме упражнений скрыты',
+    ).toHaveCount(0);
+    await expect(
+      main.getByRole('button', { name: /Новых в день:/ }),
+      'настройки карточек в режиме упражнений скрыты',
+    ).toHaveCount(0);
 
     /* ── Задание 1 из 3: выбор варианта → «Верно» ── */
     await expect(main.getByText('Задание 1 из 3')).toBeVisible({ timeout: 20_000 });
@@ -568,8 +726,8 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     await expect(again, 'в итоге есть «Ещё раз»').toBeVisible();
     await expect(
       main.getByRole('link', { name: 'К карточкам' }),
-      'и выход в карточки',
-    ).toHaveAttribute('href', '/cards');
+      'в «Карточках» ссылка на себя не нужна — режим переключается сегментом',
+    ).toHaveCount(0);
 
     /* ── «Ещё раз» — это новый набор (новый GET /daily) и новый attemptId ── */
     await again.click();
@@ -585,6 +743,172 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     ).toHaveLength(1);
   });
 
+  /* ══════════════ пропуск в предложении (`mask`) ══════════════ */
+
+  test('пропуск в предложении (mask): вариант из списка и вписанное слово', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubExercisesApi(page, { set: maskSet(), result: maskResult() });
+    await openExercisesMode(page, calls);
+
+    const main = page.getByRole('main');
+    const checkButton = main.getByRole('button', { name: 'Проверить' });
+
+    /* ── Задание 1: пропуск + варианты (`cloze_context`), вопроса нет ── */
+    await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
+    await expect(main.getByText('Пропуск в предложении'), 'метка примитива `mask`').toBeVisible();
+    await expect(main.getByText(MASK_CHOICE_BEFORE.trim()), 'начало предложения').toBeVisible();
+    await expect(main.getByText(MASK_CHOICE_AFTER.trim()), 'конец предложения').toBeVisible();
+    await expect(
+      main.getByTitle('Пропуск в предложении'),
+      'пустой пропуск помечен многоточием',
+    ).toBeVisible();
+    await expect(checkButton, 'пока пропуск не заполнен — проверять нечего').toBeDisabled();
+
+    const options = main.getByRole('group', { name: 'Варианты ответа' }).getByRole('button');
+    await expect(options, 'варианты приходят в задании (`prompt.options`)').toHaveCount(
+      MASK_CHOICE_OPTIONS.length,
+    );
+
+    await options.nth(0).click();
+    await expect(
+      main.getByTitle(`Пропуск: ${MASK_CHOICE_ANSWER}`),
+      'выбранное слово встало в пропуск — предложение читается целиком',
+    ).toBeVisible();
+    await expect(checkButton).toBeEnabled();
+    await checkButton.click();
+
+    /* ── Задание 2: тот же примитив, но без вариантов — слово вписывается ── */
+    await expect(main.getByText('Задание 2 из 2')).toBeVisible();
+    await expect(main.getByText('Пропуск в предложении')).toBeVisible();
+    await expect(main.getByText(MASK_TYPING_QUESTION)).toBeVisible();
+    await expect(main.getByText(MASK_TYPING_BEFORE.trim())).toBeVisible();
+
+    const gapField = main.getByLabel('Пропущенное слово');
+    await expect(gapField, 'пропуск без вариантов заполняется полем ввода').toBeVisible();
+    await expect(checkButton, 'пустое поле — проверять нечего').toBeDisabled();
+
+    await gapField.fill(MASK_TYPING_ANSWER);
+    await expect(
+      main.getByTitle(`Пропуск: ${MASK_TYPING_ANSWER}`),
+      'вписанное слово видно в пропуске',
+    ).toBeVisible();
+    await checkButton.click();
+
+    /* ── Один POST со всеми ответами ── */
+    await expect(main.getByText('Разбор 1 из 2')).toBeVisible({ timeout: 20_000 });
+    expect(calls.attempts, 'попытка уходит одним POST в конце набора').toHaveLength(1);
+    expect(calls.attempts[0].answers, 'ответы — то, что выбрали и вписали').toEqual([
+      { itemId: ID_MASK_CHOICE, answer: MASK_CHOICE_ANSWER },
+      { itemId: ID_MASK_TYPING, answer: MASK_TYPING_ANSWER },
+    ]);
+
+    /* ── Разбор 1: эталон встал в пропуск предложения ── */
+    const review1 = resultBlock(main);
+    await expect(review1.locator('p').first(), 'вердикт первого задания').toHaveText('Верно');
+    await expect(review1, 'рядом — ответ владельца').toContainText(
+      `Ваш ответ: ${MASK_CHOICE_ANSWER}`,
+    );
+    await expect(
+      main.getByText(MASK_CHOICE_BEFORE.trim()),
+      'в разборе предложение показано целиком (до пропуска)',
+    ).toBeVisible();
+    await expect(main.getByText(MASK_CHOICE_AFTER.trim())).toBeVisible();
+
+    await main.getByRole('button', { name: 'Дальше' }).click();
+    await expect(main.getByText('Разбор 2 из 2')).toBeVisible();
+    const review2 = resultBlock(main);
+    await expect(review2.locator('p').first(), 'вердикт второго задания').toHaveText('Верно');
+    await expect(review2).toContainText(`Ваш ответ: ${MASK_TYPING_ANSWER}`);
+  });
+
+  /* ══════════════ ошибка сети и повтор с тем же attemptId ══════════════ */
+
+  test('ошибка сети на попытке: «Отправить ещё раз» тем же attemptId и без потери ответов', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    // Первый `POST /attempt` обрывается на уровне сети, второй — успешный: ровно
+    // тот сценарий, ради которого ручка идемпотентна по `attemptId`.
+    const calls = await stubExercisesApi(page, {
+      set: retrySet(),
+      result: retryResult(),
+      failAttempts: 1,
+    });
+    await openExercisesMode(page, calls);
+
+    const main = page.getByRole('main');
+    const checkButton = main.getByRole('button', { name: 'Проверить' });
+
+    /* ── Задание 1: выбор варианта ── */
+    await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
+    await main
+      .getByRole('group', { name: 'Варианты ответа' })
+      .getByRole('button')
+      .nth(0)
+      .click();
+    await checkButton.click();
+
+    /* ── Задание 2: ввод ответа; на нём же уходит попытка ── */
+    await expect(main.getByText('Задание 2 из 2')).toBeVisible();
+    const field = main.getByLabel('Ваш ответ');
+    await field.fill(RETRY_TYPING_ANSWER);
+    await checkButton.click();
+
+    /* ── Обрыв сети: не молчаливая ошибка, а объяснение и действие ── */
+    const alert = main.getByRole('alert').filter({ hasText: 'Ответы не отправились' });
+    await expect(alert, 'ошибка сети — алерт с объяснением').toBeVisible({ timeout: 20_000 });
+    await expect(alert, 'подсказка, что делать владельцу').toContainText(
+      'Не удалось проверить ответы — проверьте соединение',
+    );
+
+    expect(calls.attempts, 'первая отправка попытки ушла').toHaveLength(1);
+    const firstAttempt = calls.attempts[0];
+
+    // Набранное не потеряно: задание на месте, в поле — тот же ответ, разбора нет.
+    await expect(main.getByText('Задание 2 из 2'), 'задание осталось на экране').toBeVisible();
+    await expect(field, 'введённый ответ не потерян').toHaveValue(RETRY_TYPING_ANSWER);
+    await expect(main.getByText(/^Разбор \d+ из/), 'без ответа сервера разбора нет').toHaveCount(0);
+
+    /* ── «Отправить ещё раз»: тот же attemptId, те же ответы ── */
+    await alert.getByRole('button', { name: 'Отправить ещё раз' }).click();
+
+    await expect(
+      main.getByText('Разбор 1 из 2'),
+      'повтор удался — экран показал разбор',
+    ).toBeVisible({ timeout: 20_000 });
+
+    expect(calls.attempts, 'повтор — второй POST той же попытки').toHaveLength(2);
+    const retryAttempt = calls.attempts[1];
+    expect(retryAttempt.attemptId, 'повтор уходит с тем же attemptId').toBe(
+      firstAttempt.attemptId,
+    );
+    expect(retryAttempt.startedAt, 'и с тем же началом попытки').toBe(firstAttempt.startedAt);
+    expect(retryAttempt.answers, 'ответы не потеряны — те же два').toEqual(firstAttempt.answers);
+    expect(firstAttempt.answers).toEqual([
+      { itemId: ID_RETRY_CHOICE, answer: RETRY_CHOICE_ANSWER },
+      { itemId: ID_RETRY_TYPING, answer: RETRY_TYPING_ANSWER },
+    ]);
+
+    /* ── Разбор пришёл от сервера и относится к той же попытке ── */
+    const review1 = resultBlock(main);
+    await expect(review1.locator('p').first(), 'вердикт первого задания').toHaveText('Верно');
+    await main.getByRole('button', { name: 'Дальше' }).click();
+    await expect(main.getByText('Разбор 2 из 2')).toBeVisible();
+    await expect(resultBlock(main).locator('p').first(), 'вердикт второго задания').toHaveText(
+      'Верно',
+    );
+  });
+
   /* ══════════════ пустое состояние ══════════════ */
 
   test('пустой набор (reason: no_lexemes) — «Пока нечего упражнять» и ссылка в словарь', async ({
@@ -598,7 +922,7 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     const calls = await stubExercisesApi(page, {
       set: { date: SET_DATE, reason: 'no_lexemes', items: [] },
     });
-    await openExercises(page, calls);
+    await openExercisesMode(page, calls);
 
     const main = page.getByRole('main');
 
@@ -633,16 +957,16 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     await openDashboard(page, DESKTOP);
 
     const calls = await stubExercisesApi(page, { set: keyboardSet(), result: keyboardResult() });
-    await openExercises(page, calls);
+    await openExercisesMode(page, calls);
 
     const main = page.getByRole('main');
     await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
 
-    // Фокус снимаем со ссылки рейла: `Enter` на кнопке/ссылке экран трактует как
-    // её клик (`onEnter` в `pages/exercises/index.vue`), и «Проверить» по Enter
-    // превратилось бы в повторный переход по «Упражнениям». Клик по нейтральному
-    // тексту уже уводит фокус на `body` (Chromium), а `blur` — страховка на случай
-    // другой эвристики: дальше `Enter` должен нажимать кнопку формы, а не ссылку.
+    // Фокус снимаем с кнопки сегмента: `Enter` на кнопке/ссылке экран трактует
+    // как её клик (`onEnter` в `components/exercises/ExerciseFlow.vue`), и
+    // «Проверить» по Enter превратилось бы в повторное переключение режима. Клик
+    // по нейтральному тексту уже уводит фокус на `body` (Chromium), а `blur` —
+    // страховка на случай другой эвристики.
     await main.getByText('Задание 1 из 2').click();
     await page.evaluate(() => {
       const active = document.activeElement as HTMLElement | null;
@@ -712,11 +1036,154 @@ uiDescribe('Экран /exercises: прохождение дневного на�
     ).toBeVisible();
     await expect(main.getByText('2 из 2 верно — 100%')).toBeVisible();
   });
+
+  test('клавиатура: Backspace возвращает последнее слово в перестановке', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await openDashboard(page, DESKTOP);
+
+    const calls = await stubExercisesApi(page, { set: orderOnlySet(), result: orderOnlyResult() });
+    await openExercisesMode(page, calls);
+
+    const main = page.getByRole('main');
+    await expect(main.getByText('Задание 1 из 1')).toBeVisible({ timeout: 20_000 });
+
+    // Перемешанные слова — кнопки группы; поставленное слово уходит из группы в
+    // строку собранного предложения. Поэтому счётчик группы и есть «сколько ещё
+    // не поставлено», а поставленное слово ищется по имени в пределах `<main>`.
+    // Группа и её кнопки — разные локаторы: искать кнопку по имени нужно
+    // внутри группы, а не внутри уже отфильтрованной коллекции кнопок.
+    const poolGroup = main.getByRole('group', { name: 'Слова предложения' });
+    const pool = poolGroup.getByRole('button');
+    const checkButton = main.getByRole('button', { name: 'Проверить' });
+    const words = ORDER_ANSWER.split(' ');
+
+    await expect(pool, 'все слова предложения — вразброс').toHaveCount(words.length);
+    await expect(
+      main.getByText('Нажимайте слова по порядку'),
+      'пустое предложение — подсказка на месте',
+    ).toBeVisible();
+    await expect(checkButton, 'собирать нечего — проверять нечего').toBeDisabled();
+
+    /* ── Два слова в предложении ── */
+    await poolGroup.getByRole('button', { name: words[0], exact: true }).click();
+    await poolGroup.getByRole('button', { name: words[1], exact: true }).click();
+    await expect(pool, 'два слова ушли в предложение').toHaveCount(words.length - 2);
+    await expect(
+      main.getByRole('button', { name: words[1], exact: true }),
+      'второе слово стоит в собранном предложении',
+    ).toHaveCount(1);
+
+    /* ── Backspace возвращает последнее слово назад ── */
+    await page.keyboard.press('Backspace');
+    await expect(pool, 'последнее слово вернулось вразброс').toHaveCount(words.length - 1);
+    await expect(
+      poolGroup.getByRole('button', { name: words[1], exact: true }),
+      'вернулось именно последнее слово',
+    ).toBeVisible();
+    await expect(
+      poolGroup.getByRole('button', { name: words[0], exact: true }),
+      'первое слово осталось в предложении',
+    ).toHaveCount(0);
+    await expect(checkButton, 'поставлено не всё — проверять ещё нельзя').toBeDisabled();
+
+    /* ── Второй Backspace очищает предложение целиком ── */
+    await page.keyboard.press('Backspace');
+    await expect(pool, 'предложение снова пустое').toHaveCount(words.length);
+    await expect(main.getByText('Нажимайте слова по порядку')).toBeVisible();
+    await expect(checkButton).toBeDisabled();
+
+    // Backspace на пустом предложении — no-op, а не ошибка.
+    await page.keyboard.press('Backspace');
+    await expect(pool, 'на пустом предложении Backspace ничего не ломает').toHaveCount(
+      words.length,
+    );
+
+    /* ── Собираем предложение заново: ответ не потерян ── */
+    for (const word of words) {
+      await poolGroup.getByRole('button', { name: word, exact: true }).click();
+    }
+    await expect(pool, 'все слова расставлены').toHaveCount(0);
+    await expect(checkButton).toBeEnabled();
+    await checkButton.click();
+
+    await expect(main.getByText('Разбор 1 из 1')).toBeVisible({ timeout: 20_000 });
+    await expect(
+      resultBlock(main).locator('p').first(),
+      'собранное предложение совпало с эталоном',
+    ).toHaveText('Верно');
+    expect(calls.attempts, 'попытка ушла одним POST').toHaveLength(1);
+    expect(calls.attempts[0].answers, 'в попытке — собранное предложение').toEqual([
+      { itemId: ID_ORDER, answer: ORDER_ANSWER },
+    ]);
+  });
+
+  /* ══════════════ офлайн ══════════════ */
+
+  test('без сети режим «Упражнения» — объяснение и возврат к самооценке', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    const context = page.context();
+    await openDashboard(page, DESKTOP);
+
+    // Стабы те же, что у остальных кейсов: проверяем, что без сети браузер за
+    // набором не ходит вовсе (запрос бы ушёл на живой backend).
+    const calls = await stubExercisesApi(page, { set: threeItemSet() });
+    const main = page.getByRole('main');
+
+    try {
+      // В «Карточки» заходим онлайн: очередь карточек приходит с сервера.
+      await railNav(page).getByRole('link', { name: 'Карточки', exact: true }).click();
+      await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+      const segment = modeSegment(page);
+      await expect(segment).toBeVisible({ timeout: 20_000 });
+
+      // ── Сеть пропала ──
+      await context.setOffline(true);
+      await expect(
+        page.getByText(/Оценки сохранятся и отправятся/),
+        'без сети экран карточек показывает офлайн-пометку',
+      ).toBeVisible({ timeout: 20_000 });
+
+      // ── Режим «Упражнения» без сети: не пустой экран и не молчаливая ошибка ──
+      await segment.getByRole('button', { name: 'Упражнения' }).click();
+      await expect(
+        main.getByText('Упражнения офлайн недоступны'),
+        'вместо потока заданий — понятное объяснение',
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(main.getByText(/Задания собирает и проверяет сервер/)).toBeVisible();
+      await expect(main.getByRole('button', { name: 'Проверить' })).toHaveCount(0);
+      expect(calls.daily, 'без сети дневной набор не запрашивается').toBe(0);
+
+      // ── «К самооценке» возвращает режим карточек ──
+      await main.getByRole('button', { name: 'К самооценке' }).click();
+      await expect(
+        segment.getByRole('button', { name: 'Самооценка' }),
+        'кнопка возвращает режим самооценки',
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(main.getByText('Упражнения офлайн недоступны')).toBeHidden();
+      await expect
+        .poll(
+          async () =>
+            (await page.context().cookies()).find((cookie) => cookie.name === 'cards-mode')?.value,
+          { timeout: 10_000, message: 'возврат к самооценке пишет cookie `cards-mode=self`' },
+        )
+        .toBe('self');
+    } finally {
+      await context.setOffline(false).catch(() => {});
+    }
+  });
 });
 
 /* ══════════════ телефон 390 (UI) ══════════════ */
 
-uiDescribe('Экран /exercises на 390 (UI)', () => {
+uiDescribe('Карточки, режим «Упражнения» на 390 (UI)', () => {
   test('на 390 нет горизонтального скролла: длинные варианты, перестановка, разбор и итог', async ({
     connectedPage,
   }) => {
@@ -726,8 +1193,8 @@ uiDescribe('Экран /exercises на 390 (UI)', () => {
     await openDashboard(page, MOBILE);
 
     const calls = await stubExercisesApi(page, { set: longSet(), result: longResult() });
-    // На 390 рейла нет — в раздел заходим через drawer.
-    await openExercisesMobile(page, calls);
+    // На 390 рейла нет — в «Карточки» заходим через drawer.
+    await openExercisesModeMobile(page, calls);
 
     const main = page.getByRole('main');
     await expect(main.getByText('Задание 1 из 2')).toBeVisible({ timeout: 20_000 });
@@ -806,5 +1273,74 @@ uiDescribe('Экран /exercises на 390 (UI)', () => {
       'при 50 % — нейтральная подсказка, а не «провал»',
     ).toBeVisible();
     await expectNoHorizontalOverflow(page, main, 'итог');
+  });
+});
+
+/* ══════════════ заглушка /exercises (UI) ══════════════ */
+
+uiDescribe('Экран /exercises: заглушка «Учебниковые упражнения» (UI)', () => {
+  test('дневной набор больше не показывается: короткий текст и ссылка в «Карточки»', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(120_000);
+
+    const page = connectedPage;
+    await page.setViewportSize(DESKTOP);
+    await loginInBrowser(page);
+
+    // Считаем запросы к дневному набору из браузера: заглушка его не делает.
+    let dailyRequests = 0;
+    await page.route(
+      (url) => url.pathname === '/api/exercises/daily',
+      (route) => {
+        dailyRequests += 1;
+        return route.continue();
+      },
+    );
+
+    await page.goto(`${BASE_URL}/exercises`);
+    await waitForHydration(page);
+    await hideDevOverlay(page);
+
+    const main = page.getByRole('main');
+    await expect(main, 'раздел отрисовался').toBeVisible({ timeout: 20_000 });
+
+    // `title` вкладки — по правилу разделов: «Упражнения · <бренд>», даже без
+    // запроса данных (бренд берётся из `useBranding()`).
+    await expect(page, 'title вкладки — «Упражнения · <бренд>»').toHaveTitle(/^Упражнения · .+/);
+
+    // `h1` раздела — скрытый (`sr-only`), он остаётся в разметке для скринридера.
+    await expect(
+      main.getByRole('heading', { level: 1, name: 'Упражнения' }),
+      'в разметке ровно один h1 раздела',
+    ).toHaveCount(1, { timeout: 20_000 });
+
+    await expect(
+      main.getByText('Учебниковые упражнения', { exact: true }),
+      'заголовок заглушки',
+    ).toBeVisible();
+    await expect(main.getByText(/Здесь появятся упражнения из учебников/)).toBeVisible();
+
+    // Дневного набора здесь больше нет: ни заданий, ни проверки, ни запроса.
+    await expect(main.getByText('Задание 1 из')).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Проверить' })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Ещё раз' })).toHaveCount(0);
+    expect(dailyRequests, 'заглушка не запрашивает `/api/exercises/daily`').toBe(0);
+
+    // Ссылка ведёт в «Карточки» — там теперь интерактивные задания.
+    const toCards = main.getByRole('link', { name: 'Открыть «Карточки»' });
+    await expect(toCards, 'ссылка на «Карточки»').toBeVisible();
+    await expect(toCards).toHaveAttribute('href', '/cards');
+
+    await toCards.click();
+    await page.waitForURL(/\/cards$/, { timeout: 15_000 });
+    await expect(
+      page.getByRole('main').getByRole('heading', { level: 1, name: 'Карточки' }),
+      'ссылка открывает «Карточки»',
+    ).toHaveCount(1, { timeout: 20_000 });
+    await expect(
+      page.getByRole('group', { name: 'Режим повторения' }).getByRole('button', { name: 'Упражнения' }),
+      'в «Карточках» есть режим «Упражнения»',
+    ).toBeVisible();
   });
 });

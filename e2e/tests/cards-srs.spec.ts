@@ -10,10 +10,11 @@ import { buildEpubBook } from './helpers/book-fixtures';
 //     FSRS, окно идемпотентности, дневной лимит новых, негативные коды;
 //   * UI (браузер) — экран `/cards`: карточка, «Показать ответ», четыре кнопки
 //     с интервалами, режим «С выбором» с разбором, настройка лимита, а также
-//     сегмент режима «Самооценка / С выбором / Своими словами»
-//     (`03_cards_production_review_ui.md`): три кнопки, зона ≥ 36×36, выбор в
-//     cookie `cards-mode` и SSR без прыжка. Сам продуктивный режим (поле ответа,
-//     разбор модели, лимит дня, деградация) — в `cards-production-ui.spec.ts`.
+//     сегмент режима «Самооценка / С выбором / Своими словами / Упражнения»
+//     (`03_cards_production_review_ui.md`, `tasks/todo/10.1_primitive_exercises_to_cards.md`):
+//     четыре кнопки, зона ≥ 36×36, выбор в cookie `cards-mode` и SSR без прыжка.
+//     Сам продуктивный режим (поле ответа, разбор модели, лимит дня, деградация) —
+//     в `cards-production-ui.spec.ts`, поток упражнений — в `exercises-ui.spec.ts`.
 //
 // UI-часть включается только при `E2E_USE_BROWSER=true` (`e2e/.env`): при `false`
 // браузер не поднимается, и фикстура `connectedPage` сознательно бросает
@@ -695,7 +696,7 @@ async function nextLayoutFrame(page: Page): Promise<void> {
 }
 
 /**
- * Значение cookie `cards-mode` (`useCardsMode`: `self`/`choice`/`production`) либо `null`.
+ * Значение cookie `cards-mode` (`useCardsMode`: `self`/`choice`/`production`/`exercises`) либо `null`.
  *
  * Cookie ставит клиент через `useCookie`, поэтому читаем её из контекста
  * браузера: там же лежит httpOnly-сессия, и не нужно ничего парсить из DOM.
@@ -866,7 +867,7 @@ uiDescribe('Экран повторения /cards (UI)', () => {
       await shownQueueCard(page, token, { excludeId: first.id });
 
       // ── Режим «С выбором» ──
-      // Режимы повторения — один сегмент из трёх кнопок (`role="group"` +
+      // Режимы повторения — один сегмент из четырёх кнопок (`role="group"` +
       // `aria-pressed`), а не свитчи: режимы взаимоисключающие, и два свитча
       // могли бы «включиться» вместе (`03_cards_production_review_ui.md`).
       const modeSegment = page.getByRole('group', { name: 'Режим повторения' });
@@ -961,18 +962,22 @@ uiDescribe('Экран повторения /cards (UI)', () => {
   // Строка управления режимом. Историю вопроса стоит знать: задача
   // `cards_mode_switch_compact.md` ввела компактный свитч «С выбором ответа»
   // (трек ≤ 24px, зона клика ≥ 36×36), а продукция
-  // (`03_cards_production_review_ui.md`) заменила его сегментом из трёх
-  // кнопок-пилюль: режимы взаимоисключающие, и два независимых свитча могли
-  // «включиться» вместе. Требования `DESIGN.md` §5 к строке управления при этом
+  // (`03_cards_production_review_ui.md`) заменила его сегментом из кнопок-пилюль:
+  // режимы взаимоисключающие, и два независимых свитча могли
+  // «включиться» вместе. С шага 10.1 (D32) режимов четыре: четвёртый —
+  // «Упражнения» (дневной набор на примитивах переехал из `/exercises` в
+  // «Карточки»). Требования `DESIGN.md` §5 к строке управления при этом
   // не изменились: зона клика ≥ 36×36 у каждого элемента, на 1440 сегмент и
   // «Новых в день» в одной строке, на 390 — перенос без горизонтального скролла,
   // а выбор запоминается в cookie `cards-mode` (SSR рендерит нужный режим сразу,
-  // без «прыжка» после гидрации).
+  // без «прыжка» после гидрации; это проверяется отдельно — тот же `/cards` в
+  // контексте с выключенным JavaScript, где гидрации нет вовсе).
   //
   // Своего слова/книги здесь не нужно: строка режима рендерится всегда и от
   // очереди не зависит — ставим только логин и открываем `/cards`.
-  test('сегмент режима: три кнопки, зона ≥ 36×36, выбор в cookie переживает перезагрузку', async ({
+  test('сегмент режима: четыре кнопки, зона ≥ 36×36, выбор в cookie переживает перезагрузку', async ({
     connectedPage,
+    connectedBrowser,
   }) => {
     test.setTimeout(120_000);
 
@@ -988,20 +993,20 @@ uiDescribe('Экран повторения /cards (UI)', () => {
     // сегменту и по кнопке настроек не зависели от его положения на экране.
     await hideDevOverlay(page);
 
-    // ── Ровно три режима, свитчей на экране не осталось ──
+    // ── Ровно четыре режима, свитчей на экране не осталось ──
     const segment = page.getByRole('group', { name: 'Режим повторения' });
     await expect(segment).toBeVisible({ timeout: 20_000 });
 
     const buttons = segment.getByRole('button');
-    await expect(buttons, 'режимов три: самооценка, выбор, продукция').toHaveCount(3);
-    await expect(buttons).toHaveText(['Самооценка', 'С выбором', 'Своими словами']);
+    await expect(buttons, 'режимов четыре: самооценка, выбор, продукция, упражнения').toHaveCount(4);
+    await expect(buttons).toHaveText(['Самооценка', 'С выбором', 'Своими словами', 'Упражнения']);
     await expect(
       page.getByRole('switch', { name: 'С выбором ответа' }),
-      'режим — один выбор из трёх, а не независимый свитч',
+      'режим — один выбор из четырёх, а не независимый свитч',
     ).toHaveCount(0);
 
     // ── Зона клика ≥ 36×36 у каждой кнопки (`DESIGN.md` §5) ──
-    for (const label of ['Самооценка', 'С выбором', 'Своими словами']) {
+    for (const label of ['Самооценка', 'С выбором', 'Своими словами', 'Упражнения']) {
       const box = await segment.getByRole('button', { name: label }).boundingBox();
       expect(box, `у кнопки «${label}» должна быть геометрия`).toBeTruthy();
       expect(
@@ -1085,6 +1090,79 @@ uiDescribe('Экран повторения /cards (UI)', () => {
       'продукция должна пережить перезагрузку (cookie `cards-mode`)',
     ).toHaveAttribute('aria-pressed', 'true');
 
+    // ── Четвёртый режим: «Упражнения» (D32, шаг 10.1) — тоже в cookie ──
+    const exercisesButton = segment.getByRole('button', { name: 'Упражнения' });
+    await exercisesButton.click();
+    await expect(exercisesButton, 'клик по «Упражнениям» включает четвёртый режим').toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect
+      .poll(() => cardsModeCookie(page), {
+        timeout: 10_000,
+        message: 'включение упражнений должно записать cookie `cards-mode=exercises`',
+      })
+      .toBe('exercises');
+
+    // В режиме упражнений счётчики и настройки карточек не мешают потоку заданий.
+    await expect(
+      page.getByRole('button', { name: /Новых в день:/ }),
+      'настройки карточек в режиме упражнений скрыты',
+    ).toHaveCount(0);
+    await expect(
+      page.getByText('К повторению'),
+      'счётчики дня в режиме упражнений скрыты',
+    ).toHaveCount(0);
+
+    await page.reload();
+    await waitForHydration(page);
+    await hideDevOverlay(page);
+    await expect(
+      segment.getByRole('button', { name: 'Упражнения' }),
+      'режим упражнений должен пережить перезагрузку (cookie `cards-mode`)',
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Режим не только подсвечен: вместо карточки повторения идёт поток заданий
+    // (набор с сервера или честное пустое состояние, если словаря нет).
+    await expect(
+      page.locator('div[aria-label^="Карточка:"]'),
+      'в режиме упражнений карточки повторения нет',
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(/Задание 1 из |Пока нечего упражнять/).first(),
+      'вместо карточки — поток упражнений',
+    ).toBeVisible({ timeout: 20_000 });
+
+    // ── SSR сразу рисует нужный режим: та же страница, но без JavaScript ──
+    // С выключенным JS гидрации нет вовсе, поэтому `aria-pressed` на кнопке
+    // может прийти только из серверной разметки (cookie читает `useCardsMode`
+    // на сервере). Это и есть «SSR рисует нужный режим без прыжка».
+    const cookies = await page.context().cookies();
+    const ssrContext = await connectedBrowser.newContext({ javaScriptEnabled: false });
+    try {
+      await ssrContext.addCookies(cookies);
+      const ssrPage = await ssrContext.newPage();
+      await ssrPage.goto(`${BASE_URL}/cards`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      expect(
+        new URL(ssrPage.url()).pathname,
+        'SSR отдал именно `/cards` (сессия из cookie принята), а не форму входа',
+      ).toBe('/cards');
+
+      const ssrSegment = ssrPage.getByRole('group', { name: 'Режим повторения' });
+      await expect(ssrSegment.getByRole('button'), 'в SSR-разметке те же четыре режима')
+        .toHaveCount(4);
+      await expect(
+        ssrSegment.getByRole('button', { name: 'Упражнения' }),
+        'SSR отрисовал режим «Упражнения» из cookie `cards-mode` (без гидрации)',
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(
+        ssrSegment.getByRole('button', { name: 'Самооценка' }),
+        'остальные режимы в SSR не выбраны',
+      ).toHaveAttribute('aria-pressed', 'false');
+    } finally {
+      await ssrContext.close();
+    }
+
     // Обратно в самооценку: режимы взаимоисключающие, активная кнопка одна.
     await selfButton.click();
     await expect(selfButton).toHaveAttribute('aria-pressed', 'true');
@@ -1094,6 +1172,31 @@ uiDescribe('Экран повторения /cards (UI)', () => {
         message: 'возврат к самооценке должен записать cookie `cards-mode=self`',
       })
       .toBe('self');
+
+    // Возврат из «Упражнений» не оставляет пустой экран: в этом режиме очередь
+    // не запрашивалась (`immediate` выключен), и при переключении назад страница
+    // обязана её догрузить — тогда появляется либо карточка, либо честный итог дня.
+    await expect
+      .poll(
+        async () =>
+          (await page.locator('div[aria-label^="Карточка:"]').count()) +
+          (await page.getByText('На сегодня всё').count()),
+        {
+          timeout: 20_000,
+          message: 'возврат из «Упражнений» в самооценку должен догрузить очередь карточек',
+        },
+      )
+      .toBeGreaterThan(0);
+
+    // Самооценка тоже переживает перезагрузку: четвёртый режим не «залипает».
+    await page.reload();
+    await waitForHydration(page);
+    await hideDevOverlay(page);
+    await expect(
+      segment.getByRole('button', { name: 'Самооценка' }),
+      'после возврата к самооценке перезагрузка оставляет режим self',
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(await cardsModeCookie(page), 'cookie `cards-mode=self` осталась в браузере').toBe('self');
 
     // ── Тач-ширина 390: кнопки переносятся, но за панель не вылезают ──
     // Перенос кнопки «Новых в день» на вторую строку здесь допустим (задача это
@@ -1110,7 +1213,7 @@ uiDescribe('Экран повторения /cards (UI)', () => {
       `на 390 горизонтального скролла нет (${overflow.scrollWidth}/${overflow.clientWidth})`,
     ).toBeLessThanOrEqual(overflow.clientWidth + 1);
 
-    for (const label of ['Самооценка', 'С выбором', 'Своими словами']) {
+    for (const label of ['Самооценка', 'С выбором', 'Своими словами', 'Упражнения']) {
       const box = await segment.getByRole('button', { name: label }).boundingBox();
       expect(box, `на 390 у кнопки «${label}» должна быть геометрия`).toBeTruthy();
       expect(

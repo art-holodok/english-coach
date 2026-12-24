@@ -188,7 +188,7 @@ function cardRootLocator(page: Page) {
   return page.locator('div[aria-label^="Карточка:"]');
 }
 
-/** Сегмент режима: `role="group"` + `aria-pressed` — один выбор из трёх. */
+/** Сегмент режима: `role="group"` + `aria-pressed` — один выбор из четырёх. */
 function modeGroup(page: Page) {
   return page.getByRole('group', { name: 'Режим повторения' });
 }
