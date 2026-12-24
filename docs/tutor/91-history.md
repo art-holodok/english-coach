@@ -9,6 +9,32 @@
 
 ---
 
+> До этого, 2026-12-24 — **этап 9 «Бэкапы + e2e» закрыт; прод обновлён 2026-12-24**.
+> Внешний слой бэкапа — restic 0.18.0 на `pi-agent` (`scripts/backup-restic.sh`, cron `30 4 * * *`,
+> retention 14 дней / 8 недель / 12 месяцев + `prune`) и ежемесячный тест восстановления
+> `scripts/restore-test.sh` (снимок → `integrity_check` + счётчики ключевых таблиц → временный
+> backend на чистом томе `--network none` → `GET /api/health`); процедуры — `70-runbook.md` §5–§6.
+> Проверено вживую: снимок `dd83c1b1` (18 файлов, 249.7 KiB; репозиторий 1.3M), restore-test —
+> `integrity_check=ok`, `migrations=16`, `error_events=12`, `/api/health` = `{"status":"ok"}`.
+> Выкладка на прод (rsync + `compose up -d --build`): накатились `AddExercises`, `AddPlanner`,
+> `AddReadingEvents` (всего 16, последняя `AddReadingEvents`), контейнеры `healthy`, `/healthz` = `ok`;
+> на прод выложены этапы 6–9 целиком (сочинения, упражнения на чанках, план 8.1/8.2/8.3,
+> чтение в плане, приоритеты навыков, бэкапы restic). Прод-приёмка 2026-12-24:
+> `ui:check:prod` PASS; `design-check --auth` — 10 разделов (60 конфигураций) PASS;
+> `/design` гостем был FAIL (401 + контраст) — исправлено (`ProfileForm` проп `demo` без
+> `GET /api/progress`; `RatingButtons` без `opacity-80`, контраст ≥ 5.98:1; зоны ≥36×36
+> на `/login`, `/reading`, `/design`), после выкладки правок ожидается PASS. Полный
+> прогон e2e (`npm run test:e2e`) — **204 passed / 0 failed / 4 skipped** (13.2 мин; skipped —
+> условные ветки без модели/деградации). Визуальные эталоны пересозданы 2026-12-24
+> (`npm run test:visual` — 6 passed). Финальные точечные правки перед закрытием этапа 9:
+> `today/Greeting.vue` — колонке текста `min-w-0 grow` (рамка маски не зависит от длины сводки,
+> вид тот же); `design-visual.spec.ts` — `/cards` снимается со стабом очереди/снимка
+> (`page.route` + клиентский переход, детерминированно от dev-БД), `settle` усилен;
+> `planner-ui.spec.ts` — `waitForHydration` ждёт `useNuxtApp().isHydrating === false`;
+> `planner.spec.ts` — устойчив к короткому чужому сочинению дня (вспомогательная база ≥40 слов,
+> `essayPoints`), `error-tracking.spec.ts` удаляет легаси-сочинение. Детали хвоста —
+> `70-runbook.md` §8.
+>
 > До этого, 2026-12-21 — **приоритеты навыков в «Плане»** (`plan_skill_priorities`, D35):
 > в анкете `settings.planner.plan` поле `focus` удалено, вместо него `skills`:
 > `vocabulary|grammar|speaking|writing|reading|listening`, каждое целое `0..10` (0 — «не сейчас»,
