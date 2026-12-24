@@ -3,7 +3,7 @@
 > **D32, шаг 10.1 выполнен (2026-12-14).** Дневной набор на примитивах перенесён из
 > `/exercises` в «Карточки» как четвёртый режим повторения (`cards-mode=exercises`,
 > компонент `components/exercises/ExerciseFlow.vue`). Сам раздел `/exercises` теперь
-> заглушка «Учебниковые упражнения» под шаг 10.2 (библиотека интерактивных
+> заглушка «Учебниковые упражнения» под шаг 10.2b (экран; бэкенд — 10.2a, библиотека интерактивных
 > учебниковых упражнений Мёрфи: пропуски, формы, предлоги/артикли, перетаскивание
 > слов — конструктор сценария). Бэкенд `exercises` при переносе **не менялся**
 > (`GET /api/exercises/daily`, `POST /api/exercises/attempt`, таблицы, рецепты — те же),
@@ -14,7 +14,7 @@
 Бэкенд — этап 7, задача `tasks/todo/06_exercises_scaffold_backend.md`; фронтенд-поток —
 задача `tasks/todo/07_exercises_screen_ui.md`, с D32 (шаг 10.1) он живёт в «Карточках»
 как режим `exercises` (раздел «Режим «Упражнения» в «Карточках»» ниже), а `/exercises` —
-заглушка под 10.2.
+заглушка под 10.2b (бэкенд 10.2a — `docs/areas/textbook-exercises.md`, экран ещё не сделан).
 
 Главное решение — **D22** (`docs/tutor/10-decisions.md`): тип упражнения — это
 **рецепт-данные**, а не код. Рецепт = строка в `exercise_recipes` (`renderer` из
@@ -25,6 +25,13 @@
 Упражнения v1 **детерминированные**: собираются из данных лексемы (`text`,
 `translation`, `context`) и других слов словаря, модель не зовётся. Поле
 `prompt_template` в схеме оставлено под будущие LLM-рецепты (`NULL`).
+
+Учебниковые упражнения (D32, шаг 10.2) — **отдельная библиотека** со своим
+бэкендом (`TextbookModule`, `/api/textbook-exercises/*`): текст из учебника
+разбирает модель, упражнение хранится в `textbook_exercises`, попытка — в
+`textbook_attempts`. Контракт, нормализация и таблицы — **`docs/areas/textbook-exercises.md`**
+и `docs/areas/database-entities-exercises.md`; здесь только вклад в «План» (2 балла
+за попытку в модуль `exercises`, `docs/areas/planner.md`).
 
 Мини-отработки ошибок (`GET/POST /api/drills*`, `docs/areas/errors.md`) — **отдельная
 фича** со своим контрактом (`error_topics.drill_recipe_json`, `drill_attempts`), эта
@@ -150,7 +157,7 @@ JWT. Тело: `{ attemptId (uuid), startedAt?, answers: [{ itemId, answer? }] }
 |---|---|
 | `apps/frontend/app/components/exercises/ExerciseFlow.vue` | Весь поток режима: `useAsyncData('exercises-daily')` → `GET /api/exercises/daily`; состояние прохождения (`index`, `answers` по `itemId`, `draft`, `attemptId`, `startedAt`), разбор, итог, `defineShortcuts` (`1..4`, `Enter`, `Backspace`); проп `showCardsLink` (в «Карточках» ссылка «К карточкам» скрыта) |
 | `apps/frontend/app/pages/cards/index.vue` | В режиме `exercises` монтирует `ExerciseFlow`, прячет счётчики и настройки карточек, не запрашивает очередь; офлайн — блок «Упражнения офлайн недоступны» + «К самооценке»; `useActivityTime('cards')` пишет время в модуль `cards` |
-| `apps/frontend/app/pages/exercises/index.vue` | Заглушка «Учебниковые упражнения» (10.2): короткий текст, ссылка на `/cards`, `h1` sr-only, `title` «Упражнения · <бренд>»; без запросов к `/api/exercises/daily` |
+| `apps/frontend/app/pages/exercises/index.vue` | Заглушка «Учебниковые упражнения» (10.2b): короткий текст, ссылка на `/cards`, `h1` sr-only, `title` «Упражнения · <бренд>»; без запросов к `/api/exercises/daily` |
 | `components/exercises/ExerciseCard.vue` | Обвязка задания: метка примитива (`EXERCISE_RENDERER_LABELS`), подсказка-перевод, вопрос; тело (рендерер и кнопка) — слотом, годится и для прохождения, и для разбора |
 | `components/exercises/ChoiceAnswer.vue` | `choice` (и `mask` с `options`): кнопки-варианты `outline` с номером клавиши (`aria-keyshortcuts`), выбранный — акцентная рамка + `aria-pressed`; без оценки до разбора |
 | `components/exercises/MaskAnswer.vue` | `mask`: `before` + слот пропуска + `after`; есть `options` — выбор, нет — поле ввода |

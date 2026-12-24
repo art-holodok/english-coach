@@ -23,6 +23,8 @@ import { TranslationEntity } from '../translation/entities/translation.entity';
 import { EssayEntity } from '../essays/entities/essay.entity';
 import { ExerciseRecipeEntity } from '../exercises/entities/exercise-recipe.entity';
 import { ExerciseAttemptEntity } from '../exercises/entities/exercise-attempt.entity';
+import { TextbookExerciseEntity } from '../textbook/entities/textbook-exercise.entity';
+import { TextbookAttemptEntity } from '../textbook/entities/textbook-attempt.entity';
 import { PlannerActivityTimeEntity } from '../planner/entities/activity-time.entity';
 
 /**
@@ -67,6 +69,11 @@ export const ENTITIES = [
   // `(attempt_id, item_id)`).
   ExerciseRecipeEntity,
   ExerciseAttemptEntity,
+  // Учебниковые упражнения (Мёрфи, D32, этап 10.2): сами упражнения (JSON
+  // пунктов и банка слов) и попытки (идемпотентность по `attempt_id`, вклад в
+  // «План» как `exercises`).
+  TextbookExerciseEntity,
+  TextbookAttemptEntity,
   // «План» (этап 8.1): агрегат «сколько секунд активности в модуле за день».
   // Интенсивность сюда не попадает — она считается из таблиц модулей.
   PlannerActivityTimeEntity,

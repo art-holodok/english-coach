@@ -96,7 +96,8 @@
   `review_production` (оценка смысла в продуктивном повторении —
   `POST /api/reviews/production`, `docs/areas/cards.md`),
   `planner_plan` (предложение плана — `POST /api/planner/plan/propose`,
-  `docs/areas/planner.md`).
+  `docs/areas/planner.md`), `textbook_parse` (разбор учебникового упражнения —
+  `POST /api/textbook-exercises/parse`, `docs/areas/textbook-exercises.md`).
   Ошибка записи в БД вызов не ломает.
 - **Логи.** Одна строка на вызов: `model`, `purpose`, `tokens`, `ms`, `status`.
   Тело промптов на `info` не пишется (там профиль и текст книг); `LLM_DEBUG=true`
@@ -172,9 +173,10 @@
   `TranslationService` — тоже `chat` (`purpose: 'translate'`: перевод — это текст,
   JSON не нужен, нужна скорость), `DistillService`,
   `ChatLexemeExtractionService` (лексика из занятия), `EssaysService`
-  (тема и лексика сочинения), `PlannerService` (предложение плана, `purpose: 'planner_plan'`)
+  (тема и лексика сочинения), `PlannerService` (предложение плана, `purpose: 'planner_plan'`),
+  `TextbookService` (разбор учебникового упражнения, `purpose: 'textbook_parse'`)
   и общий `LexemeCandidatesService` —
-  `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'` / `'planner_plan'`).
+  `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'` / `'planner_plan'` / `'textbook_parse'`).
 - **Повтор при 404.** Если выбранную модель сняли с производства, все потребители
   пишут `logger.warn` и делают **один** повтор на дефолтной модели каталога
   (`fallbackModel(role, failed)`; для `brain` — обязательно с JSON). Это не
@@ -189,6 +191,20 @@
   Модель, которая «упала» в 429, следующие ~60 с пропускается (кулдаун), потом
   снова участвует в переборе. Ответ будет от другой модели — это норма, а не
   ошибка выкладки; в `llm_calls` видно, какая модель ответила.
+
+## Разбор учебникового упражнения (`purpose: 'textbook_parse'`)
+
+`POST /api/textbook-exercises/parse` (`TextbookService`, `docs/areas/textbook-exercises.md`):
+системный промпт — роль методиста («Ты — методист, разбери текст упражнения английской
+грамматики в JSON»), строгий JSON `{ title, source, instruction, bank, items }`, где пункт —
+`{ id, segments, answers, alternatives? }` (`segments.length = answers.length + 1`). Модель —
+`settings.llm.brain`; при `llm_model_unavailable` — один повтор на `fallbackModel('brain', …)`.
+`textbookParseSchema` — Zod, мягкая по полям (верхний уровень — объект); ответ доводит до
+контракта `normalizeParsedDraft` (лимиты пунктов 1..60 / пропусков 1..6 / банка ≤ 40, обрезка
+строк, выравнивание `segments`, непустые эталоны, `id → i1..iN`); нет валидных пунктов —
+`502 llm_invalid_json`. `TEXTBOOK_PARSE_TEMPERATURE` = 0.2, `TEXTBOOK_PARSE_MAX_TOKENS` = 4000.
+Маркер для фейкового провайдера e2e (`helpers/fake-llm.ts`, сценарий `textbook_parse`) — первая
+строка системного промпта про методиста (`docs/testing.md`). Текст упражнения в логи не пишется (D27).
 
 ## Перевод фрагмента (`apps/backend/src/translation/`)
 

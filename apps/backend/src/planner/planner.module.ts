@@ -20,8 +20,9 @@ import { PlannerService } from './planner.service';
  *    предложения (пишет их только профиль, здесь — только чтение);
  *  - `LlmModule` — единственный путь к модели (`LlmService.json`, D27).
  *
- * Таблицы модулей (`reviews`, `exercise_attempts`, `drill_attempts`, `essays`,
- * `session_messages`, `reading_events`) читаются агрегатами напрямую: своих
+ * Таблицы модулей (`reviews`, `exercise_attempts`, `textbook_attempts`,
+ * `drill_attempts`, `essays`, `session_messages`, `reading_events`) читаются
+ * агрегатами напрямую: своих
  * сущностей у них не дублируем (иначе в `ENTITIES` появились бы вторые
  * описания тех же таблиц).
  * Своя сущность одна — `planner_activity_time` (время, которое измеряет клиент).

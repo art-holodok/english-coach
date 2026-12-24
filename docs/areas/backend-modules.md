@@ -123,6 +123,19 @@
 - Миграция: `migrations/1797300000000-AddExercises.ts` (обе таблицы + индексы, сид в неё не входит)
 - Импорты: только `LexemeEntity` и `CardEntity` (на чтение); `LlmModule` не нужен — v1 детерминированный. Обратных зависимостей нет, модуль самодостаточный
 
+### TextbookModule
+
+Учебниковые упражнения (D32, этап 10.2); семантика и контракт — `docs/areas/textbook-exercises.md`.
+
+- `textbook.service.ts` — `parse()` (модель `settings.llm.brain`, `purpose: 'textbook_parse'`, один повтор на `fallbackModel('brain', …)`; черновик не сохраняется; ошибки шлюза → `502`/`429`/`503` с русским текстом), `list()` (≤ 100 свежих + один SQL-агрегат попыток: `attemptsCount`/`bestPercent`/`lastAttemptAt`), `view()` (`GET /:id` — без `answers`/`alternatives`), `manage()` (`GET /:id/manage` — с эталонами), `create()`/`update()`/`remove()` (строгая валидация `bank`/`items`, `id` → `i1..iN`; `remove()` физически уносит попытки), `attempt()` (проверка всех пунктов на сервере, нормализация `trim`/lower/`ё→е`/пробелы/`’→'`, эталон + `alternatives`, идемпотентность по `attemptId`, гонка ловится уникальным индексом)
+- `textbook.controller.ts` — `POST /api/textbook-exercises/parse` (200), `GET/POST /api/textbook-exercises` (201), `GET /:id`, `GET /:id/manage`, `PATCH /:id`, `DELETE /:id`, `POST /:id/attempt` (201); `JwtAuthGuard` на контроллере
+- `textbook.contract.ts` — контракт (`TextbookItem { id, segments, answers, alternatives? }`, `segments.length = answers.length + 1`), лимиты (`TEXTBOOK_TEXT_MAX` 20 000, `TEXTBOOK_ITEMS_MAX` 60, `TEXTBOOK_BLANKS_PER_ITEM_MAX` 6, `TEXTBOOK_BANK_MAX` 40, `TEXTBOOK_ANSWER_MAX` 200, `TEXTBOOK_SEGMENT_MAX` 2000, `TEXTBOOK_LIST_LIMIT` 100), `parseStrictBank`/`parseStrictItems`, мягкая `normalizeParsedDraft`, `readStoredItems`/`readStoredBank`/`readStoredAttemptItems`, `normalizeTextbookAnswer`, `isTextbookBlankCorrect`, `textbookKind`
+- `textbook.prompt.ts` — `buildTextbookParseMessages()`, `textbookParseSchema` (Zod, мягкая по полям), `TEXTBOOK_PARSE_TEMPERATURE` = 0.2, `TEXTBOOK_PARSE_MAX_TOKENS` = 4000
+- `dto/textbook.dto.ts` — `ParseTextbookDto`, `CreateTextbookExerciseDto`, `UpdateTextbookExerciseDto`, `AttemptTextbookDto` (русские сообщения)
+- `entities/textbook-exercise.entity.ts` / `entities/textbook-attempt.entity.ts` — таблицы `textbook_exercises` / `textbook_attempts`
+- Миграция: `migrations/1797600000000-AddTextbookExercises.ts` (обе таблицы + индексы)
+- Импорты: `LlmModule`, `SettingsModule`; обратных зависимостей нет — «План» читает `textbook_attempts` напрямую SQL-агрегатом
+
 ### ThemeProfilesModule
 
 - `theme-profiles.service.ts` — `list()` (порядок `id ASC`, отдаёт `{ items, limit }`), `create()` (`THEME_PROFILE_LIMIT = 3` — счёт после `trim`, 4-й → `409 { code: 'PROFILE_LIMIT' }`), `update()` (`name?`/`settings?`, настройки сливаются с текущими), `remove()`; чужой/несуществующий id → `404 THEME_PROFILE_NOT_FOUND`; везде `where: { id, userId }` — изоляция по пользователю

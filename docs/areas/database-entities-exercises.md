@@ -1,10 +1,11 @@
-# Database entities — упражнения на чанках
+# Database entities — упражнения
 
-Таблицы упражнений (D22, этап 7): рецепты-данные и история попыток. Остальные
-таблицы — `database-entities.md` (библиотека, словарь, карточки) и
+Таблицы упражнений: рецепты-данные и история попыток на чанках (D22, этап 7) и
+учебниковые упражнения (D32, этап 10.2). Остальные таблицы —
+`database-entities.md` (библиотека, словарь, карточки) и
 `database-entities-learning.md` (занятия, профиль, ошибки/прогресс, настройки);
 режимы БД и миграции — `database-structure.md`; семантика и контракт —
-`docs/areas/exercises.md`.
+`docs/areas/exercises.md` и `docs/areas/textbook-exercises.md`.
 
 ## ExerciseRecipe
 
@@ -54,3 +55,46 @@
 Правило: повторная отправка того же `attemptId` не плодит строки (уникальный индекс
 `(attempt_id, item_id)` ловит и гонку двух одинаковых запросов) — сервис отдаёт
 записанный разбор.
+
+## TextbookExercise
+
+Таблица `textbook_exercises` — учебниковые упражнения (D32, этап 10.2): текст из
+учебника, разобранный в пункты с пропусками. Отдельная таблица, а не
+`exercise_recipes`: у упражнения свои текст и эталоны. Попытки — в
+`textbook_attempts`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| title | varchar(200) | not null — заголовок |
+| source | varchar(200) | nullable — источник («Murphy Unit 5») |
+| instruction | varchar(2000) | nullable — задание словами |
+| bank_json | text | nullable — JSON-массив слов банка (≤ 40) для перетаскивания; `NULL` (или `[]`) ⇒ `kind = 'typing'` |
+| items_json | text | not null default `'[]'` — JSON-массив `TextbookItem[]` (`id` `i1..iN`, `segments`, `answers`, `alternatives?`) |
+| created_at | datetime | default `datetime('now')`, индекс `IDX_textbook_exercises_created_at` (список «свежие сверху») |
+| updated_at | datetime | default `datetime('now')` — когда правили |
+
+Правила: `items`/`bank` проходят строгую валидацию при записи (`POST`/`PATCH`)
+и устойчиво читаются из БД (`readStoredItems`/`readStoredBank`, битое — отбрасывается).
+Удаление упражнения (`DELETE /:id`) физически удаляет и его попытки.
+
+## TextbookAttempt
+
+Таблица `textbook_attempts` — история прохождения учебниковых упражнений, **одна
+строка на попытку целиком** (в отличие от `exercise_attempts`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| exercise_id | integer | not null, индекс `IDX_textbook_attempts_exercise_id` — `textbook_exercises.id` (попытки удаляются сервисом вместе с упражнением) |
+| attempt_id | varchar(64) | not null, уникальный индекс `UQ_textbook_attempts_attempt_id` — uuid клиента, ключ идемпотентности |
+| correct | integer | not null default 0 — верных пропусков |
+| total | integer | not null default 0 — всего пропусков на момент попытки |
+| percent | integer | not null default 0 — `round(correct / total * 100)` |
+| answers_json | text | not null default `'[]'` — разбор `TextbookItemResult[]` (что ввели, верно ли, эталон) для повтора по `attemptId` |
+| created_at | datetime | default `datetime('now')`, индекс `IDX_textbook_attempts_created_at` (свежие попытки; агрегат «Плана») |
+
+Правило: повторная отправка того же `attemptId` не создаёт строку — сервис отдаёт
+записанный разбор из `answers_json`; гонка ловится уникальным `attempt_id`.
+Попытки читает SQL-агрегат «Плана» (`planner/planner.service.ts`, 2 балла в модуль
+`exercises` — `docs/areas/planner.md`).

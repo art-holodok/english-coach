@@ -188,7 +188,7 @@ function planLlmError(code: string, details: string): HttpException {
  *
  * **Что считается на сервере, а что нет.** Интенсивность считается здесь и
  * только здесь — из таблиц, которые уже пишут модули (`reviews`,
- * `exercise_attempts`, `drill_attempts`, `essays`, `session_messages`,
+ * `exercise_attempts`, `textbook_attempts`, `drill_attempts`, `essays`, `session_messages`,
  * `reading_events`), поэтому
  * ни один экран не обязан ничего дополнительно отмечать, а веса живут в одном
  * файле (`planner.intensity.ts`). Время действий из данных не выводится — его
@@ -644,6 +644,7 @@ export class PlannerService {
     const [
       reviews,
       exercises,
+      textbook,
       drills,
       chat,
       essays,
@@ -659,6 +660,15 @@ export class PlannerService {
         this.timeRepo.query(
           `SELECT date("created_at", 'localtime') AS "day", COUNT(*) AS "count"
            FROM "exercise_attempts"
+           WHERE date("created_at", 'localtime') BETWEEN ? AND ?
+           GROUP BY 1`,
+          [from, to],
+        ),
+        // Учебниковые упражнения (D32, этап 10.2): строка — попытка целиком,
+        // 2 балла в модуле `exercises` (как отработка).
+        this.timeRepo.query(
+          `SELECT date("created_at", 'localtime') AS "day", COUNT(*) AS "count"
+           FROM "textbook_attempts"
            WHERE date("created_at", 'localtime') BETWEEN ? AND ?
            GROUP BY 1`,
           [from, to],
@@ -707,6 +717,9 @@ export class PlannerService {
     for (const row of exercises) {
       at(String(row.day)).exerciseItems += Number(row.count ?? 0);
     }
+    for (const row of textbook) {
+      at(String(row.day)).textbookAttempts += Number(row.count ?? 0);
+    }
     for (const row of drills) {
       at(String(row.day)).drillAttempts += Number(row.count ?? 0);
     }
@@ -736,6 +749,8 @@ export class PlannerService {
       SELECT date("reviewed_at", 'localtime') AS "day" FROM "reviews"
       UNION
       SELECT date("created_at", 'localtime') FROM "exercise_attempts"
+      UNION
+      SELECT date("created_at", 'localtime') FROM "textbook_attempts"
       UNION
       SELECT date("created_at", 'localtime') FROM "drill_attempts"
       UNION

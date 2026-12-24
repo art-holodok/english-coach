@@ -17,6 +17,7 @@ import { ChatModule } from './chat/chat.module';
 import { ErrorsModule } from './errors/errors.module';
 import { EssaysModule } from './essays/essays.module';
 import { ExercisesModule } from './exercises/exercises.module';
+import { TextbookModule } from './textbook/textbook.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
 import { PlannerModule } from './planner/planner.module';
@@ -47,6 +48,10 @@ import { UsersService } from './users/users.service';
     // текущей лексике и проверка попытки. Самодостаточный модуль, другие
     // модули его не импортируют (в отличие от `ErrorsModule`/`EssaysModule`).
     ExercisesModule,
+    // Учебниковые упражнения (Мёрфи, D32, этап 10.2): библиотека, разбор текста
+    // моделью (`textbook_parse`), CRUD и попытки. Самодостаточный модуль,
+    // другие модули его не импортируют (вклад в «План» — SQL-агрегатом).
+    TextbookModule,
     ThemeProfilesModule,
     TranslationModule,
     // «План» (этап 8.1): интенсивность и время по модулям, цель и streak.

@@ -21,6 +21,9 @@
  *    узнать, а собрать/вписать);
  *  - попытка отработки (`drill_attempts`) — `2` балла за попытку целиком (одна
  *    строка = один заход по теме из пяти заданий);
+ *  - попытка учебникового упражнения (`textbook_attempts`, D32) — `2` балла за
+ *    попытку целиком: как отработка, она — осмысленный заход с проверкой
+ *    ответов. Модуль тот же `exercises` (упражнения — один раздел);
  *  - сообщение ученика в занятии — `1` балл (реплика репетитора не считается:
  *    она не его работа);
  *  - сочинение в статусе `submitted`/`reviewed` — `0.15` за слово (≈15 баллов за
@@ -81,6 +84,14 @@ export const EXERCISE_ITEM_POINTS = 2;
 /** Баллы за одну попытку мини-отработки (`drill_attempts` — строка на заход). */
 export const DRILL_ATTEMPT_POINTS = 2;
 
+/**
+ * Баллы за одну попытку учебникового упражнения (`textbook_attempts`, D32).
+ *
+ * Считается за попытку **целиком**, а не за пропуск: упражнение из Мёрфи — это
+ * один заход (как отработка), вклад идёт в тот же модуль `exercises`.
+ */
+export const TEXTBOOK_ATTEMPT_POINTS = 2;
+
 /** Баллы за одно сообщение ученика в занятии (`session_messages.role = 'user'`). */
 export const CHAT_MESSAGE_POINTS = 1;
 
@@ -104,6 +115,8 @@ export interface PlannerDayCounts {
   exerciseItems: number;
   /** `drill_attempts`: сколько попыток отработок записано. */
   drillAttempts: number;
+  /** `textbook_attempts`: сколько попыток учебниковых упражнений записано. */
+  textbookAttempts: number;
   /** `session_messages` с `role = 'user'`: сколько реплик написал ученик. */
   chatMessages: number;
   /** `essays` в статусе `submitted`/`reviewed`: сумма `word_count`. */
@@ -124,6 +137,7 @@ export function emptyDayCounts(): PlannerDayCounts {
     reviewsByMode: {},
     exerciseItems: 0,
     drillAttempts: 0,
+    textbookAttempts: 0,
     chatMessages: 0,
     essayWords: 0,
     readingChapters: 0,
@@ -172,7 +186,9 @@ export function essayPoints(words: number): number {
 /** Интенсивность дня из его счётчиков (вес не зависит от правильности ответа). */
 export function dayIntensity(counts: PlannerDayCounts): PlannerDayIntensity {
   const cards = reviewPoints(counts.reviewsByMode);
-  const exercises = counts.exerciseItems * EXERCISE_ITEM_POINTS;
+  const exercises =
+    counts.exerciseItems * EXERCISE_ITEM_POINTS +
+    counts.textbookAttempts * TEXTBOOK_ATTEMPT_POINTS;
   const essays = essayPoints(counts.essayWords);
   const chat = counts.chatMessages * CHAT_MESSAGE_POINTS;
   const drills = counts.drillAttempts * DRILL_ATTEMPT_POINTS;

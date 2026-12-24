@@ -2,7 +2,7 @@
 
 ## Описание
 
-Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `PlannerModule` (план: интенсивность по модулям — включая `reading` из журнала `reading_events`, время активности, цель, анкета «зачем вы учите язык», предложение плана моделью и streak), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
+Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `TextbookModule` (учебниковые упражнения: разбор текста моделью, CRUD, попытки), `PlannerModule` (план: интенсивность по модулям — включая `reading` из журнала `reading_events`, время активности, цель, анкета «зачем вы учите язык», предложение плана моделью и streak), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.
 
 ## Ключевые файлы
 
@@ -10,7 +10,7 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 |------|------|
 | `apps/backend/src/main.ts` | Entry point: bootstrap (перед стартом Nest — `ensureDatabaseExists()`: автосоздание БД для postgres), cookie-parser, CORS, global prefix 'api', порт 3001 (чистый API, статика не раздаётся) |
 | `apps/backend/src/env.ts` | Загрузчик env: `.env` → `.env.local` (override), внешнее окружение — наивысший приоритет |
-| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule, LlmModule, ProfileModule, ChatModule, ErrorsModule, EssaysModule, ExercisesModule, PlannerModule, ThemeProfilesModule |
+| `apps/backend/src/app.module.ts` | Root module: DatabaseModule, AuthModule, UsersModule, BrandingModule, FilesModule, AppOpensModule, BooksModule, LexemesModule, SettingsModule, CardsModule, LlmModule, ProfileModule, ChatModule, ErrorsModule, EssaysModule, ExercisesModule, TextbookModule, PlannerModule, ThemeProfilesModule |
 | `apps/backend/src/auth/` | JWT auth module |
 | `apps/backend/src/users/` | User CRUD module |
 | `apps/backend/src/files/` | Files module (S3-хранилище, presigned-URL, прямая загрузка; без S3 — локальный диск `data/uploads`) |
@@ -25,7 +25,8 @@ Nest.js API с глобальным префиксом `/api`. Модули: `Au
 | `apps/backend/src/errors/` | Учёт ошибок и прогресса (D29): `error_topics`/`error_events`/`progress_snapshots`/`distill_jobs`/`drill_attempts`, фоновый воркер дистилляции, `GET /api/progress*`, мини-отработки `GET /api/drills`/`POST /api/drills/attempt`/`GET /api/drills/today`, `LevelService` с гистерезисом. Детали — `docs/areas/errors.md` |
 | `apps/backend/src/essays/` | Сочинения (этап 6): `essays` (тема, текст, статус-кэш, `distill_job_id`, `hint`/`target_words`, `feedback`), `POST /api/essays/topic` (LLM + Zod, `purpose: 'essay_topic'`), CRUD черновика, `submit` (фоном через `DistillService.enqueueEssay`), `lexeme-candidates` (общий `LexemeCandidatesService`). Детали — `docs/areas/essays.md` |
 | `apps/backend/src/exercises/` | Упражнения на чанках (D22, этап 7): `exercise_recipes` (рецепт-данные, сид `upsert` при старте) и `exercise_attempts` (ответы построчно), `GET /api/exercises/daily` (≤10 заданий без правильных ответов, `no_lexemes` на пустом словаре), `POST /api/exercises/attempt` (мягкая проверка, `percent`, идемпотентность по `attemptId`). Детерминированно, без модели; `/api/drills*` не затронут. Детали — `docs/areas/exercises.md` |
-| `apps/backend/src/planner/` | «План» (этапы 8.1 + 8.2 + 8.3 + 9): `planner.intensity.ts` (веса интенсивности, включая `READING_CHAPTER_POINTS` = 2, и чистые функции дней), `planner.plan.ts` (анкета, приоритеты `skills` и `skillsToMix`/`allocateShares`/`prioritySkills`, `computeDrift`, промпт/пост-обработка предложения, строка о цели), `planner.service.ts` (SQL-агрегаты по `reviews`/`exercise_attempts`/`drill_attempts`/`essays`/`session_messages`/`reading_events`, `planner_activity_time`, `settings.planner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose` (все под JWT). Детали — `docs/areas/planner.md` |
+| `apps/backend/src/textbook/` | Учебниковые упражнения (D32, этап 10.2): `textbook_exercises` и `textbook_attempts` (уникальный `attempt_id`), `POST /api/textbook-exercises/parse` (разбор текста моделью, `purpose: 'textbook_parse'`, черновик не сохраняется), CRUD библиотеки (список со статистикой, `GET /:id` без ответов, `GET /:id/manage` с ответами, `PATCH`, `DELETE` с попытками), `POST /:id/attempt` (проверка на сервере, нормализация, идемпотентность по `attemptId`). Детали — `docs/areas/textbook-exercises.md` |
+| `apps/backend/src/planner/` | «План» (этапы 8.1 + 8.2 + 8.3 + 9): `planner.intensity.ts` (веса интенсивности, включая `READING_CHAPTER_POINTS` = 2 и `TEXTBOOK_ATTEMPT_POINTS` = 2, и чистые функции дней), `planner.plan.ts` (анкета, приоритеты `skills` и `skillsToMix`/`allocateShares`/`prioritySkills`, `computeDrift`, промпт/пост-обработка предложения, строка о цели), `planner.service.ts` (SQL-агрегаты по `reviews`/`exercise_attempts`/`textbook_attempts`/`drill_attempts`/`essays`/`session_messages`/`reading_events`, `planner_activity_time`, `settings.planner`), `GET /api/planner/stats`, `POST /api/planner/time`, `GET/PATCH /api/planner/goal`, `GET/PATCH /api/planner/plan`, `POST /api/planner/plan/propose` (все под JWT). Детали — `docs/areas/planner.md` |
 | `apps/backend/src/theme-profiles/` | Профили вида (D30): `theme_profiles`, `GET/POST/PATCH/DELETE /api/theme-profiles` под JWT, лимит 3 (`409 PROFILE_LIMIT`), белый список настроек (`theme-tune.ts` — зеркало `app/utils/theme-tune.ts`). Активный профиль хранится на клиенте (cookie, `id`) |
 | `apps/backend/src/translation/` | Перевод предложения/абзаца в читалке (D31): `POST /api/translate` под JWT, кэш `translations` (`sha256(kind + text + model)`), модель — `settings.llm.chat`, `purpose: 'translate'`. Детали — `docs/areas/llm.md` §«Перевод фрагмента» |
 | `apps/backend/src/database/database.module.ts` | TypeORM config (SQLite/PostgreSQL) |
@@ -342,6 +343,23 @@ feedback, errors: [{ topicCode, excerpt, correction, confidence }] }`. В FSRS �
 400 с русским текстом (битый `attemptId`, `answers` не массив/пуст, неизвестный
 `itemId` из набора дня, `answer` > 300), 401 — без JWT. Дневной набор в БД не
 хранится: он пересобирается по `date` + рецепт + лексема, `itemId` — ключ.
+
+### Textbook Exercises
+
+Учебниковые упражнения (Мёрфи, D32, этап 10.2). Все ручки под JWT: библиотека
+упражнений владельца, текст учебника уходит в модель только через шлюз. Детали
+контракта, нормализации и пост-обработки — **`docs/areas/textbook-exercises.md`**.
+
+| Method | Endpoint | Auth | Описание |
+|--------|----------|------|----------|
+| POST | `/api/textbook-exercises/parse` | JWT | `{ text }` (≤ 20 000) → **200** черновик `{ title, source, instruction, bank, items }` от модели (`settings.llm.brain`, `purpose: 'textbook_parse'`); **не сохраняется**; `400` на пустой/длинный текст; ошибки шлюза `502`/`429`/`503` с русскими сообщениями |
+| GET | `/api/textbook-exercises` | JWT | `{ items: [{ id, title, source, instruction, kind: 'bank'\|'typing', itemsCount, blanksCount, attemptsCount, bestPercent, lastAttemptAt }] }` — свежие сверху, ≤ 100 |
+| POST | `/api/textbook-exercises` | JWT | **201** упражнение с эталонами; `bank: null` ⇒ `typing`; строгая валидация `items`/`bank`, `400` с русскими сообщениями |
+| GET | `/api/textbook-exercises/:id` | JWT | Для прохождения: `{ id, title, source, instruction, kind, bank, items: [{ id, segments }] }` — **без ответов**; `404` `textbook_not_found` |
+| GET | `/api/textbook-exercises/:id/manage` | JWT | Для правки: то же + `answers`/`alternatives`; `404` |
+| PATCH | `/api/textbook-exercises/:id` | JWT | **200** с эталонами; частичная правка `title`/`source`/`instruction`/`bank`/`items`; невалидное — `400` с русскими сообщениями; `404` |
+| DELETE | `/api/textbook-exercises/:id` | JWT | **200** `{ ok: true, id }`; физически удаляет упражнение и его попытки; `404` |
+| POST | `/api/textbook-exercises/:id/attempt` | JWT | **201** `{ attemptId, correct, total, percent, items: [{ itemId, correct, answers: [{ index, given, correct, expected }] }] }`; проверка на сервере (нормализация + `alternatives`), идемпотентна по `attemptId`, неизвестный `itemId` → `400`; отсутствующие пункты — неверные |
 
 ### Planner
 
