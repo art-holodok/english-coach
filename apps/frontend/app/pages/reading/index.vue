@@ -169,7 +169,8 @@ async function removeBook(): Promise<void> {
         Подойдёт EPUB или FB2 на английском. Книга появится здесь, а прогресс
         чтения будет сохраняться автоматически.
       </p>
-      <UButton class="mt-4" icon="i-lucide-file-plus-2" @click="uploadRef?.openPicker()">
+      <!-- Кнопка пустого состояния: на телефоне зона ≥ 36px (`DESIGN.md` §5). -->
+      <UButton class="mt-4 max-lg:min-h-9" icon="i-lucide-file-plus-2" @click="uploadRef?.openPicker()">
         Выбрать файл
       </UButton>
     </UCard>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AddTimeDto } from './dto/add-time.dto';
 import { UpdatePlannerGoalDto } from './dto/update-goal.dto';
@@ -26,6 +26,9 @@ import type { PlannerPlan, PlannerProposal } from './planner.plan';
  *   PATCH /api/planner/plan         → анкета после частичного обновления
  *   POST  /api/planner/plan/propose → `{ dailyIntensity, mix, rationale, generatedAt }`
  *                                      — предложение модели (только черновик)
+ *                                      со статусом `200`: ручка ничего не создаёт,
+ *                                      а возвращает расчёт (дефолт Nest для
+ *                                      `POST` — `201` — здесь был бы неверен)
  *
  * Интенсивность и время — разные вещи: интенсивность сервер считает сам по
  * существующим таблицам (`reviews`, `exercise_attempts`, `drill_attempts`,
@@ -77,8 +80,14 @@ export class PlannerController {
     return this.plannerService.updatePlan(dto);
   }
 
-  /** Предложение плана моделью по профилю, анкете и факту двух недель. */
+  /**
+   * Предложение плана моделью по профилю, анкете и факту двух недель.
+   *
+   * `@HttpCode(200)`: ручка ничего не создаёт — она возвращает расчёт, поэтому
+   * `201` (дефолт Nest для `POST`) здесь неверен и расходился с контрактом.
+   */
   @Post('plan/propose')
+  @HttpCode(200)
   propose(): Promise<PlannerProposal> {
     return this.plannerService.proposePlan();
   }

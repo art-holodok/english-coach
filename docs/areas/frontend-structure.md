@@ -258,6 +258,13 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   100/72/18%, пять узоров, кружки пяти акцентов с названиями и парой «текст на подложке +
   залитая кнопка», четыре шрифта): классы ставятся на образцы, глобально ничего не
   включается.
+- **Витрина `/design` у гостя без запросов и ошибок консоли**: у `ChatProfileForm`
+  (`components/chat/ProfileForm.vue`) есть проп `demo?: boolean` — в демо
+  `loadSuggestedTopics()`/`GET /api/progress` не зовутся (под JWT дали бы `401` в консоль),
+  поле «Тема» — ручной ввод; `pages/design.vue` монтирует
+  `<ChatProfileForm :profile="demoProfile" demo />`. Образцы кнопок на витрине (`size="md"`)
+  добирают зону до 36px `max-lg:min-h-9` (так же в `pages/login.vue` «Вернуться на главную»
+  и `pages/reading/index.vue` «Выбрать файл» — `DESIGN.md` §5).
 
 ### Слои профиля вида: токены → профиль → панель → оболочка/фон (D30)
 
@@ -382,7 +389,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `components/WeekActivity.vue` | виджет «Активность за неделю» — представление без своих запросов: обязательный проп `stats` (`AppOpensStats \| null`) и `loading`; запрос `/app-opens/stats` объявлен один раз в `Dashboard`, поэтому ключа `app-opens-stats` в компоненте нет (иначе Nuxt предупреждает `NUXT_E3004`); вставлен разделом внутри панели (`embedded`) и там **гибкий по высоте**: корень `flex min-h-0 flex-1 flex-col`, шапка `shrink-0`, график `flex-1` с полом 96px (`week_activity_panel_scale`, подробности — ниже) |
 | `components/today/*` | Экран «Дашборд» по макету: `Dashboard` (данные: `/progress` один раз, `/cards/queue`, `/sessions?limit=5`, `/lexemes/word-of-day`, `/app-opens/stats`), `Greeting`, `Stats`, `Plan`, `Sessions`, `Word`, `WeakSpots` |
 | `components/today/WeakSpots.vue` | блок «Что подтянуть»: до трёх строк (`WEAK_SPOTS_COUNT = 3`) — подпись темы, «N ошибок», «4,1 / 100 слов» и полоска, нормированная к максимуму `per100Words` из показанных строк. Строки считает `topWeakSpots(topics, focus)` из `utils/today.ts`: источник — `progress.topics` (сортировка по `events`, при равенстве — по `per100Words`, отброс `status === 'closed'` и `events === 0`), `progress.focus` — только фолбэк, если `topics` в ответе нет. Пустое состояние и загрузка — те же три строки-прочерка/скелетона |
-| `components/today/Greeting.vue` | панель-приветствие одной строкой (`surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5`): метка «Сегодня», `h1` с приветствием, строка-сводка и справа два действия — «Продолжить» (`:to="continueTo"`) и «Карточки» (`/cards`, `max-sm:hidden`); кнопки — размер `md` (32px) с `max-lg:min-h-9` (36px); каждый элемент строки держит `shrink-0`, иначе панель сжималась флексом. Только раскладка: тексты приходят пропами `greeting`/`subtitle`, час суток считает страница |
+| `components/today/Greeting.vue` | панель-приветствие одной строкой (`surface-panel shrink-0 px-4 py-3.5 sm:px-5 short:py-2.5`): метка «Сегодня», `h1` с приветствием, строка-сводка и справа два действия — «Продолжить» (`:to="continueTo"`) и «Карточки» (`/cards`, `max-sm:hidden`); кнопки — размер `md` (32px) с `max-lg:min-h-9` (36px); каждый элемент строки держит `shrink-0`, иначе панель сжималась флексом. Колонка текста — `min-w-0 grow`: тянется на свободное место строки (текст слева, кнопки справа — вид тот же), и её ширина не зависит от длины счётчика слов — иначе у маски визуального эталона (`design-visual.spec.ts`) «плывёт» правый край. Только раскладка: тексты приходят пропами `greeting`/`subtitle`, час суток считает страница |
 | `components/ThemeToggle.vue` | единственный переключатель темы: `size="lg"` (36×36), русские `aria-label`/`title`, `useThemeMode()`; используется в `app`/`default`/`admin` и на витрине |
 | `components/ThemePanel.vue` | панель «Настройки вида» (`UPopover` 288px): контролы из `/preview` + профили (≤ 3), «Сохранить» и черновик; открывается кнопкой в шапке (`aria-label` «Настройки вида»). Чипов фона **три** (`bgModeOptions` = `BG_MODES` без `theme`); legacy-`theme` подсвечивает чип «Цвет» (`bgModeActive`), контролы цвета видны при `theme`/`color`/`pattern` (`bgColorVisible`), а правка цвета или насыщенности у `theme` переводит профиль в `bg: 'color'` (`tintOnEdit`). Раскладка — flex-колонка `flex max-h-[70vh] w-72 flex-col`: скроллится **только тело настроек** (`min-h-0 flex-1 overflow-y-auto p-3.5`), подвал с «Сохранить» — `shrink-0` вне скролла (без `sticky` и отрицательных отступов), поэтому не перекрывает контролы (`theme_panel_save_overlap`) |
 
@@ -543,7 +550,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
   мигания), интервалы FSRS и счётчики приходят готовыми с сервера. Продукция (D26):
   `ProductionAnswer` (поле + разбор модели) и `RatingButtons` с предвыбранным
   предложением; текст ответа и разбор живут на странице, при `503`/лимите экран
-  деградирует, а не теряет написанное. API, модель и состояния экрана —
+  деградирует, а не теряет написанное. У подписи интервала в `RatingButtons` нет
+  `opacity-80`: полный `text-inverted` на `primary` — 5.98:1 тёмная / 6.29:1 светлая
+  (было 4.41:1 — axe serious на `/design` и `/cards` снят). API, модель и состояния экрана —
   `docs/areas/cards.md`.
 - **Раздел «Сочинения»:** `/essays` (список) и `/essays/:id` (текст и разбор),
   компоненты — `components/essays/`, типы/пределы/подписи — `utils/essays.ts`, API и

@@ -170,7 +170,7 @@ Zod-схема `planProposalSchema`, модель `settings.llm.brain`, повт
 | PATCH | `/api/planner/goal` | частично `{ dailyIntensity?, mix? }` → новая цель; `400` на границы и сумму микса |
 | GET | `/api/planner/plan` | `{ kind, targetLevel?, deadline?, minutesPerDay?, skills, proposed }` (анкета 8.2 + 8.3) |
 | PATCH | `/api/planner/plan` | частично ответы анкеты (`null` — «стёр ответ»), `skills` частично; `400` на чужие значения и навык вне `0..10`, ступень не при `level_up` (`planner_plan_target_level`), срок не в будущем (`planner_plan_deadline`), минуты вне `5..480` (`planner_plan_minutes`); неизвестное поле (в т.ч. старый `focus`) whitelist отбрасывает → `200` без изменений; `proposed` не правится |
-| POST | `/api/planner/plan/propose` | `{ dailyIntensity, mix, rationale, generatedAt }` — предложение модели; `400 planner_plan_empty` при `kind: null`; `502`/`503`/`429` на ошибки шлюза (`code` шлюза); цель не меняется |
+| POST | `/api/planner/plan/propose` | **`200`** (`@HttpCode(200)` — ручка только считает и возвращает предложение, ничего не создаёт) `{ dailyIntensity, mix, rationale, generatedAt }` — предложение модели; `400 planner_plan_empty` при `kind: null`; `502`/`503`/`429` на ошибки шлюза (`code` шлюза); цель не меняется |
 
 `opens` приходит из `AppOpensService` как есть и показывается **отдельной строкой**: метрика D25
 «открыл приложение» не подменяется метрикой «позанимался» (`streak` и `daysWithoutStudy` — по

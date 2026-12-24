@@ -86,7 +86,12 @@ const items = computed(() =>
       >
         <span class="flex flex-wrap items-center justify-center gap-2">
           <span>Подтвердить: {{ suggestedItem.label }}</span>
-          <span v-if="suggestedItem.interval" class="text-xs font-normal opacity-80">
+          <!--
+            Интервал — без `opacity-80`: полупрозрачный `text-inverted` на
+            `primary` давал на тёмной теме 4.41:1 < 4.5:1 (axe serious на
+            `/design`). Полный `text-inverted` — 5.98:1 тёмная / 6.29:1 светлая.
+          -->
+          <span v-if="suggestedItem.interval" class="text-xs font-normal">
             {{ suggestedItem.interval }}
           </span>
           <UKbd size="sm">Enter</UKbd>

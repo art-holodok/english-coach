@@ -45,8 +45,17 @@ const props = withDefaults(
     saving?: boolean;
     /** Ошибка сохранения/загрузки (показывается над формой). */
     error?: string | null;
+    /**
+     * Режим витрины (`/design`): запросов на сервер нет.
+     *
+     * Витрина открывается и гостем, а `GET /api/progress` под JWT — без
+     * флага запрос отвечал бы `401` в консоль. В демо подсказки не грузятся,
+     * поле «Тема» работает как обычный ручной ввод — как у `PlanSurvey` /
+     * `GoalForm`.
+     */
+    demo?: boolean;
   }>(),
-  { saving: false, error: null },
+  { saving: false, error: null, demo: false },
 );
 
 const emit = defineEmits<{ save: [patch: ProfilePatch]; cancel: [] }>();
@@ -67,6 +76,10 @@ const nextKey = () => (rowCounter += 1);
  * Панель создаёт форму после загрузки профиля, поэтому запрос уходит на setup.
  * Любой сбой (сеть, пустой журнал) гасится в пустой список: подсказки —
  * необязательная роскошь, форма не должна зависеть от прогресса.
+ *
+ * В демо-режиме (`/design`) запроса нет вовсе: витрина открывается гостем, а
+ * `GET /api/progress` — под JWT, и `401` в консоли — это ошибка страницы, а не
+ * её вид. Подсказок просто нет — поле «Тема» остаётся ручным вводом.
  */
 const suggestedTopics = ref<string[]>([]);
 
@@ -79,7 +92,7 @@ async function loadSuggestedTopics(): Promise<void> {
   }
 }
 
-void loadSuggestedTopics();
+if (!props.demo) void loadSuggestedTopics();
 
 const level = ref<string | undefined>(props.profile.level ?? undefined);
 const goalsText = ref(props.profile.goals.join('\n'));

@@ -681,15 +681,19 @@ const demoPlanFilled: PlannerPlan = {
 
       <div class="space-y-2">
         <p class="text-xs uppercase tracking-wider text-muted">Цвета · variant=solid</p>
+        <!-- Образцы цветов и вариантов — `size="md"` (32px), поэтому на телефоне
+             зону добираем `max-lg:min-h-9` до 36px (`DESIGN.md` §5). Ряд
+             «Размеры и состояния» с `xs`/`sm`/`xl` — намеренная демонстрация
+             шкалы размеров, его не трогаем. -->
         <div class="flex flex-wrap gap-2">
-          <UButton v-for="c in buttonColors" :key="c" :color="c">{{ c }}</UButton>
+          <UButton v-for="c in buttonColors" :key="c" :color="c" class="max-lg:min-h-9">{{ c }}</UButton>
         </div>
       </div>
 
       <div class="space-y-2">
         <p class="text-xs uppercase tracking-wider text-muted">Варианты · color=primary</p>
         <div class="flex flex-wrap gap-2">
-          <UButton v-for="v in buttonVariants" :key="v" :variant="v">{{ v }}</UButton>
+          <UButton v-for="v in buttonVariants" :key="v" :variant="v" class="max-lg:min-h-9">{{ v }}</UButton>
         </div>
       </div>
 
@@ -1508,7 +1512,7 @@ const demoPlanFilled: PlannerPlan = {
         <p class="text-xs uppercase tracking-wider text-muted">
           Форма профиля (панель «Настройки профиля»)
         </p>
-        <ChatProfileForm :profile="demoProfile" />
+        <ChatProfileForm :profile="demoProfile" demo />
         <p class="text-xs text-muted">
           Уровень — стартовая калибровка с подписью «дальше система уточнит сама»; цели —
           по одной в строке; ошибки — тема и пример, добавляются и удаляются; методика —

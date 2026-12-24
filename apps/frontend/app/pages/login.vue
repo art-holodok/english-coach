@@ -82,7 +82,16 @@ async function submit() {
       </form>
 
       <div class="mt-6 text-center">
-        <UButton to="/" variant="link" color="neutral" size="sm" icon="i-lucide-arrow-left">
+        <!-- Ссылка-кнопка в подвале: `size="sm"` даёт 28px, поэтому на телефоне зону
+             добираем `max-lg:min-h-9` до 36px (`DESIGN.md` §5). -->
+        <UButton
+          to="/"
+          variant="link"
+          color="neutral"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          class="max-lg:min-h-9"
+        >
           Вернуться на главную
         </UButton>
       </div>
