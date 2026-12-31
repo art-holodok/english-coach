@@ -18,6 +18,7 @@ import { ErrorsModule } from './errors/errors.module';
 import { EssaysModule } from './essays/essays.module';
 import { ExercisesModule } from './exercises/exercises.module';
 import { TextbookModule } from './textbook/textbook.module';
+import { ScenarioExercisesModule } from './scenario-exercises/scenario.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
 import { PlannerModule } from './planner/planner.module';
@@ -52,6 +53,9 @@ import { UsersService } from './users/users.service';
     // моделью (`textbook_parse`), CRUD и попытки. Самодостаточный модуль,
     // другие модули его не импортируют (вклад в «План» — SQL-агрегатом).
     TextbookModule,
+    // Конструктор сценария (D32, этап 10.3): сборка моделью, CRUD, попытка с
+    // точной + семантической проверкой чанков; экспортирует темы для промпта.
+    ScenarioExercisesModule,
     ThemeProfilesModule,
     TranslationModule,
     // «План» (этап 8.1): интенсивность и время по модулям, цель и streak.

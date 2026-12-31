@@ -24,6 +24,10 @@
  *  - попытка учебникового упражнения (`textbook_attempts`, D32) — `2` балла за
  *    попытку целиком: как отработка, она — осмысленный заход с проверкой
  *    ответов. Модуль тот же `exercises` (упражнения — один раздел);
+ *  - попытка сценария конструктора (`scenario_attempts`, D32/10.3) — `3` балла
+ *    за попытку целиком: три шага (подстановка, выбор чанков, ввод чанков с
+ *    проверкой моделью) — дольше и весомее учебникового упражнения. Модуль тот
+ *    же `exercises`;
  *  - сообщение ученика в занятии — `1` балл (реплика репетитора не считается:
  *    она не его работа);
  *  - сочинение в статусе `submitted`/`reviewed` — `0.15` за слово (≈15 баллов за
@@ -92,6 +96,15 @@ export const DRILL_ATTEMPT_POINTS = 2;
  */
 export const TEXTBOOK_ATTEMPT_POINTS = 2;
 
+/**
+ * Баллы за одну попытку сценария конструктора (`scenario_attempts`, D32/10.3).
+ *
+ * Считается за попытку целиком: три шага (подстановка слов, выбор незнакомых
+ * чанков, ввод чанков с точной/семантической проверкой) — дольше учебникового
+ * упражнения, поэтому 3 балла. Модуль тот же `exercises`.
+ */
+export const SCENARIO_ATTEMPT_POINTS = 3;
+
 /** Баллы за одно сообщение ученика в занятии (`session_messages.role = 'user'`). */
 export const CHAT_MESSAGE_POINTS = 1;
 
@@ -117,6 +130,8 @@ export interface PlannerDayCounts {
   drillAttempts: number;
   /** `textbook_attempts`: сколько попыток учебниковых упражнений записано. */
   textbookAttempts: number;
+  /** `scenario_attempts`: сколько попыток сценариев конструктора записано. */
+  scenarioAttempts: number;
   /** `session_messages` с `role = 'user'`: сколько реплик написал ученик. */
   chatMessages: number;
   /** `essays` в статусе `submitted`/`reviewed`: сумма `word_count`. */
@@ -138,6 +153,7 @@ export function emptyDayCounts(): PlannerDayCounts {
     exerciseItems: 0,
     drillAttempts: 0,
     textbookAttempts: 0,
+    scenarioAttempts: 0,
     chatMessages: 0,
     essayWords: 0,
     readingChapters: 0,
@@ -188,7 +204,8 @@ export function dayIntensity(counts: PlannerDayCounts): PlannerDayIntensity {
   const cards = reviewPoints(counts.reviewsByMode);
   const exercises =
     counts.exerciseItems * EXERCISE_ITEM_POINTS +
-    counts.textbookAttempts * TEXTBOOK_ATTEMPT_POINTS;
+    counts.textbookAttempts * TEXTBOOK_ATTEMPT_POINTS +
+    (counts.scenarioAttempts ?? 0) * SCENARIO_ATTEMPT_POINTS;
   const essays = essayPoints(counts.essayWords);
   const chat = counts.chatMessages * CHAT_MESSAGE_POINTS;
   const drills = counts.drillAttempts * DRILL_ATTEMPT_POINTS;

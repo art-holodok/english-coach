@@ -25,6 +25,7 @@
 | Повторение карточки `production` («своими словами», D26) | `reviews` | 3 |
 | Задание упражнения (строка = задание попытки) | `exercise_attempts` (`created_at`) | 2 |
 | Попытка учебникового упражнения (строка = попытка целиком) | `textbook_attempts` (`created_at`) | 2 (`TEXTBOOK_ATTEMPT_POINTS`, в модуль `exercises`) |
+| Попытка сценария упражнения (строка = попытка целиком, три шага) | `scenario_attempts` (`created_at`) | 3 (`SCENARIO_ATTEMPT_POINTS`, в модуль `exercises`) |
 | Попытка мини-отработки (строка = заход по теме) | `drill_attempts` (`created_at`) | 2 |
 | Сообщение ученика в занятии | `session_messages` (`role = 'user'`) | 1 |
 | Сочинение в статусе `submitted`/`reviewed` | `essays.word_count` | 0.15 за слово; пол `ESSAY_MIN_POINTS` = 3 (≈20 слов), потолок `ESSAY_MAX_POINTS` = 30 (≈200 слов) |
@@ -45,7 +46,8 @@
 интенсивностью > 0 до сегодня **или вчера** (пустой сегодняшний день серию не рвёт);
 `computeDaysWithoutStudy(activeDays, today)` — полные дни без активности от **первого дня с
 активностью** до вчера (не было никогда — `0`). Набор `loadActiveDays` — тот же `UNION` тех же
-источников и фильтров, что у подсчёта интенсивности (включая `textbook_attempts` и `reading_events`).
+источников и фильтров, что у подсчёта интенсивности (включая `textbook_attempts`,
+`scenario_attempts` и `reading_events`).
 
 ## Время (таблица `planner_activity_time`)
 

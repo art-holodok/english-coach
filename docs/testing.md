@@ -51,6 +51,8 @@ npm run test:e2e -- exercises                                             # уп
 npm run test:e2e -- exercises-ui                                          # режим «Упражнения» в «Карточках» на page.route-моках: три примитива → итог 2/3 и один POST /attempt, пустое состояние, клавиатура, офлайн-кейс, заглушка /exercises, 390 без скролла
 npm run test:e2e -- textbook-exercises                                    # учебниковые упражнения (D32, 10.2a, API): 401 на все ручки, `POST /parse` через фейковый LLM (400 на пустой/длинный текст, черновик с банком и без, пост-обработка странного ответа, 502 на JSON без пунктов/не-JSON, деградация без модели), CRUD библиотеки (список со статистикой, `GET /:id` без ответов, manage с ответами, русские 400, `DELETE` с попытками → 404), попытка (нормализация/alternatives/пустой ответ, `expected` только в разборе, идемпотентность по `attemptId`, 400 на неизвестный `itemId`), вклад в «План» (`exercises` +2)
 npm run test:e2e -- textbook-exercises-ui                                 # UI учебниковых упражнений (D32, 10.2b, `page.route`-стабы `/api/textbook-exercises/*`; пишет e2e-writer): библиотека `/exercises`, разбор текста → черновик → сохранение на `/exercises/new`, прохождение `/exercises/:id` (`typing`/`bank`), разбор и повтор
+npm run test:e2e -- scenario-exercises                                    # конструктор сценария (D32, 10.3, API): 401 на все ручки, `POST /propose` через фейковый LLM `scenario_build` (400, черновик с тремя этапами и чанками, пост-обработка странного ответа, 502, деградация без 500), CRUD (список со статистикой, `GET /:id` без эталонов/переводов, manage с ними, `DELETE` с попытками), попытка (нормализация `bank_fill`/`chunk_gap`, `chunk_grade` close/far, деградация `unavailable` не 500, идемпотентность по `attemptId`, 400), побочные эффекты (лексема с контекстом, `error_events` `source=scenario`, темы в промпте репетитора), «План» (`exercises` +3)
+npm run test:e2e -- scenario-exercises-ui                                 # UI конструктора сценария (D32, 10.3, `page.route`-стабы `/api/scenario-exercises/*` и `/api/textbook-exercises/*`): секция «Сценарии» и удаление в `UModal`, `/exercises/constructor` (выбор учебникового упражнения → материал → «Собрать» → черновик → сохранение), ошибка модели и «Повторить», `/exercises/scenario/:id` (3 шага, один `POST /attempt`, семантический разбор, «Ещё раз» с новым `attemptId`, повтор после обрыва с тем же `attemptId`), 390 без скролла
 npm run test:e2e -- planner                                               # «План» (этапы 8.1 + 9, API): 401, интенсивность по каждому модулю (включая дочитанные главы `reading`), POST /time (и `reading`), форма GET /stats (7 дней, 6 модулей в byModule, streak, daysWithoutStudy), PATCH /goal (5 долей микса), нули без активности
 npm run test:e2e -- planner-plan                                          # репетитор-планировщик (этапы 8.2 + 8.3, API): 401, GET/PATCH plan (частичность, null, skills 0..10, русские 400, старый focus — 200 и игнор, proposed не правится), propose через фейковый LLM (в промпте 6 навыков и «Доли по приоритетам»; валидный/вне границ/не JSON, 400 на пустую анкету, цель не меняется), drift в /stats; микс предложения — 5 долей с чтением
 npm run test:e2e -- planner-ui                                            # экран /plan на page.route-моках stats/goal/plan/propose: цель и два показателя дня, микс из 5 разделов (с «Чтением»), цель без ручных чисел (прогресс в %, «Полегче»/«Амбициознее»), анкета с панелью приоритетов и сохранение, «Предложить план» → карточка + черновик → «Сохранить цель», дрейф-подсказка, ошибка модели, 390 без скролла
@@ -99,6 +101,8 @@ e2e/
     ├── exercises-ui.spec.ts    # режим «Упражнения» в «Карточках» (UI, `page.route`-моки daily/attempt): режим включается сегментом (клиентский переход), прохождение 3 примитивов (choice/typing/order) → итог 2/3 и ровно один POST /attempt с attemptId и всеми ответами, `no_lexemes` → «Пока нечего упражнять» + ссылка на /dictionary, клавиатура (1..4, Enter), офлайн-кейс, кейс заглушки `/exercises`, 390 без горизонтального скролла
     ├── textbook-exercises.spec.ts # учебниковые упражнения (D32, 10.2a; только API, 16 кейсов; 5 модельных требуют фейкового провайдера, а деградация 429/502/503 — наоборот, только без него): 401 на все ручки (анонимный `parse` не зовёт модель), `POST /parse` (400 на пустой/длинный текст, черновик `{ title, source, instruction, bank, items }` с банком и без (`bank: null`), пост-обработка странного ответа модели, 502 на JSON без валидных пунктов и на не-JSON, деградация 429/502/503 без 500, черновик не сохраняется), CRUD библиотеки (`POST /` 201 с эталонами и `kind` по банку, русские 400, `GET /` со статистикой попыток и свежими сверху, `GET /:id` без `answers`/`alternatives`, `GET /:id/manage` с ними, `PATCH` частично, `DELETE` с попытками и 404 после), попытка (нормализация регистр/пробелы/`ё→е`/апостроф, `alternatives`, пустой/неполный ответ — неверный пропуск, `expected` только в разборе, идемпотентность по `attemptId`, 400 на неизвестный `itemId` и битое тело), вклад в «План» (`exercises` +2 за попытку, удаление упражнения уносит вклад)
     ├── textbook-exercises-ui.spec.ts # учебниковые упражнения (D32, 10.2b; 9 кейсов): `/exercises` (карточки из `page.route`-стаба листинга, счётчики, бейдж вида, пустое состояние с CTA, удаление в `UModal`), `/exercises/new` (`POST /parse` → предпросмотр → `POST /` → `/exercises/:id`, ошибка модели с «Повторить»), `/exercises/:id` (пропуски inline, `typing` с aria «Пропуск N» или `bank` с чипами и тапом «слово → пропуск», один `POST /:id/attempt` с `attemptId`, разбор и итог «Верно N из M · P%», «Ещё раз» с новым `attemptId`, ошибка сети — повтор с тем же `attemptId`), 390 без горизонтального скролла
+    ├── scenario-exercises.spec.ts # конструктор сценария (D32, 10.3; только API, 12 кейсов; модельные требуют фейкового провайдера): 401 на все ручки `/api/scenario-exercises/*`, `POST /propose` (400 на пустое/длинное, черновик `{ title, description, stages, items }` с тремя этапами и общими пунктами, пост-обработка странного ответа, 502 на не JSON, черновик не сохраняется, деградация без модели 429/502/503), CRUD (`POST` 201, `GET /` со статистикой, `GET /:id` без `answers`/`translation`, `GET /:id/manage` с ними, русские 400, `DELETE` с попытками → 404), попытка (точная нормализация `bank_fill`/`chunk_gap`, `chunk_grade` close/far и `method`, точные ответы не зовут модель, идемпотентность по `attemptId`, деградация `chunk_grade` — `unavailable` и не 500, 400 на неизвестные `itemId`/`chunkId`), побочные эффекты (лексема с контекстом, `error_events` `source=scenario` тема `vocabulary`, темы последнего сценария в промпте занятия, «План» `exercises` +3 и удаление сценария уносит вклад)
+    ├── scenario-exercises-ui.spec.ts # UI конструктора сценария (D32, 10.3; 6 кейсов, `page.route`-стабы): `/exercises` — «Конструктор», секция «Сценарии», карточка с попытками/лучшим %, удаление в `UModal`; `/exercises/constructor` — выбор учебникового упражнения подставляет материал, «Собрать» → черновик с этапами/эталонами/переводами, правка названия → «Сохранить сценарий» → `/exercises/scenario/:id`; ошибка модели и «Повторить» без потери полей; `/exercises/scenario/:id` — 3 шага (банк тапом, снятие отмеченного чанка, ввод пропусков), один `POST /attempt` с `attemptId`, разбор (методы exact/semantic, feedback, итог «Верно N из M · P%»), «Ещё раз» с новым `attemptId`, обрыв сети — «Отправить ещё раз» с тем же `attemptId`; 390 без горизонтального скролла
     ├── planner.spec.ts         # «План», API (этапы 8.1 + 9): 401, интенсивность по каждому модулю на своих данных (чтение — дочитанные главы книги: переход вперёд = 2 балла, скролл/возврат — не события), POST /api/planner/time прибавляет и валидирует (включая `reading`), GET /stats — форма ответа (7 дней, 6 модулей в byModule, пустые — нули, streak и daysWithoutStudy, opens), PATCH /goal — 5 долей микса (старый 4-дольный принимается), валидация границ и суммы, сохранение, «нет активности» — нули
     ├── planner-plan.spec.ts    # репетитор-планировщик (этапы 8.2 + 8.3, API): 401; GET/PATCH /planner/plan (форма с skills, частичность, null стирает, русские 400, навык вне 0..10, старый focus — 200 и игнор, proposed не правится); POST …/propose через фейковый LLM (`ok`/`out-of-bounds`/`malformed`): в промпте все шесть навыков и «Доли по приоритетам», сохранение в proposed без изменения цели, пост-обработка до контракта (микс из 5 долей), 400 на пустую анкету, 502/503-деградация, skip без стейбла; drift в /stats
     ├── planner-ui.spec.ts      # экран /plan на `page.route`-моках stats/goal/plan/propose: день с целью, два показателя недели, streak и дни без занятий, микс из 5 разделов, цель без ручных чисел (прогресс в %, «Полегче»/«Амбициознее», «Сохранить цель»), анкета с панелью приоритетов (один PATCH с skills), «Предложить план» → карточка + черновик → «Сохранить цель», дрейф-подсказка, ошибка модели, 390 без скролла
@@ -115,7 +119,7 @@ e2e/
     ├── design-visual.spec.ts-snapshots/  # эталоны `.png` — в git, пересоздаются `npm run test:visual:update`
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
-        ├── fake-llm.ts          # фейковый OpenAI-совместимый провайдер в процессе теста (порт E2E_FAKE_LLM_PORT, сценарии по маркеру в ответе, счётчик вызовов `hits`: `scenario`, `at`, `text` — текст запроса для проверок промпта); сценарии `distill`, `review_production`, `essay-topic`, `extraction` (занятие и сочинение), `essay-distill` (с `feedback`), `planner-plan` / `planner-plan-out-of-bounds` / `planner-plan-malformed` + `setPlanReply()` без перезапуска, `textbook_parse` / `textbook_parse_no_bank` / `textbook_parse_out_of_bounds` / `textbook_parse_no_items` / `textbook_parse_malformed` + `setTextbookReply()` (маркер — роль «методист» в системном промпте «разбери текст упражнения английской грамматики в JSON»)
+        ├── fake-llm.ts          # фейковый OpenAI-совместимый провайдер в процессе теста (порт E2E_FAKE_LLM_PORT, сценарии по маркеру в ответе, счётчик вызовов `hits`: `scenario`, `at`, `text` — текст запроса для проверок промпта); сценарии `distill`, `review_production`, `essay-topic`, `extraction` (занятие и сочинение), `essay-distill` (с `feedback`), `planner-plan` / `planner-plan-out-of-bounds` / `planner-plan-malformed` + `setPlanReply()` без перезапуска, `textbook_parse` / `textbook_parse_no_bank` / `textbook_parse_out_of_bounds` / `textbook_parse_no_items` / `textbook_parse_malformed` + `setTextbookReply()` (маркер — роль «методист» в системном промпте «разбери текст упражнения английской грамматики в JSON»), `scenario_build` / `scenario_build_out_of_bounds` / `scenario_build_malformed` + `setScenarioReply()` и `chunk_grade` / `chunk_grade_far` / `chunk_grade_malformed` + `setChunkGradeReply()` (маркеры — «собери сценарий упражнения по описанию владельца в JSON» и «Оцени, близок ли ответ ученика к эталонному чанку по смыслу»)
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
 ```
 
@@ -378,6 +382,25 @@ UI: кнопка (неактивна без реплик) → диалог → �
 `attemptId`), 390 без горизонтального скролла. Тесты на `page.route`-стабах, живая БД и
 модель не нужны; устройство — `docs/areas/textbook-exercises.md`.
 
+`scenario-exercises-ui.spec.ts` — UI конструктора сценария (D32, шаг 10.3; контур):
+`/exercises` (кнопка «Конструктор», секция «Сценарии» с карточкой и удалением в `UModal`),
+`/exercises/constructor` (выбор учебникового упражнения подставляет его предложения в
+материал, «Собрать» → предпросмотр черновика с этапами/эталонами/переводами → правка
+названия → «Сохранить сценарий» → `/exercises/scenario/:id`; ошибка модели — русский
+текст и «Повторить без потери полей»), `/exercises/scenario/:id` (3 шага: банк тапом,
+снятие отмеченного чанка, ввод пропусков; один `POST /:id/attempt` с `attemptId`, разбор
+с `exact`/`semantic` и feedback, итог «Верно N из M · P%», «Ещё раз» с новым `attemptId`,
+обрыв сети — «Отправить ещё раз» с тем же `attemptId`), 390 без горизонтального скролла.
+Живая БД и модель не нужны; устройство — `docs/areas/scenario-exercises.md`.
+
+`scenario-exercises.spec.ts` — API конструктора сценария (D32, шаг 10.3; только API):
+закрытость `/api/scenario-exercises/*` без JWT, `POST /propose` через фейковый LLM
+`scenario_build` (400, черновик, пост-обработка, 502, деградация), CRUD, попытка
+(`bank_fill`/`chunk_gap` точно, `chunk_grade` close/far, деградация модели `unavailable`
+не `500`, идемпотентность), побочные эффекты (лексема с контекстом, `error_events`
+`source=scenario`, темы в промпте репетитора), «План» (`exercises` +3). Устройство —
+`docs/areas/scenario-exercises.md`.
+
 `planner.spec.ts` — API-спека этапов 8.1 + 9 (`08.1_planner_activity`, `plan_reading_activity`),
 **чистый API** (axios к backend, работает при `E2E_USE_BROWSER=false`): `401` на всех ручках
 `planner`; интенсивность считается по каждому модулю на **своих** данных
@@ -620,7 +643,7 @@ Ctrl+K открывает снова. Профиль внизу рейла — �
 axe и замер раскладки по авторизованным разделам (`npm run design:check:local:auth`), но
 поведение оболочки (рейл 240, шапка, мобильный drawer, палитра команд) по-прежнему держит e2e.
 
-### Фейковый провайдер (продукция, сочинения, лексика, планировщик, учебниковые упражнения)
+### Фейковый провайдер (продукция, сочинения, лексика, планировщик, учебниковые упражнения, сценарии)
 
 Семантику ответа живая бесплатная модель детерминированно не отдаёт, а на стенде без ключа
 любой вызов модели — `503`. Поэтому `e2e/tests/helpers/fake-llm.ts` поднимает
@@ -636,7 +659,14 @@ OpenAI-совместимый фейк **в процессе самого тес
 узнаётся по роли «Ты — методист, разбери текст упражнения английской грамматики в JSON» из
 `POST /api/textbook-exercises/parse`, режим переключается `setTextbookReply()`: `ok` — черновик с
 банком слов, `no-bank` — без банка, `out-of-bounds` — странный ответ для проверки пост-обработки,
-`no-items` — JSON без валидных пунктов → `502`, `malformed` — не JSON → `502`).
+`no-items` — JSON без валидных пунктов → `502`, `malformed` — не JSON → `502`),
+сборка сценария (`scenario_build` — маркер «собери сценарий упражнения по описанию
+владельца в JSON» из `POST /api/scenario-exercises/propose`; `setScenarioReply()`: `ok` —
+три этапа на общих пунктах с чанками, `out-of-bounds` — длинные строки/мусор/лишние
+чанки для пост-обработки, `malformed` — не JSON → `502`) и семантическая проверка чанка
+(`chunk_grade` — маркер «Оцени, близок ли ответ ученика к эталонному чанку по смыслу»;
+`setChunkGradeReply()`: `ok` — `close: true` с похвалой, `far` — `close: false`,
+`malformed` — не JSON для проверки деградации `unavailable`).
 Каждый вызов пишется в `hits` ({ scenario, at, text }):
 `text` — промпт целиком, поэтому проверяется содержимое запроса (например, что `propose` получил
 приоритеты навыков — `planner-plan.spec.ts`, а `parse` — вставленный текст упражнения —

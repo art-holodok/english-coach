@@ -98,3 +98,40 @@
 записанный разбор из `answers_json`; гонка ловится уникальным `attempt_id`.
 Попытки читает SQL-агрегат «Плана» (`planner/planner.service.ts`, 2 балла в модуль
 `exercises` — `docs/areas/planner.md`).
+
+## ScenarioExercise
+
+Таблица `scenario_exercises` — сценарий конструктора (D32, этап 10.3): описание
+методики словами, собранное моделью в три этапа на общих предложениях.
+Попытки — в `scenario_attempts`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| title | varchar(200) | not null — название сценария |
+| description | varchar(4000) | not null default `''` — описание методики словами |
+| stages_json | text | not null default `'{}'` — JSON `{ stages, items }`: три этапа (`bank_fill` с `bank`, `chunk_pick`, `chunk_gap`) и общий массив пунктов (`id` `i1..iN`, `text`, `segments`, `answers`, `chunks[{ id `c1..cN`, text, translation, start, end }]`) |
+| created_at | datetime | default `datetime('now')`, индекс `IDX_scenario_exercises_created_at` (список «свежие сверху») |
+| updated_at | datetime | default `datetime('now')` — когда правили |
+
+## ScenarioAttempt
+
+Таблица `scenario_attempts` — история прохождения сценариев, **одна строка на
+попытку целиком** (три шага).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | int (PK, auto) | — |
+| exercise_id | integer | not null, индекс `IDX_scenario_attempts_exercise_id` — `scenario_exercises.id` (попытки удаляются сервисом вместе со сценарием) |
+| attempt_id | varchar(64) | not null, уникальный индекс `UQ_scenario_attempts_attempt_id` — uuid клиента, ключ идемпотентности |
+| answers_json | text | not null default `'{}'` — присланные ответы (`bankAnswers`, `pickedChunks`, `chunkAnswers`) |
+| result_json | text | not null default `'{}'` — полный разбор `ScenarioAttemptResult` для повтора по `attemptId` |
+| correct | integer | not null default 0 — верных ответов (пропуски `bank_fill` + отмеченные чанки) |
+| total | integer | not null default 0 — всего проверяемых ответов |
+| percent | integer | not null default 0 — `round(correct / total * 100)` |
+| created_at | datetime | default `datetime('now')`, индекс `IDX_scenario_attempts_created_at` (свежие попытки; агрегат «Плана») |
+
+Правило: повторная отправка того же `attemptId` не создаёт строку — сервис отдаёт
+записанный разбор из `result_json`; гонка ловится уникальным `attempt_id`.
+Попытки читает SQL-агрегат «Плана» (`planner/planner.service.ts`, 3 балла в модуль
+`exercises` — `docs/areas/planner.md`).

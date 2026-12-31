@@ -8,6 +8,7 @@ import { fallbackModel } from '../llm/llm-catalog';
 import { DistillService } from '../errors/distill.service';
 import { ProgressService } from '../errors/progress.service';
 import { ProfileService } from '../profile/profile.service';
+import { ScenarioExercisesService } from '../scenario-exercises/scenario.service';
 import { SettingsService } from '../settings/settings.service';
 import { SessionEntity } from './entities/session.entity';
 import { SessionMessageEntity } from './entities/session-message.entity';
@@ -173,6 +174,7 @@ export class ChatService {
     private readonly distill: DistillService,
     private readonly settings: SettingsService,
     private readonly progress: ProgressService,
+    private readonly scenarios: ScenarioExercisesService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -296,7 +298,7 @@ export class ChatService {
     const userMessage = await this.saveUserMessage(session, dto);
 
     // 2. Промпт: профиль + окно истории (уже вместе с этой репликой).
-    const [history, profile, chatSettings, planner] = await Promise.all([
+    const [history, profile, chatSettings, planner, scenarioTheme] = await Promise.all([
       this.messages.find({ where: { sessionId: session.id }, order: { id: 'ASC' } }),
       this.profile.get(),
       this.settings.getChat(),
@@ -304,6 +306,8 @@ export class ChatService {
       // строка о цели. Читаем всегда, даже при `coaching = false`: цель — не
       // замечание, а контекст занятия.
       this.settings.getPlanner(),
+      // Темы последнего сценария конструктора (10.3): контекст для занятия.
+      this.scenarios.latestPromptTheme(),
     ]);
 
     // «Темы в фокусе» — только в режиме «Разбор» (D29): в свободном разговоре
@@ -314,7 +318,7 @@ export class ChatService {
       profile,
       { title: session.title, summary: this.summaryText(session.summaryJson) },
       history,
-      { focus, plan: planner.plan },
+      { focus, plan: planner.plan, scenario: scenarioTheme },
     );
 
     // Состав промпта — только в `debug` и без текстов: ни реплик ученика, ни

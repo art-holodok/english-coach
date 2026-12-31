@@ -7,6 +7,12 @@ import {
   type TextbookList,
   type TextbookSummary,
 } from '~/utils/textbook';
+import {
+  SCENARIO_LIST_LIMIT,
+  emptyScenarioList,
+  type ScenarioList,
+  type ScenarioSummary,
+} from '~/utils/scenario';
 
 /**
  * /exercises — библиотека учебниковых упражнений (Мёрфи, D32, этап 10.2, шаг 10.2b).
@@ -46,6 +52,65 @@ const { data, status, refresh, error: fetchError } = await useAsyncData<Textbook
 );
 
 const items = computed<TextbookSummary[]>(() => data.value?.items ?? []);
+
+/** Сценарии конструктора (10.3): отдельный список в секции «Сценарии». */
+const {
+  data: scenariosData,
+  status: scenariosStatus,
+  refresh: refreshScenarios,
+  error: scenariosFetchError,
+} = await useAsyncData<ScenarioList>(
+  'scenario-exercises-list',
+  () => api.request<ScenarioList>('/scenario-exercises'),
+  { default: emptyScenarioList },
+);
+const scenarioItems = computed<ScenarioSummary[]>(() => scenariosData.value?.items ?? []);
+const scenarioLoaded = ref(scenariosStatus.value === 'success');
+watch(scenariosStatus, (value) => {
+  if (value === 'success') scenarioLoaded.value = true;
+});
+const scenarioLoadError = computed(() => {
+  if (scenariosStatus.value !== 'error') return null;
+  return (scenariosFetchError.value as any)?.data?.message || 'Не удалось загрузить сценарии';
+});
+
+/* ───────────────────────── удаление сценария ───────────────────────── */
+
+const scenarioDeleteOpen = ref(false);
+const pendingDeleteScenario = ref<ScenarioSummary | null>(null);
+const deletingScenario = ref(false);
+const scenarioDeleteError = ref<string | null>(null);
+
+function askDeleteScenario(scenario: ScenarioSummary): void {
+  pendingDeleteScenario.value = scenario;
+  scenarioDeleteError.value = null;
+  scenarioDeleteOpen.value = true;
+}
+
+async function confirmDeleteScenario(): Promise<void> {
+  const scenario = pendingDeleteScenario.value;
+  if (!scenario || deletingScenario.value) return;
+  deletingScenario.value = true;
+  scenarioDeleteError.value = null;
+
+  try {
+    await api.request(`/scenario-exercises/${scenario.id}`, { method: 'DELETE' });
+    scenarioDeleteOpen.value = false;
+    pendingDeleteScenario.value = null;
+    toast.add({
+      title: 'Сценарий удалён',
+      description: `«${scenario.title || 'Без названия'}» больше нет в списке`,
+      icon: 'i-lucide-trash-2',
+      color: 'success',
+    });
+    await refreshScenarios();
+  } catch (e: any) {
+    scenarioDeleteError.value =
+      e?.data?.message || 'Удалить не удалось — проверьте соединение и попробуйте ещё раз.';
+  } finally {
+    deletingScenario.value = false;
+  }
+}
 
 /** Скелетон — только на первой загрузке: обновление списка не мигает. */
 const loaded = ref(status.value === 'success');
@@ -104,10 +169,21 @@ async function confirmDelete(): Promise<void> {
 
 <template>
   <div class="w-full space-y-4">
-    <!-- Кнопка действия — строкой над контентом, справа; в пустом состоянии её
-         заменяет CTA карточки, чтобы на экране была одна кнопка «Добавить». -->
-    <header v-if="items.length > 0" class="flex flex-wrap items-center justify-end gap-3">
-      <UButton size="lg" icon="i-lucide-plus" to="/exercises/new">Добавить упражнение</UButton>
+    <!-- Кнопки действий — строкой над контентом, справа; «Добавить упражнение»
+         в пустом состоянии заменяет CTA карточки, чтобы не дублировать кнопку. -->
+    <header class="flex flex-wrap items-center justify-end gap-3">
+      <UButton
+        to="/exercises/constructor"
+        color="neutral"
+        variant="outline"
+        size="lg"
+        icon="i-lucide-wand-sparkles"
+      >
+        Конструктор
+      </UButton>
+      <UButton v-if="items.length > 0" size="lg" icon="i-lucide-plus" to="/exercises/new">
+        Добавить упражнение
+      </UButton>
     </header>
 
     <!-- Название раздела живёт в шапке оболочки; в контенте — только скрытый h1 -->
@@ -159,6 +235,54 @@ async function confirmDelete(): Promise<void> {
       </p>
     </template>
 
+    <!-- Сценарии конструктора (D32, этап 10.3): список, открытие, удаление -->
+    <section class="space-y-2" aria-labelledby="scenario-list-title">
+      <h2 id="scenario-list-title" class="text-lg font-medium text-highlighted">Сценарии</h2>
+      <p class="text-sm text-muted">
+        Сценарии из конструктора: три шага на ваших предложениях — подстановка слов, выбор
+        незнакомых чанков и их ввод по памяти с проверкой моделью.
+      </p>
+
+      <div v-if="!scenarioLoaded && !scenarioLoadError" class="space-y-2" aria-hidden="true">
+        <USkeleton v-for="i in 2" :key="`scenario-skeleton-${i}`" class="h-20 rounded-[var(--radius-row)]" />
+      </div>
+
+      <UAlert
+        v-else-if="scenarioLoadError"
+        color="error"
+        variant="soft"
+        icon="i-lucide-circle-alert"
+        title="Сценарии не загрузились"
+        :description="scenarioLoadError"
+        role="alert"
+        :actions="[
+          { label: 'Повторить', color: 'neutral', variant: 'outline', size: 'lg', onClick: () => refreshScenarios() },
+        ]"
+      />
+
+      <UCard v-else-if="scenarioItems.length === 0" :ui="{ body: 'p-6 text-center' }">
+        <p class="text-base font-medium text-highlighted">Пока нет сценариев</p>
+        <p class="mx-auto mt-1 max-w-md text-sm text-muted">
+          Опишите методику словами на странице «Конструктор» — модель соберёт сценарий, а вы
+          проверите черновик и сохраните его.
+        </p>
+      </UCard>
+
+      <template v-else>
+        <ul class="space-y-2">
+          <ScenarioCard
+            v-for="scenario in scenarioItems"
+            :key="scenario.id"
+            :scenario="scenario"
+            @delete="askDeleteScenario"
+          />
+        </ul>
+        <p v-if="scenarioItems.length >= SCENARIO_LIST_LIMIT" class="text-sm text-muted">
+          Показаны последние {{ SCENARIO_LIST_LIMIT }} сценариев — самые свежие сверху.
+        </p>
+      </template>
+    </section>
+
     <!-- Подтверждение удаления: модальный диалог, а не браузерный confirm() -->
     <UModal
       v-model:open="deleteOpen"
@@ -201,6 +325,53 @@ async function confirmDelete(): Promise<void> {
             label="Удалить"
             :loading="deleting"
             @click="confirmDelete"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Подтверждение удаления сценария -->
+    <UModal
+      v-model:open="scenarioDeleteOpen"
+      title="Удалить сценарий?"
+      :description="`«${pendingDeleteScenario?.title || 'Без названия'}» уйдёт из списка вместе с попытками.`"
+      :close="{ size: 'lg' }"
+      @after:leave="pendingDeleteScenario = null"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <p class="text-sm text-muted">
+            Сценарий удаляется целиком: пройти его заново или посмотреть прошлые попытки будет
+            нельзя. Его попытки перестанут учитываться в «Плане».
+          </p>
+          <UAlert
+            v-if="scenarioDeleteError"
+            color="error"
+            variant="soft"
+            icon="i-lucide-circle-alert"
+            title="Не удалилось"
+            :description="scenarioDeleteError"
+            role="alert"
+          />
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full items-center justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="lg"
+            label="Отмена"
+            :disabled="deletingScenario"
+            @click="scenarioDeleteOpen = false"
+          />
+          <UButton
+            color="error"
+            icon="i-lucide-trash-2"
+            size="lg"
+            label="Удалить"
+            :loading="deletingScenario"
+            @click="confirmDeleteScenario"
           />
         </div>
       </template>

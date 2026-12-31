@@ -26,6 +26,8 @@ import { ExerciseAttemptEntity } from '../exercises/entities/exercise-attempt.en
 import { TextbookExerciseEntity } from '../textbook/entities/textbook-exercise.entity';
 import { TextbookAttemptEntity } from '../textbook/entities/textbook-attempt.entity';
 import { PlannerActivityTimeEntity } from '../planner/entities/activity-time.entity';
+import { ScenarioExerciseEntity } from '../scenario-exercises/entities/scenario-exercise.entity';
+import { ScenarioAttemptEntity } from '../scenario-exercises/entities/scenario-attempt.entity';
 
 /**
  * Единый список сущностей — используется в DatabaseModule (Nest),
@@ -74,6 +76,11 @@ export const ENTITIES = [
   // «План» как `exercises`).
   TextbookExerciseEntity,
   TextbookAttemptEntity,
+  // Конструктор сценария (D32, этап 10.3): сценарий (этапы + общие пункты в
+  // `stages_json`) и попытки (идемпотентность по `attempt_id`, вклад в «План»
+  // как `exercises` — 3 балла за попытку).
+  ScenarioExerciseEntity,
+  ScenarioAttemptEntity,
   // «План» (этап 8.1): агрегат «сколько секунд активности в модуле за день».
   // Интенсивность сюда не попадает — она считается из таблиц модулей.
   PlannerActivityTimeEntity,

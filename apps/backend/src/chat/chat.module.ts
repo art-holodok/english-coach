@@ -5,6 +5,7 @@ import { ProfileModule } from '../profile/profile.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ErrorsModule } from '../errors/errors.module';
 import { LexemesModule } from '../lexemes/lexemes.module';
+import { ScenarioExercisesModule } from '../scenario-exercises/scenario.module';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ChatLexemeExtractionService } from './lexeme-extraction.service';
@@ -35,6 +36,8 @@ import { SessionEntity } from './entities/session.entity';
     SettingsModule,
     ErrorsModule,
     LexemesModule,
+    // Темы последнего сценария конструктора (10.3) для системного промпта.
+    ScenarioExercisesModule,
   ],
   controllers: [ChatController],
   providers: [ChatService, PromptService, ChatLexemeExtractionService],

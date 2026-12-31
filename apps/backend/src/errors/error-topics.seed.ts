@@ -203,4 +203,18 @@ export const ERROR_TOPIC_SEEDS: ErrorTopicSeed[] = [
       ],
     },
   },
+  {
+    // Запасная тема для одиночных слов из конструктора сценария (10.3):
+    // многословные чанки идут в `collocations`, одиночные — сюда.
+    code: 'vocabulary',
+    labelRu: 'Лексика',
+    weight: 2,
+    drillRecipe: {
+      items: [
+        { excerpt: 'I need to make a decision.', correction: 'I need to make a decision.' },
+        { excerpt: 'She is interested in music.', correction: 'She is interested in music.' },
+        { excerpt: 'They arrived at the station.', correction: 'They arrived at the station.' },
+      ],
+    },
+  },
 ];

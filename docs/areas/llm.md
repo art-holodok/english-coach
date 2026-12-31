@@ -97,7 +97,10 @@
   `POST /api/reviews/production`, `docs/areas/cards.md`),
   `planner_plan` (предложение плана — `POST /api/planner/plan/propose`,
   `docs/areas/planner.md`), `textbook_parse` (разбор учебникового упражнения —
-  `POST /api/textbook-exercises/parse`, `docs/areas/textbook-exercises.md`).
+  `POST /api/textbook-exercises/parse`, `docs/areas/textbook-exercises.md`),
+  `scenario_build` (сборка сценария упражнения — `POST /api/scenario-exercises/propose`),
+  `chunk_grade` (семантическая проверка чанка — `POST /api/scenario-exercises/:id/attempt`,
+  `docs/areas/scenario-exercises.md`).
   Ошибка записи в БД вызов не ломает.
 - **Логи.** Одна строка на вызов: `model`, `purpose`, `tokens`, `ms`, `status`.
   Тело промптов на `info` не пишется (там профиль и текст книг); `LLM_DEBUG=true`
@@ -173,8 +176,10 @@
   `TranslationService` — тоже `chat` (`purpose: 'translate'`: перевод — это текст,
   JSON не нужен, нужна скорость), `DistillService`,
   `ChatLexemeExtractionService` (лексика из занятия), `EssaysService`
-  (тема и лексика сочинения), `PlannerService` (предложение плана, `purpose: 'planner_plan'`),
-  `TextbookService` (разбор учебникового упражнения, `purpose: 'textbook_parse'`)
+  `EssaysService` (тема и лексика сочинения), `PlannerService` (предложение плана, `purpose: 'planner_plan'`),
+  `TextbookService` (разбор учебникового упражнения, `purpose: 'textbook_parse'`),
+  `ScenarioExercisesService` (сборка сценария и семантическая проверка чанков,
+  `purpose: 'scenario_build'` / `'chunk_grade'`)
   и общий `LexemeCandidatesService` —
   `settings.llm.brain` (`purpose: 'distill'` / `'extract'` / `'essay_topic'` / `'planner_plan'` / `'textbook_parse'`).
 - **Повтор при 404.** Если выбранную модель сняли с производства, все потребители
@@ -205,6 +210,39 @@
 `502 llm_invalid_json`. `TEXTBOOK_PARSE_TEMPERATURE` = 0.2, `TEXTBOOK_PARSE_MAX_TOKENS` = 4000.
 Маркер для фейкового провайдера e2e (`helpers/fake-llm.ts`, сценарий `textbook_parse`) — первая
 строка системного промпта про методиста (`docs/testing.md`). Текст упражнения в логи не пишется (D27).
+
+## Сценарий упражнения (`purpose: 'scenario_build'` и `'chunk_grade'`)
+
+`POST /api/scenario-exercises/propose` и `POST /api/scenario-exercises/:id/attempt`
+(`ScenarioExercisesService`, `docs/areas/scenario-exercises.md`):
+
+- **`scenario_build`** — сборка черновика по описанию владельца и материалу:
+  системный промпт просит «собери сценарий упражнения по описанию владельца в
+  JSON» — `{ title, description, stages, items }`, где этапы `bank_fill`
+  (`bank`), `chunk_pick`, `chunk_gap` идут на **одном** наборе `items` (пункт:
+  `text`, `segments`, `answers`, `chunks[{ text, translation }]`), чанки —
+  точные подстроки `text` без пересечений и дублей, `translation` — русский
+  перевод. Модель — `settings.llm.brain`; при `llm_model_unavailable` — один
+  повтор на `fallbackModel('brain', …)`. `scenarioBuildSchema` — Zod, мягкая по
+  полям; `normalizeScenarioDraft` прижимает к контракту (порядок этапов, банк
+  ≤ 40 и добор из эталонов, пункты ≤ 30, пропуски ≤ 6, чанки ≤ 12, реальные
+  подстроки, `i1..iN`/`c1..cN`). Нет валидных пунктов/чанков — `502
+  llm_invalid_json`. `SCENARIO_BUILD_TEMPERATURE` = 0.3, маркер фейка — фраза
+  «собери сценарий упражнения по описанию владельца в JSON».
+- **`chunk_grade`** — семантическая проверка одного несовпавшего ответа
+  `chunk_gap`, формат по образцу `production.prompt.ts` (D26): на вход эталон,
+  ответ ученика и предложение, на выходе строго `{ close: boolean, feedback }`
+  (`chunkGradeSchema` + `postProcessChunkGrade`: `close` понимается как
+  булево/`да`/`верно`/`1`, `feedback` ≤ 300, дефолт по `close`). Модель —
+  `settings.llm.brain`; маркер фейка — «Оцени, близок ли ответ ученика к
+  эталонному чанку по смыслу». Вызывается только для несовпавших непустых
+  ответов и только после точной проверки.
+- **Деградация.** Если `chunk_grade` упал (429/5xx/не JSON/таймаут), `attempt`
+  **не** отвечает `500`: точная проверка и `bank_fill` работают, а несовпавший
+  чанк получает `method: 'unavailable'`, `correct: false`, `close: false`,
+  русский `feedback` о недоступности, в ответе `semanticUnavailable: true`.
+  Попытка записывается. Промпты `scenario_build` несут личный материал —
+  тело в логи не пишется (D27).
 
 ## Перевод фрагмента (`apps/backend/src/translation/`)
 

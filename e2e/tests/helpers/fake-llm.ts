@@ -133,7 +133,19 @@ export type FakeScenario =
   /** JSON без единого валидного пункта: пост-обработка → `502 llm_invalid_json`. */
   | 'textbook_parse_no_items'
   /** Модель вернула не JSON на разбор упражнения: деградация `502`. */
-  | 'textbook_parse_malformed';
+  | 'textbook_parse_malformed'
+  /** `POST /api/scenario-exercises/propose`: черновик сценария (D32, 10.3). */
+  | 'scenario_build'
+  /** Тот же propose, но странный ответ: проверка пост-обработки. */
+  | 'scenario_build_out_of_bounds'
+  /** Тот же propose, но не JSON: деградация `502`. */
+  | 'scenario_build_malformed'
+  /** `POST /api/scenario-exercises/:id/attempt`: семантически близко (`close: true`). */
+  | 'chunk_grade'
+  /** Та же проверка чанка, но смысл не тот (`close: false`). */
+  | 'chunk_grade_far'
+  /** Та же проверка, но не JSON: деградация `unavailable`, не `500`. */
+  | 'chunk_grade_malformed';
 
 /** Один вызов модели: сценарий, время и текст запроса. */
 export interface FakeLlmHit {
@@ -175,6 +187,14 @@ export interface FakeLlm {
    * (та же причина, что у `setPlanReply`: `LLM_BASE_URL` читается только на старте).
    */
   setTextbookReply(reply: FakeTextbookReply): void;
+  /**
+   * Переключить ответ на сборку сценария без перезапуска сервера (10.3).
+   */
+  setScenarioReply(reply: FakeScenarioReply): void;
+  /**
+   * Переключить ответ на семантическую проверку чанка без перезапуска сервера.
+   */
+  setChunkGradeReply(reply: FakeChunkGradeReply): void;
   close(): Promise<void>;
 }
 
@@ -349,6 +369,108 @@ const TEXTBOOK_PARSE_MALFORMED_REPLY =
   'Извините, не могу разобрать это упражнение в JSON — вот просто текст с пропусками.';
 
 /**
+ * Ответ на `POST /api/scenario-exercises/propose` (D32, этап 10.3).
+ *
+ * Три этапа на общих предложениях: банк слов с подстановкой, чанки-кандидаты
+ * (4 штуки, 3–8 по промпту) и их ввод по памяти. Чанки — точные подстроки
+ * `text`, у каждого перевод (без него чанк не попадёт в словарь).
+ */
+const SCENARIO_BUILD_REPLY = JSON.stringify({
+  title: 'Чанки: подстановка и ввод',
+  description:
+    'Сначала вставляем слова из банка, затем отмечаем незнакомые чанки и вводим их по памяти.',
+  stages: [
+    {
+      type: 'bank_fill',
+      instruction: 'Вставьте пропущенные слова из банка.',
+      bank: ['look forward to', 'take part', 'relax', 'weekend'],
+    },
+    { type: 'chunk_pick', instruction: 'Отметьте чанки, которые знаете плохо.' },
+    { type: 'chunk_gap', instruction: 'Впишите отмеченные чанки по памяти.' },
+  ],
+  items: [
+    {
+      id: 'i1',
+      text: 'I look forward to the weekend because I can relax.',
+      segments: ['I ', ' the weekend because I can relax.'],
+      answers: ['look forward to'],
+      chunks: [
+        { text: 'look forward to', translation: 'с нетерпением ждать' },
+        { text: 'the weekend', translation: 'выходные' },
+      ],
+    },
+    {
+      id: 'i2',
+      text: 'She is going to take part in the concert.',
+      segments: ['She is going to ', ' in the concert.'],
+      answers: ['take part'],
+      chunks: [
+        { text: 'going to', translation: 'собираться что-то сделать' },
+        { text: 'take part', translation: 'принимать участие' },
+      ],
+    },
+  ],
+});
+
+/**
+ * Странный ответ модели на сборку сценария — проверка мягкой пост-обработки:
+ * заголовок и описание длиннее лимитов, 45 слов в банке, мусор среди пунктов,
+ * чанк не из текста и дубль чанка. После `normalizeScenarioDraft` остаются
+ * валидные пункты (id `i1..iN`), чанки — только реальные подстроки.
+ */
+const SCENARIO_BUILD_OUT_OF_BOUNDS_REPLY = JSON.stringify({
+  title: `Очень длинный заголовок сценария ${'из методики '.repeat(20)}`,
+  description: `Очень длинное описание ${'словами '.repeat(600)}`,
+  stages: [
+    { type: 'bank_fill', instruction: 'Вставьте слова', bank: Array.from({ length: 45 }, (_, i) => `word${i + 1}`) },
+    { type: 'chunk_pick' },
+    'не этап',
+  ],
+  items: [
+    'не пункт',
+    { id: 'bad', text: 'Без пропусков.', segments: ['Без пропусков.'], answers: [] },
+    {
+      id: 'x1',
+      text: 'I look forward to the weekend.',
+      segments: ['I ', ' the weekend.'],
+      answers: ['look forward to'],
+      chunks: [
+        { text: 'look forward to', translation: 'ждать с нетерпением' },
+        { text: 'не из текста', translation: 'мусор' },
+        { text: 'look forward to', translation: 'дубль' },
+        { text: 'the weekend', translation: '' },
+      ],
+    },
+    {
+      id: 'x2',
+      text: 'We take part in the game.',
+      segments: ['We ', ' in the game.'],
+      answers: ['take part'],
+      chunks: [{ text: 'take part', translation: 'участвовать' }],
+    },
+  ],
+});
+
+/** «Модель вернула не JSON» на сборку сценария: ручка → `502 llm_invalid_json`. */
+const SCENARIO_BUILD_MALFORMED_REPLY =
+  'Извините, не могу собрать сценарий в JSON — вот просто текст методики.';
+
+/** Семантическая проверка чанка: близко по смыслу. */
+const CHUNK_GRADE_OK_REPLY = JSON.stringify({
+  close: true,
+  feedback: 'Смысл передан верно: синоним подходит по значению в этом предложении.',
+});
+
+/** Семантическая проверка чанка: смысл другой. */
+const CHUNK_GRADE_FAR_REPLY = JSON.stringify({
+  close: false,
+  feedback: 'Смысл другой: это не тот чанк — вспомните, как он звучал в предложении.',
+});
+
+/** Не JSON на семантическую проверку: шлюз → `llm_invalid_json`, ручка деградирует. */
+const CHUNK_GRADE_MALFORMED_REPLY = 'Не могу оценить ответ — вот просто текст без JSON.';
+
+/**
  * Ответ на извлечение лексики (общий промпт занятия и сочинения).
  *
  * Слово-маркер владельца (`zzq-…`) фейк вытаскивает из промпта: так кандидат
@@ -446,12 +568,22 @@ export type FakePlanReply = 'ok' | 'out-of-bounds' | 'malformed';
 /** Режим ответа фейка на `POST /api/textbook-exercises/parse`. */
 export type FakeTextbookReply = 'ok' | 'no-bank' | 'out-of-bounds' | 'no-items' | 'malformed';
 
+/** Режим ответа фейка на `POST /api/scenario-exercises/propose`. */
+export type FakeScenarioReply = 'ok' | 'out-of-bounds' | 'malformed';
+
+/** Режим ответа фейка на семантическую проверку чанка (`chunk_grade`). */
+export type FakeChunkGradeReply = 'ok' | 'far' | 'malformed';
+
 /** Настройки фейка: по умолчанию все сценарии — «как у настоящей модели». */
 export interface FakeLlmOptions {
   /** Что отвечать на предложение плана (`startFakeLlm` слушает порт стенда). */
   planReply?: FakePlanReply;
   /** Что отвечать на разбор учебникового упражнения. */
   textbookReply?: FakeTextbookReply;
+  /** Что отвечать на сборку сценария (10.3). */
+  scenarioReply?: FakeScenarioReply;
+  /** Что отвечать на семантическую проверку чанка (10.3). */
+  chunkGradeReply?: FakeChunkGradeReply;
 }
 
 /** Сценарий и тело ответа по тексту запроса к модели. */
@@ -459,7 +591,33 @@ function replyFor(
   text: string,
   planReply: FakePlanReply = 'ok',
   textbookReply: FakeTextbookReply = 'ok',
+  scenarioReply: FakeScenarioReply = 'ok',
+  chunkGradeReply: FakeChunkGradeReply = 'ok',
 ): { scenario: FakeScenario; content: string } {
+  // Конструктор сценария (этап 10.3): роль методиста в системном промпте
+  // (`scenario.prompt.ts`). Порядок проверок не важен — маркеры уникальны.
+  if (text.includes('собери сценарий упражнения по описанию владельца в JSON')) {
+    if (scenarioReply === 'malformed') {
+      return { scenario: 'scenario_build_malformed', content: SCENARIO_BUILD_MALFORMED_REPLY };
+    }
+    if (scenarioReply === 'out-of-bounds') {
+      return {
+        scenario: 'scenario_build_out_of_bounds',
+        content: SCENARIO_BUILD_OUT_OF_BOUNDS_REPLY,
+      };
+    }
+    return { scenario: 'scenario_build', content: SCENARIO_BUILD_REPLY };
+  }
+  // Семантическая проверка чанка (`chunk_grade`): роль репетитора-оценщика.
+  if (text.includes('Оцени, близок ли ответ ученика к эталонному чанку по смыслу')) {
+    if (chunkGradeReply === 'malformed') {
+      return { scenario: 'chunk_grade_malformed', content: CHUNK_GRADE_MALFORMED_REPLY };
+    }
+    if (chunkGradeReply === 'far') {
+      return { scenario: 'chunk_grade_far', content: CHUNK_GRADE_FAR_REPLY };
+    }
+    return { scenario: 'chunk_grade', content: CHUNK_GRADE_OK_REPLY };
+  }
   // Учебниковые упражнения (этап 10.2a, `textbook.prompt.ts`): роль методиста в
   // системной части промпта. Вариант ответа — тем же переключателем, что у
   // планировщика (`setTextbookReply`).
@@ -556,6 +714,8 @@ export async function startFakeLlm(
   const hits: FakeLlmHit[] = [];
   let planReply: FakePlanReply = options.planReply ?? 'ok';
   let textbookReply: FakeTextbookReply = options.textbookReply ?? 'ok';
+  let scenarioReply: FakeScenarioReply = options.scenarioReply ?? 'ok';
+  let chunkGradeReply: FakeChunkGradeReply = options.chunkGradeReply ?? 'ok';
 
   const server = http.createServer((req, res) => {
     // Список моделей шлюзу не нужен, но пусть отвечает по-человечески.
@@ -580,7 +740,7 @@ export async function startFakeLlm(
       const text = (Array.isArray(payload?.messages) ? payload.messages : [])
         .map((message) => String(message?.content ?? ''))
         .join('\n');
-      const { scenario, content } = replyFor(text, planReply, textbookReply);
+      const { scenario, content } = replyFor(text, planReply, textbookReply, scenarioReply, chunkGradeReply);
       hits.push({ scenario, at: Date.now(), text });
 
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -630,6 +790,12 @@ export async function startFakeLlm(
     },
     setTextbookReply(reply: FakeTextbookReply): void {
       textbookReply = reply;
+    },
+    setScenarioReply(reply: FakeScenarioReply): void {
+      scenarioReply = reply;
+    },
+    setChunkGradeReply(reply: FakeChunkGradeReply): void {
+      chunkGradeReply = reply;
     },
     async close(): Promise<void> {
       // Keep-alive соединения backend не должны держать сервер открытым.

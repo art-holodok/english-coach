@@ -25,7 +25,7 @@
 | `errors/entities/error-event.entity.ts` | `error_events` — append-only журнал: тема, `excerpt`/`correction` (≤200), `confidence`, `source`, `sourceId`, `excerptHash` |
 | `errors/entities/progress-snapshot.entity.ts` | `progress_snapshots` — недельные срезы (`periodStart` unique), `levelJson`, `errorsJson` |
 | `errors/entities/distill-job.entity.ts` | `distill_jobs` — «очередь без брокера»: `source`+`sourceId` (unique), `status`, `attempts`, `lastError`, `wordCount`, `text` |
-| `errors/error-topics.seed.ts` | 12 стартовых тем (код, русская подпись, вес) — **данные**, а не код |
+| `errors/error-topics.seed.ts` | 13 стартовых тем (код, русская подпись, вес) — **данные**, а не код; `vocabulary` («Лексика») добавлена для одиночных чанков сценария (10.3) |
 | `errors/error-topics.service.ts` | Идемпотентный сид при старте (`ON CONFLICT(code) DO UPDATE`; ручной `drillRecipeJson` не затирается), выборки `active()`/`weights()`/`labels()` |
 | `errors/distill.prompt.ts` | Сообщения промпта, `countWords()`, лимиты (`DISTILL_MAX_TOKENS` = 600, `EXCERPT_MAX` = 200, `CONFIDENCE_THRESHOLD` = 0.6) |
 | `errors/distill.service.ts` | Постановка задач (`enqueue`, `enqueueEssay`, `reenqueueEssay`), `recordErrors()` — запись событий в обход очереди (продукция, D26), воркер `setInterval`, пост-обработка, ретраи, `applyEssayOutcome()` — статус и `feedback` сочинения |
@@ -60,6 +60,7 @@
 | `chat` | `chat.service.ts` после сохранения ответа ассистента | id реплики **ученика** | её `content` |
 | `review` | `cards.service.ts` после записи `reviews` при `mode = 'production'` | id записи `reviews` | `answer` из DTO оценки (поле добавлено в `CreateReviewDto`, ≤2000) |
 | `essay` | `POST /api/essays/:id/submit` (`EssaysService.submit`) — основной путь; легаси `POST /api/progress/essay` | `essays.id` (из таблицы, а не из журнала задач) | текст сочинения целиком; `sourceId` ошибок = id сочинения, поэтому `GET /api/essays/:id` показывает их без отдельной связки |
+| `scenario` | `POST /api/scenario-exercises/:id/attempt` (`ScenarioExercisesService.attempt`) | `scenario_attempts.id` | неверные ответы `chunk_gap` сценария (тема `collocations` для многословных чанков, `vocabulary` для одиночных); `excerpt` = ответ ученика, `correction` = эталон |
 
 Отдельный путь — **сразу, без очереди**: `POST /api/reviews` в режиме
 `production` (D26) пишет в `error_events` то, что нашёл градер смысла, ещё до

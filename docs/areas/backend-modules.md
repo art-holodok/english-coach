@@ -136,6 +136,20 @@
 - Миграция: `migrations/1797600000000-AddTextbookExercises.ts` (обе таблицы + индексы)
 - Импорты: `LlmModule`, `SettingsModule`; обратных зависимостей нет — «План» читает `textbook_attempts` напрямую SQL-агрегатом
 
+### ScenarioExercisesModule
+
+Конструктор сценария упражнения (D32, этап 10.3); семантика и контракт — `docs/areas/scenario-exercises.md`.
+
+- `scenario.service.ts` — `propose()` (модель `settings.llm.brain`, `purpose: 'scenario_build'`, один повтор на `fallbackModel('brain', …)`, мягкая пост-обработка `normalizeScenarioDraft`, черновик не сохраняется; ошибки шлюза → `502`/`429`/`503`), `list()` (≤ 100 свежих + SQL-агрегат попыток), `view()` (`GET /:id` — без `answers`/`translation`), `manage()` (`GET /:id/manage` — с эталонами), `create()` (строгая `parseStrictScenarioDraft`), `remove()` (физически с попытками), `attempt()` (точная проверка `bank_fill`/`chunk_gap`, LLM `chunk_grade` для несовпавших с деградацией `unavailable` не `500`, идемпотентность по `attemptId`, побочные эффекты: `LexemesService.create` для отмеченных чанков с переводом, `DistillService.recordErrors` `source: 'scenario'` для неверных ответов), `latestPromptTheme()` (последний сценарий и до 5 чанков для `PromptService`)
+- `scenario.controller.ts` — `POST /api/scenario-exercises/propose` (200), `GET/POST /api/scenario-exercises` (201), `GET /:id`, `GET /:id/manage`, `DELETE /:id`, `POST /:id/attempt` (201); `JwtAuthGuard` на контроллере
+- `scenario.contract.ts` — типы `ScenarioDraft`/`ScenarioStage`/`ScenarioItem`/`ScenarioChunk`/`ScenarioAttemptResult`, лимиты (`SCENARIO_DESCRIPTION_MAX` 4000, `SCENARIO_MATERIAL_MAX` 20 000, `SCENARIO_ITEMS_MAX` 30, `SCENARIO_CHUNKS_MAX` 12, `SCENARIO_BANK_MAX` 40, `SCENARIO_BLANK...`/`ANSWER_MAX`/`SEGMENT_MAX` — как у textbook), `parseStrictScenarioDraft`, `normalizeScenarioDraft`, `serializeScenario`, `readStoredScenario`, `readStoredAttemptResult`, `isScenarioBankAnswerCorrect`/`isScenarioChunkExact` (нормализация из `textbook.contract.ts`)
+- `scenario.prompt.ts` — `buildScenarioBuildMessages()`/`scenarioBuildSchema` (`scenario_build`), `buildChunkGradeMessages()`/`chunkGradeSchema`/`postProcessChunkGrade` (`chunk_grade`, `{ close, feedback }` по образцу D26), температуры/лимиты токенов
+- `dto/scenario.dto.ts` — `ProposeScenarioDto`, `CreateScenarioExerciseDto`, `AttemptScenarioDto` (русские сообщения)
+- `entities/scenario-exercise.entity.ts` / `entities/scenario-attempt.entity.ts` — таблицы `scenario_exercises` / `scenario_attempts`
+- Миграция: `migrations/1797700000000-AddScenarioExercises.ts` (обе таблицы + индексы)
+- Импорты: `LlmModule`, `SettingsModule`, `ProfileModule` (уровень в промпт сборки), `LexemesModule`, `ErrorsModule`; экспортирует `ScenarioExercisesService` (его использует `ChatModule` для тем в промпте); обратной зависимости нет, «План» читает `scenario_attempts` SQL-агрегатом
+- `ChatModule` импортирует `ScenarioExercisesModule`; `PromptService` получил опцию `scenario` (секция «Темы недавнего упражнения-сценария»); `ErrorTopicsService` сидит тему `vocabulary` («Лексика») для одиночных чанков
+
 ### ThemeProfilesModule
 
 - `theme-profiles.service.ts` — `list()` (порядок `id ASC`, отдаёт `{ items, limit }`), `create()` (`THEME_PROFILE_LIMIT = 3` — счёт после `trim`, 4-й → `409 { code: 'PROFILE_LIMIT' }`), `update()` (`name?`/`settings?`, настройки сливаются с текущими), `remove()`; чужой/несуществующий id → `404 THEME_PROFILE_NOT_FOUND`; везде `where: { id, userId }` — изоляция по пользователю

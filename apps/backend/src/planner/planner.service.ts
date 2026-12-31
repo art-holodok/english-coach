@@ -645,6 +645,7 @@ export class PlannerService {
       reviews,
       exercises,
       textbook,
+      scenarios,
       drills,
       chat,
       essays,
@@ -669,6 +670,15 @@ export class PlannerService {
         this.timeRepo.query(
           `SELECT date("created_at", 'localtime') AS "day", COUNT(*) AS "count"
            FROM "textbook_attempts"
+           WHERE date("created_at", 'localtime') BETWEEN ? AND ?
+           GROUP BY 1`,
+          [from, to],
+        ),
+        // Сценарии конструктора (D32, этап 10.3): строка — попытка целиком,
+        // 3 балла в модуле `exercises` (три шага с проверкой чанков моделью).
+        this.timeRepo.query(
+          `SELECT date("created_at", 'localtime') AS "day", COUNT(*) AS "count"
+           FROM "scenario_attempts"
            WHERE date("created_at", 'localtime') BETWEEN ? AND ?
            GROUP BY 1`,
           [from, to],
@@ -720,6 +730,9 @@ export class PlannerService {
     for (const row of textbook) {
       at(String(row.day)).textbookAttempts += Number(row.count ?? 0);
     }
+    for (const row of scenarios) {
+      at(String(row.day)).scenarioAttempts += Number(row.count ?? 0);
+    }
     for (const row of drills) {
       at(String(row.day)).drillAttempts += Number(row.count ?? 0);
     }
@@ -751,6 +764,8 @@ export class PlannerService {
       SELECT date("created_at", 'localtime') FROM "exercise_attempts"
       UNION
       SELECT date("created_at", 'localtime') FROM "textbook_attempts"
+      UNION
+      SELECT date("created_at", 'localtime') FROM "scenario_attempts"
       UNION
       SELECT date("created_at", 'localtime') FROM "drill_attempts"
       UNION

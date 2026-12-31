@@ -40,6 +40,18 @@ export interface PromptSession {
 export type PromptFocus = Pick<FocusTopic, 'code' | 'labelRu'>;
 
 /**
+ * Темы последнего сценария конструктора (D32, этап 10.3) для промпта.
+ *
+ * Название, описание методики и до пяти чанков с переводом — репетитор может
+ * обсудить их в занятии. Сценариев нет — `undefined`/`null`, секции нет.
+ */
+export interface PromptScenarioTheme {
+  title: string;
+  description: string;
+  chunks?: Array<{ text: string; translation: string | null }>;
+}
+
+/**
  * Переключатели промпта.
  *
  * `coaching = false` — «Свободный разговор»: блока фокуса и правил коррекции в
@@ -58,6 +70,11 @@ export interface PromptOptions {
    * занятия. Фокус-темы из ошибок и поведение `coaching` это не меняет.
    */
   plan?: PlannerPlan | null;
+  /**
+   * Темы последнего сценария конструктора (10.3): название, описание и чанки.
+   * Секция добавляется всегда (это контекст для обсуждения, а не замечания).
+   */
+  scenario?: PromptScenarioTheme | null;
 }
 
 /** Дата в промпте: детерминированно, без зависимости от таймзоны сервера. */
@@ -202,6 +219,20 @@ export class PromptService {
 
     if (session.summary) {
       lines.push('', `Резюме прошлых занятий: ${session.summary}`);
+    }
+
+    // Темы последнего сценария конструктора (10.3): что ученик недавно собирал
+    // и какие чанки отмечал — можно обсудить в занятии. Это контекст, а не
+    // замечания, поэтому секция не зависит от `coaching`.
+    const scenario = options.scenario;
+    if (scenario?.title) {
+      const summary = scenario.description ? ` — ${scenario.description}` : '';
+      lines.push('', 'Темы недавнего упражнения-сценария (можно обсудить в занятии):');
+      lines.push(`- Сценарий: ${scenario.title}${summary}`);
+      for (const chunk of (scenario.chunks ?? []).slice(0, 5)) {
+        if (!chunk?.text) continue;
+        lines.push(`- Чанк: ${chunk.text}${chunk.translation ? ` (${chunk.translation})` : ''}`);
+      }
     }
 
     if (session.title) {

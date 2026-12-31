@@ -29,7 +29,7 @@ import {
 } from './level.service';
 
 /** Источники ошибок (D29): чат, продуктивное повторение, сочинение, отработка. */
-export const DISTILL_SOURCES = ['chat', 'review', 'essay', 'drill'] as const;
+export const DISTILL_SOURCES = ['chat', 'review', 'essay', 'drill', 'scenario'] as const;
 export type DistillSource = (typeof DISTILL_SOURCES)[number];
 
 /** Сколько попыток даём, прежде чем задача станет `failed`. */

@@ -26,6 +26,12 @@ import { emptyPlanSkills } from '~/utils/planner';
 import type { PlannerDay, PlannerGoal, PlannerPlan, PlannerProposal } from '~/utils/planner';
 import { DICT_ATTRIBUTION } from '~/utils/stardict';
 import type { TextbookBlankResult } from '~/utils/textbook';
+import {
+  SCENARIO_STAGE_HINTS,
+  SCENARIO_STAGE_LABELS,
+  type ScenarioItemView,
+  type ScenarioStage,
+} from '~/utils/scenario';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
@@ -583,6 +589,37 @@ const demoTextbookReviewResults: TextbookBlankResult[] = [
   { index: 0, given: 'went', correct: true, expected: 'went' },
   { index: 1, given: 'buy', correct: false, expected: 'bought' },
 ];
+
+/* ── Конструктор сценария (D32, этап 10.3) ──────────────────────────────
+   Витрина показывает карточку этапов, чипы чанков (отмеченный и нет) и
+   состояние семантической проверки: верно по смыслу и деградация модели.
+   Данные демонстрационные, запросов нет. */
+const demoScenarioStages: ScenarioStage[] = [
+  {
+    type: 'bank_fill',
+    instruction: 'Вставьте пропущенные слова из банка.',
+    bank: ['look forward to', 'relax'],
+  },
+  { type: 'chunk_pick', instruction: 'Отметьте незнакомые чанки.' },
+  { type: 'chunk_gap', instruction: 'Впишите отмеченные чанки по памяти.' },
+];
+
+const demoScenarioPickItem: ScenarioItemView = {
+  id: 'i1',
+  text: 'I look forward to the weekend because I can relax.',
+  segments: ['I ', ' the weekend because I can relax.'],
+  chunks: [
+    { id: 'c1', text: 'look forward to', start: 2, end: 17 },
+    { id: 'c2', text: 'the weekend', start: 21, end: 32 },
+  ],
+};
+const demoScenarioSelected = ref(['c1']);
+
+function demoToggleChunk(chunkId: string): void {
+  demoScenarioSelected.value = demoScenarioSelected.value.includes(chunkId)
+    ? demoScenarioSelected.value.filter((id) => id !== chunkId)
+    : [...demoScenarioSelected.value, chunkId];
+}
 
 /** Пример из журнала ошибок — тот же вид, что в детали темы. */
 const demoErrorEvent = {
@@ -1919,6 +1956,104 @@ const demoPlanFilled: PlannerPlan = {
           Отдельный переиспользуемый блок: так его можно показывать где угодно, где есть
           <code class="font-mono text-xs">proposed</code>. Дата — когда собрано, не момент
           времени: сравнивать её с сегодняшним днём не нужно.
+        </p>
+      </div>
+    </section>
+
+    <!-- Конструктор сценария: этапы, чипы чанков, семантическая проверка (D32, 10.3) -->
+    <section class="space-y-3">
+      <h2 class="text-lg font-medium text-highlighted">Конструктор сценария</h2>
+      <p class="max-w-2xl text-sm text-muted">
+        Сценарий из конструктора (<code class="font-mono text-xs">/exercises/constructor</code>,
+        <code class="font-mono text-xs">/exercises/scenario/:id</code>): три этапа на одних и тех же
+        предложениях. Карточки этапов — порядок и инструкции; чипы чанков — отметка «незнакомый»
+        (по умолчанию отмечены все); разбор — результат сервера, где несовпавший чанк оценивает
+        модель по смыслу, а при её недоступности ответ честно засчитывается неверным.
+      </p>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">Карточка этапов</p>
+          <ol class="space-y-2">
+            <li
+              v-for="(stage, index) in demoScenarioStages"
+              :key="stage.type"
+              class="surface-row space-y-1 p-3"
+            >
+              <p class="flex flex-wrap items-center gap-2 text-base font-medium text-highlighted">
+                <span class="text-muted">{{ index + 1 }}.</span>
+                {{ SCENARIO_STAGE_LABELS[stage.type] }}
+              </p>
+              <p class="text-sm text-muted">
+                {{ stage.instruction || SCENARIO_STAGE_HINTS[stage.type] }}
+              </p>
+              <ul
+                v-if="stage.bank?.length"
+                class="flex flex-wrap gap-2 pt-1"
+                aria-label="Банк слов"
+              >
+                <li
+                  v-for="(word, wordIndex) in stage.bank"
+                  :key="`demo-stage-word-${wordIndex}`"
+                  class="surface-row px-2.5 py-1 text-sm break-words text-highlighted"
+                >
+                  {{ word }}
+                </li>
+              </ul>
+            </li>
+          </ol>
+          <p class="text-sm text-muted">
+            Этапы хранятся в <code class="font-mono text-xs">stages</code> вместе с общим массивом
+            <code class="font-mono text-xs">items</code> — предложения одни для всех трёх шагов.
+          </p>
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-default p-4">
+          <p class="text-xs uppercase tracking-wider text-muted">
+            Чанки: отмеченный незнакомый и неотмеченный
+          </p>
+          <div class="surface-row p-3">
+            <ScenarioChunkText
+              :item="demoScenarioPickItem"
+              :selected="demoScenarioSelected"
+              @toggle="demoToggleChunk"
+            />
+          </div>
+          <p class="text-sm text-muted">
+            Чанк — кнопка с <code class="font-mono text-xs">aria-pressed</code> и зоной ≥ 36×36:
+            отмеченный залит плотной подложкой акцента (<code class="font-mono text-xs">bg-primary-soft</code>),
+            неотмеченный — нейтральной пунктирной границей. Тап и Enter переключают отметку.
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">
+          Семантическая проверка: верно по смыслу и недоступность модели
+        </p>
+        <ul class="space-y-1">
+          <li class="text-sm break-words text-muted">
+            <span class="font-medium text-success">Верно</span>
+            · «look forward to» — ваш ответ «wait for with pleasure» · оценка смысла ·
+            Смысл передан верно: это то же самое выражение.
+          </li>
+          <li class="text-sm break-words text-muted">
+            <span class="font-medium text-error">Неверно</span>
+            · «the weekend» — ваш ответ «weekday» · оценка смысла · Речь о буднях, а не о выходных.
+          </li>
+        </ul>
+        <UAlert
+          color="warning"
+          variant="outline"
+          icon="i-lucide-triangle-alert"
+          title="Семантическая проверка недоступна"
+          description="Модель не ответила на проверку несовпавших чанков — они засчитаны как неверные. Точная проверка при этом работала."
+          role="status"
+        />
+        <p class="text-sm text-muted">
+          Точное совпадение проверяется без модели (нормализация как у учебниковых упражнений);
+          модель зовётся только для несовпавших ответов. Её отказ — не <code class="font-mono text-xs">500</code>:
+          <code class="font-mono text-xs">method: "unavailable"</code> и понятное пояснение.
         </p>
       </div>
     </section>

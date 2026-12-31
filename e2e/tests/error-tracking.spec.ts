@@ -74,7 +74,7 @@ const STARTER_TOPICS = [
 ] as const;
 
 /** Допустимые источники события (`error_events.source`). */
-const ERROR_SOURCES = ['chat', 'review', 'essay', 'drill'] as const;
+const ERROR_SOURCES = ['chat', 'review', 'essay', 'drill', 'scenario'] as const;
 
 /** Допустимые тренды темы в фокусе. */
 const TRENDS = ['up', 'down', 'flat'] as const;
