@@ -1659,6 +1659,40 @@ const demoPlanFilled: PlannerPlan = {
       </div>
 
       <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Голосовой ввод</p>
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-4">
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">ожидание</p>
+            <ChatVoiceButton state="idle" :seconds="0" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">слушает</p>
+            <ChatVoiceButton state="recording" :seconds="7" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">распознаю</p>
+            <ChatVoiceButton state="transcribing" :seconds="0" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">ошибка</p>
+            <div class="flex items-center gap-2">
+              <ChatVoiceButton state="error" :seconds="0" />
+              <span class="text-sm text-error">Ничего не расслышал</span>
+              <UButton color="neutral" variant="outline" size="md" class="max-lg:min-h-9" icon="i-lucide-rotate-ccw">
+                Повторить
+              </UButton>
+            </div>
+          </div>
+        </div>
+        <p class="text-sm text-muted">
+          Микрофон — кнопка 36×36 рядом с полем ввода. Пока идёт запись, видны пульсация и
+          таймер «Слушаю 0:07»; стоп запускает «Распознаю…», а распознанный текст
+          дописывается в поле и отправляется обычной кнопкой. Ошибки — русским текстом и с
+          «Повторить», набранное не теряется.
+        </p>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
         <p class="text-xs uppercase tracking-wider text-muted">
           Форма профиля (панель «Настройки профиля»)
         </p>

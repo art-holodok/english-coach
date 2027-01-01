@@ -65,7 +65,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
 │   │   │   ├── index.vue       # Занятия: список, «Новое занятие», пустое состояние, настройки профиля
-│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить»
+│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter, микрофон голосового ввода), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить»
 │   │   ├── essays/
 │   │   │   ├── index.vue       # Сочинения: список (тема, дата, статус, ошибки), пустое состояние, «Новое сочинение»
 │   │   │   └── [id].vue        # Сочинение: тема/подсказка/объём, автосохранение черновика, отправка, опрос разбора, удаление
@@ -96,7 +96,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── textbook/           # TextbookCard (строка-ссылка библиотеки + удаление), TextbookDraftPreview (черновик: title/source/instruction + пункты с эталонами бледным и alternatives), TextbookSentence (пункт с пропусками inline из `segments`), TextbookGap (пропуск: `<input>` typing / слот bank / разбор верно-неверно), TextbookWordBank (чипы банка: `aria-pressed`, `used`, dragstart), TextbookSummary (итог «Верно N из M · P%»)
 │   │   ├── scenario/           # ScenarioCard (строка-ссылка сценария + удаление), ScenarioDraftPreview (черновик сценария: этапы, банк, пункты с эталонами бледным, чипы чанков с переводом), ScenarioChunkText (предложение с чанками-кнопками для шага `chunk_pick`, `aria-pressed`, тап/Enter)
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
-│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer, ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
+│   │   ├── chat/               # Message, Markdown (без v-html), TypingIndicator, Composer (+ микрофон), VoiceButton (36×36, состояния записи), ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
 │   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
 │   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
@@ -111,6 +111,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
 │   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
+│   │   ├── useSpeechRecorder.ts # Голосовой ввод (12.1, D24): getUserMedia + MediaRecorder, таймер, `POST /api/speech/transcriptions`, «Повторить» с сохранённым Blob
 │   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards` (модуль `cards`, включая режим «Упражнения»), `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9); `/exercises`, `/exercises/new` и `/exercises/:id` время не пишут (на `/exercises/:id` замер пока НЕ подключён — 10.2b; минуты не считаются, баллы — только от попыток через `textbook_attempts`, 10.2a)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
@@ -125,7 +126,8 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX, `emptyCardsQueue`
 │   │   ├── offline-cards.ts    # Офлайн (D23): снимок и outbox в IndexedDB без библиотек, `newClientEventId`, `snapshotToQueue`, `awaitingSyncLabel`
-│   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
+│   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`
+│   │   ├── speech.ts           # Голосовой ввод (12.1): `SpeechPhase`, русские тексты ошибок/состояний, выбор MIME записи, формат таймера, `appendSpeechText`, `speechErrorForStatus`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── exercises.ts        # Типы `/api/exercises/*` (набор дня, попытка, разбор), подписи примитивов, `isExerciseAnswerReady`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()`
 │   │   ├── textbook.ts         # Типы `/api/textbook-exercises/*` (`TextbookSummary`, `TextbookDraft`, `TextbookExerciseView`/`Managed`, `TextbookItemView`, `TextbookAttemptResult`, `TextbookBlankResult`), лимиты (`TEXTBOOK_TEXT_MAX` = 20 000 и др.), подписи вида (`TEXTBOOK_KIND_LABELS`, `TEXTBOOK_KIND_HINTS`), `textbookKindLabel`, `textbookCountsLabel`, `textbookAttemptsLabel`, `textbookBlankCount`/`textbookBlanksTotal`/`textbookBlankNumbers`, `emptyTextbookList`/`emptyTextbookAnswers`, `textbookRemainingLabel`, `textbookResultTitle`, русские тексты ошибок (`textbookParseErrorText`, `textbookSaveErrorText`, `textbookAttemptErrorText`)

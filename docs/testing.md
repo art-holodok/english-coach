@@ -46,6 +46,9 @@ npm run test:e2e -- llm-health                                            # шл
 npm run test:e2e -- llm-catalog-resilience                                # каталог моделей: снятой модели нет, замена на месте, дефолт, PATCH не возвращает снятую, `catalog` в health = каталог `/api/settings`
 npm run test:e2e -- chat-sessions-profile                                  # занятия с репетитором: профиль (пример ошибки необязателен), сессии, SSE-поток, экран /chat, подсказки тем в форме профиля, «два Esc»
 npm run test:e2e -- chat-lexeme-extraction                                 # лексика из занятия: ручка кандидатов (401/404/400, деградация без ключа), сохранение кандидата, диалог
+npm run test:e2e -- speech                                                 # голосовой ввод (12.1): распознавание речи Groq через фейковый STT-провайдер — 401/400/413, multipart-контракт, 429/502/504, 503 без ключа (skip при ключе)
+npm run test:e2e -- chat-voice                                             # голосовой ввод в чате (UI): стабы getUserMedia/MediaRecorder и page.route — запись, таймер, стоп, текст в поле, отправка, ошибки
+npm run test:unit                                                          # unit-тесты на node:test (сейчас `useSpeechRecorder`: старт/стоп, ошибки, трек, «Повторить»)
 npm run test:e2e -- essays                                                # сочинения: тема, CRUD черновика, submit (400/409/force), список, удаление, кандидаты в словарь, экраны /essays и /essays/:id
 npm run test:e2e -- exercises                                             # упражнения на чанках: 401, дневной набор по рецептам без ответов, мягкая проверка попытки и идемпотентность, no_lexemes
 npm run test:e2e -- exercises-ui                                          # режим «Упражнения» в «Карточках» на page.route-моках: три примитива → итог 2/3 и один POST /attempt, пустое состояние, клавиатура, офлайн-кейс, заглушка /exercises, 390 без скролла
@@ -96,6 +99,8 @@ e2e/
     ├── llm-catalog-resilience.spec.ts # каталог моделей (2 кейса): снятая `meta/muse-ember-1.1:free` отсутствует, замена `nemotron-3.5-lightning` на месте, дефолт обеих ролей — `nemotron-3.5-super-vl`, `PATCH /settings` не возвращает снятую (400 `llm_model_unknown`), `catalog` в health совпадает с каталогом настроек (`inModels`, `ok:false` → непустая `error`)
     ├── chat-sessions-profile.spec.ts # занятия: профиль (идемпотентный GET, частичный PATCH, необязательный пример ошибки, read-only `level`, 400), сессии (список/переименование/мягкое удаление), SSE-поток реплики, UI `/chat` и `/chat/:id` + подсказки тем в панели профиля на `page.route`-стабах, «два `Esc`» (первый — только список, второй — панель)
     ├── chat-lexeme-extraction.spec.ts # лексика из занятия (6 кейсов): 401, пустое занятие → `no_messages`, 404/400 на чужое/удалённое/нечисловое, деградация модели без `500`, сохранение кандидата (201/200 + `existing`, две карточки), UI кнопка → диалог → ошибка → «Повторить»
+    ├── speech.spec.ts           # голосовой ввод, API (12.1, D24): 401, 400 пустой/не-аудио/язык, 413 > 25 МБ, 503 без ключа, фейковый Groq (`helpers/fake-speech.ts`) — multipart-контракт, `language=en`, пустой текст, 429/502/504 и один повтор; ключ не светится
+    ├── chat-voice.spec.ts       # голосовой ввод в чате, UI (12.1): стабы getUserMedia/MediaRecorder (`addInitScript`) + `page.route` — запись с таймером, стоп → текст в поле → правка → отправка → ответ; permission denied, пустой текст, 503, браузер без MediaRecorder
     ├── essays.spec.ts          # сочинения (14 кейсов; 2 модельных скипаются без фейкового провайдера): закрытость, `POST /essays/topic` либо честная деградация, CRUD черновика и 400 валидации, список с `errorCount` и листанием, `PATCH` после отправки → `409 essay_not_draft`, `submit` (`400` на пустое/короткое, идемпотентность, `409` на разобранное, `force` — новый разбор), деталь и удаление (уносит задачу и события), `lexeme-candidates` (пустое сочинение, модель, сохранение кандидата), UI: список → редактор (счётчик слов) → «На разборе», блок разбора «Было → Надо» + «Разобрать снова», диалог слов и `Esc`
     ├── error-tracking.spec.ts   # учёт ошибок и прогресса: 401, справочник тем, витрина и её идемпотентность, фокус, журнал с листанием, `POST /api/progress/essay` (202), read-only `level` в `PATCH /api/profile`
     ├── exercises.spec.ts       # упражнения на чанках (только API, 3 кейса): 401, дневной набор по рецептам без правильных ответов, мягкая проверка и идемпотентность попытки, `no_lexemes` на пустом словаре
@@ -120,6 +125,7 @@ e2e/
     ├── design-visual.spec.ts-snapshots/  # эталоны `.png` — в git, пересоздаются `npm run test:visual:update`
     └── helpers/
         ├── book-fixtures.ts     # генераторы EPUB/FB2/битого архива/.txt в памяти — без файлов на диске
+        ├── fake-speech.ts       # фейковый Groq STT-провайдер (порт `E2E_FAKE_SPEECH_PORT`, 4011): multipart `file`/`model`/`response_format`/`language` в `hits`; маркеры в аудио `zzq-stt-empty/429/504/500/flaky`; `reset()`
         ├── fake-llm.ts          # фейковый OpenAI-совместимый провайдер в процессе теста (порт E2E_FAKE_LLM_PORT, сценарии по маркеру в ответе, счётчик вызовов `hits`: `scenario`, `at`, `text` — текст запроса для проверок промпта); сценарии `distill`, `review_production`, `essay-topic`, `extraction` (занятие и сочинение), `essay-distill` (с `feedback`), `planner-plan` / `planner-plan-out-of-bounds` / `planner-plan-malformed` + `setPlanReply()` без перезапуска, `textbook_parse` / `textbook_parse_no_bank` / `textbook_parse_out_of_bounds` / `textbook_parse_no_items` / `textbook_parse_malformed` + `setTextbookReply()` (маркер — роль «методист» в системном промпте «разбери текст упражнения английской грамматики в JSON»), `scenario_build` / `scenario_build_out_of_bounds` / `scenario_build_malformed` + `setScenarioReply()` и `chunk_grade` / `chunk_grade_far` / `chunk_grade_malformed` + `setChunkGradeReply()` (маркеры — «собери сценарий упражнения по описанию владельца в JSON» и «Оцени, близок ли ответ ученика к эталонному чанку по смыслу»)
         └── dict-fixtures.ts     # есть ли офлайн-словарь и нужные слова в `.idx`/`.syn`
 ```
@@ -710,6 +716,17 @@ LLM_BASE_URL=http://127.0.0.1:4010/v1 OPENROUTER_API_KEY=sk-or-e2e-fake npm run 
 Порт фейка — `E2E_FAKE_LLM_PORT` (дефолт 4010); занят — фейк берёт свободный, тест видит,
 что backend ходит не к нему, и пропускает модельные кейсы (`FAKE_LLM_SETUP_HINT` в сообщении
 пропуска). Приёмка живой модели (время, качество обратной связи) — только вручную.
+
+### Фейковый STT-провайдер (голосовой ввод)
+
+`e2e/tests/helpers/fake-speech.ts` — отдельный HTTP-сервер в процессе теста для
+`POST {SPEECH_BASE_URL}/audio/transcriptions` (порт `E2E_FAKE_SPEECH_PORT`, дефолт 4011;
+занят — берёт свободный, и модельные кейсы `speech.spec.ts` честно пропускаются).
+Стенд направляется на него так же — через env на старте: `SPEECH_BASE_URL=http://127.0.0.1:4011/v1
+npm run dev:backend:log` (`GROQ_API_KEY` должен быть непустым в `apps/backend/.env.local`). Фейк
+запоминает multipart-поля (`model`, `response_format`, `language`, имя/тип/размер файла)
+в `hits`, а сценарий выбирает по маркеру в байтах аудио (`zzq-stt-empty`, `zzq-stt-429`,
+`zzq-stt-504`, `zzq-stt-500`, `zzq-stt-flaky`). Устройство — `docs/areas/speech.md`.
 
 ## Визуальный эталон (скриншот-тесты)
 

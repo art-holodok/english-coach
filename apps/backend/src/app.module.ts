@@ -22,6 +22,7 @@ import { ScenarioExercisesModule } from './scenario-exercises/scenario.module';
 import { ThemeProfilesModule } from './theme-profiles/theme-profiles.module';
 import { TranslationModule } from './translation/translation.module';
 import { PlannerModule } from './planner/planner.module';
+import { SpeechModule } from './speech/speech.module';
 import { UsersService } from './users/users.service';
 
 @Module({
@@ -62,6 +63,8 @@ import { UsersService } from './users/users.service';
     // Читает таблицы модулей агрегатами и секцию `settings.planner`; сам
     // другие модули не импортируют.
     PlannerModule,
+    // Голосовой ввод (D24, этап 12.1): распознавание речи Groq STT.
+    SpeechModule,
   ],
 })
 export class AppModule implements OnModuleInit {

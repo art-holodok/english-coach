@@ -26,6 +26,10 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | `apps/frontend/app/pages/chat/index.vue` | `/chat`: список занятий, «Новое занятие», пустое состояние |
 | `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, «Стоп», автоскролл, ошибка + «Повторить», кнопка «Лексика из занятия» |
 | `apps/frontend/app/components/chat/` | `ChatMessage`, `ChatMarkdown`, `ChatTypingIndicator`, `ChatComposer`, `ChatProfileForm`, `ChatProfilePanel`, `ChatCoachingToggle`, `ChatLexemeExtractionDialog` (диалог предпросмотра), `ChatLexemeCandidates` (строки списка) |
+| `apps/backend/src/speech/` | Голосовой ввод (12.1, D24): распознавание речи Groq STT — `SpeechController` (`POST /api/speech/transcriptions`), `SpeechService`, `SpeechClient`, `speech.config.ts`; подробности — `docs/areas/speech.md` |
+| `apps/frontend/app/composables/useSpeechRecorder.ts` | Запись с микрофона и транскрибация: состояния `idle`/`requesting`/`recording`/`transcribing`/`error`, таймер, освобождение трека, «Повторить» с сохранённым Blob |
+| `apps/frontend/app/components/chat/VoiceButton.vue` | Кнопка микрофона 36×36 (`aria-label="Голосовой ввод"`) и видимые метки состояний («Слушаю 0:07», «Распознаю…») |
+| `apps/frontend/app/utils/speech.ts` | Типы и русские тексты голосового ввода, выбор MIME записи, формат таймера, маппинг HTTP-ошибок |
 | `apps/frontend/app/utils/lexemes.ts` | Типы кандидатов (`LexemeCandidate`, `LexemeCandidateDraft`), `candidateDrafts`/`readyCandidates`/`selectedCount`, русские тексты ошибок извлечения |
 | `apps/frontend/app/utils/progress.ts` | Типы `/api/progress*` и `/api/drills*` (тумблер берёт оттуда `FocusTopic`) |
 | `apps/frontend/app/composables/useChatStream.ts` | Чтение SSE через `fetch` + `ReadableStream`, `AbortController` |
@@ -230,6 +234,21 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
   экранирует текст.
 - Новые элементы (сообщение, индикатор печати, композер, форма профиля,
   предпросмотр лексики) — на витрине `/design` в обеих темах.
+
+## Голосовой ввод
+
+Кнопка-микрофон в `ChatComposer` (`/chat/:id`, задача 12.1, D24): запись идёт до
+ручного стопа (автостопа нет), стоп → `POST /api/speech/transcriptions` (JWT,
+multipart `file` ≤ 25 МБ, опционально `language`: `en`/`ru`, по умолчанию — авто)
+→ `{ text }`. Распознанный текст **дописывается в поле ввода** (к набранному через
+пробел) и фокусирует его; автоотправки нет — отправляет обычная кнопка, дальше
+работает существующий SSE. Пустой текст → «Ничего не расслышал», набранное не
+меняется. Ошибки — русским текстом и с «Повторить» (аудио последней записи не
+теряется): нет доступа к микрофону, браузер без `MediaRecorder`/`getUserMedia`
+(кнопка с подсказкой), HTTP не на localhost («Нужен HTTPS или localhost»), 400/413/
+429/502/503/504. Аудио на сервере не сохраняется, в лог — одна строка (модель,
+длительность, размер, итог) без текста и ключа; в БД — только текстовая реплика.
+Устройство, env, тесты — `docs/areas/speech.md`.
 
 ## Чего здесь нет (осознанно)
 

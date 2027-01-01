@@ -50,6 +50,10 @@ dev/e2e-стенд без MinIO: `POST /api/files`, `GET /api/files/stream|downl
 | `LLM_DAILY_TOKEN_LIMIT` | `200000` | Дневной лимит токенов (вход + выход) на все вызовы LLM; превышение → `llm_budget_exceeded` без запроса к провайдеру. `0` = без лимита. На проде задан как `200000` (2026-12-11) |
 | `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | База OpenAI-совместимого API — для отладки и тестов. e2e карточек направляет backend на **фейковый провайдер в процессе теста** (`http://127.0.0.1:4010/v1`, `e2e/tests/helpers/fake-llm.ts`) — читается только при старте backend, поэтому стенд надо перезапустить (`docs/testing.md` §«Фейковый провайдер (продукция)»). `OPENROUTER_API_KEY` при этом должен быть непустым (фейку он не нужен, но шлюз без него сразу отдаёт `llm_unavailable`) |
 | `LLM_DEBUG` | пусто | `true` — писать усечённое тело запроса в `debug`-лог (по умолчанию промпты не логируются) |
+| `GROQ_API_KEY` | пусто | Ключ Groq для распознавания речи (голосовой ввод, этап 12.1, D24). Только на сервере: в ответы и логи не попадает (маска `maskSpeechSecret`); пусто → `503` «Распознавание речи не настроено». Локально — в `apps/backend/.env.local`, на проде — в `docker/env` |
+| `SPEECH_BASE_URL` | `https://api.groq.com/openai/v1` | База OpenAI-совместимого API для STT (`POST {SPEECH_BASE_URL}/audio/transcriptions`); в e2e — фейковый провайдер `http://127.0.0.1:4011/v1` (`e2e/tests/helpers/fake-speech.ts`), читается только на старте backend |
+| `SPEECH_STT_MODEL` | `whisper-large-v3-turbo` | Модель распознавания речи Groq |
+| `SPEECH_PROXY_URL` | пусто | HTTP CONNECT-прокси для STT-трафика; пусто → `LLM_PROXY_URL` (D27) |
 
 Смысл LLM-переменных (приоритет моделей, журнал `llm_calls`, дневной лимит,
 коды ошибок, `/api/llm/health`) — `docs/areas/llm.md`. **Выбранные модели в env
@@ -84,6 +88,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `E2E_API_URL` | `http://localhost:3001/api` | URL API |
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin123` | Креды для входа в тестах |
 | `E2E_FAKE_LLM_PORT` | `4010` | Порт фейкового LLM-провайдера, который `cards-production.spec.ts` поднимает в процессе теста. Должен совпадать с портом в `LLM_BASE_URL` стенда; занят — фейк берёт свободный, а модельные кейсы честно пропускаются |
+| `E2E_FAKE_SPEECH_PORT` | `4011` | Порт фейкового Groq STT-провайдера (`e2e/tests/helpers/fake-speech.ts`, спека `speech.spec.ts`). Должен совпадать с портом в `SPEECH_BASE_URL` стенда; занят — фейк берёт свободный, модельные кейсы честно пропускаются |
 
 Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
 Подробности запуска тестов — `docs/testing.md`.
@@ -107,6 +112,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `JWT_SECRET`, `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Доступ и первый админ |
 | `APP_ENCRYPTION_KEY` | Шифрование чувствительных полей (задел) |
 | `BRAND_TITLE`, `BRAND_SUBTITLE` | Название в интерфейсе, PWA и заголовке вкладки |
+| `GROQ_API_KEY`, `SPEECH_BASE_URL`, `SPEECH_STT_MODEL`, `SPEECH_PROXY_URL` | Распознавание речи (голосовой ввод, 12.1, D24). `GROQ_API_KEY` — ключ Groq (пока ключ Hermes; отдельный — когда квоты перестанет хватать); `SPEECH_PROXY_URL` пусто → `LLM_PROXY_URL` (D27 — с прод-LXC `api.groq.com` только через VPN-gateway) |
 | `OPENROUTER_API_KEY`, `LLM_PROXY_URL`, `LLM_DAILY_TOKEN_LIMIT`, `LLM_MODELS` | Доступ к LLM через прокси (D27), дневной лимит токенов и запасной список моделей. Ключ живёт только в env — экрана настроек провайдера нет (модель выбирается на `/settings`, список — в коде). Состав `docker/env` на проде (2026-12-11): `LLM_MODELS` — пять free-моделей, рабочие nemotron идут первыми, gemma — запасом; `LLM_DAILY_TOKEN_LIMIT=200000` |
 | `BOOKS_DIR` | **Не требуется:** пусто → `/data/books` в том же томе `./volumes/data:/data`, что и SQLite (бэкап и переезд — одной папкой). Задавать, только если файлы книг надо вынести из этого тома |
 
