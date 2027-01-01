@@ -207,7 +207,7 @@ watch(pageSize, () => {
 
     <UCard>
       <template #header>
-        <h3 class="text-sm font-medium text-highlighted">Загрузить файл (имя генерируется автоматически)</h3>
+        <h3 class="text-base font-medium text-highlighted">Загрузить файл (имя генерируется автоматически)</h3>
       </template>
 
       <div
@@ -304,7 +304,7 @@ watch(pageSize, () => {
         </template>
 
         <template #contentType-cell="{ row }">
-          <UBadge v-if="row.original.contentType" color="neutral" variant="subtle" size="sm">
+          <UBadge v-if="row.original.contentType" color="neutral" variant="subtle">
             {{ row.original.contentType }}
           </UBadge>
           <span v-else class="text-sm text-muted">—</span>
@@ -318,7 +318,6 @@ watch(pageSize, () => {
           <UBadge
             :color="row.original.inStorage ? 'success' : 'warning'"
             variant="soft"
-            size="sm"
             :icon="row.original.inStorage ? 'i-lucide-cloud-check' : 'i-lucide-clock'"
           >
             {{ row.original.inStorage ? 'в хранилище' : 'ожидает' }}

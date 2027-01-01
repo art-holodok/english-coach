@@ -43,8 +43,8 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
 </script>
 
 <template>
-  <div class="flex flex-col px-4 py-3 sm:px-5 short:py-2 lg:min-h-0 lg:flex-1">
-    <h2 class="shrink-0 text-sm font-medium text-highlighted">Последние занятия</h2>
+  <div class="flex flex-col px-4 py-2.5 sm:px-5 short:py-2 lg:min-h-0 lg:flex-1">
+    <h2 class="shrink-0 text-base font-medium text-highlighted">Последние занятия</h2>
 
     <!-- Скелетон той же формы, что и строки (`h-11`). На `lg` он не раздвигает
          блок: место ограничено, лишние плашки обрезаются по краю. -->
@@ -62,7 +62,7 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
       class="mt-2 shrink-0 rounded-lg border border-dashed border-default px-3 py-4"
     >
       <p class="text-sm text-muted">Занятий пока нет. Начните первое занятие — оно продолжит прошлое.</p>
-      <UButton class="mt-2 max-lg:min-h-9" to="/chat" icon="i-lucide-plus" size="sm">
+      <UButton class="mt-2 max-lg:min-h-9" to="/chat" icon="i-lucide-plus" size="md">
         Начать занятие
       </UButton>
     </div>
@@ -88,8 +88,8 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
           </span>
 
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm text-highlighted">{{ session.title }}</span>
-            <span class="block truncate text-xs text-muted">
+            <span class="block truncate text-base font-medium text-highlighted">{{ session.title }}</span>
+            <span class="block truncate text-sm text-muted">
               {{ dayLabel(session) }} · {{ messagesCountLabel(session.messageCount) }}
             </span>
           </span>
@@ -104,7 +104,7 @@ const dayLabel = (session: ChatSessionSummary) => relativeDayLabel(session.occur
       to="/chat"
       color="neutral"
       variant="ghost"
-      size="sm"
+      size="md"
       trailing-icon="i-lucide-arrow-right"
     >
       Все занятия

@@ -540,7 +540,7 @@ function toggleParagraph(block: ArticleBlock): void {
             <div v-else class="surface-row space-y-2 p-3">
               <p class="text-xs uppercase tracking-wider text-muted">Перевод</p>
               <p class="text-sm text-default">{{ stateOf(block)?.translation }}</p>
-              <p v-if="block.truncated" class="text-xs text-muted">
+              <p v-if="block.truncated" class="text-sm text-muted">
                 Абзац длиннее {{ TRANSLATION_MAX_CHARS }} символов — перевёл начало до границы
                 предложения.
               </p>

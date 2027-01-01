@@ -201,7 +201,7 @@ function setPatternColor(id: string): void {
 
 /** Одинаковый вид чипа-переключателя и его зона клика (≥ 36px по высоте). */
 const chipBase =
-  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
 function chipClass(active: boolean): string {
   return active
@@ -367,7 +367,7 @@ function removePhoto(): void {
                 <p id="theme-profiles-label" class="text-xs font-medium uppercase tracking-wider text-muted">
                   Профили вида
                 </p>
-                <span class="text-xs tabular-nums text-muted">{{ profileCount }} из {{ limit }}</span>
+                <span class="text-sm tabular-nums text-muted">{{ profileCount }} из {{ limit }}</span>
               </div>
 
               <div v-if="profileCount" class="space-y-0.5">
@@ -390,7 +390,7 @@ function removePhoto(): void {
                   <span class="truncate">{{ profile.name }}</span>
                 </button>
               </div>
-              <p v-else class="text-xs text-muted">
+              <p v-else class="text-sm text-muted">
                 Профилей пока нет. Настройте вид ниже и сохраните его как профиль — тогда он
                 переедет на другие устройства.
               </p>
@@ -437,7 +437,7 @@ function removePhoto(): void {
                 class="space-y-1.5"
                 @submit.prevent="mode === 'create' ? submitCreate() : submitRename()"
               >
-                <label for="theme-profile-name" class="block text-xs text-muted">
+                <label for="theme-profile-name" class="block text-sm text-muted">
                   {{ mode === 'create' ? 'Название нового профиля' : 'Новое название' }}
                 </label>
                 <UInput
@@ -459,14 +459,14 @@ function removePhoto(): void {
                 </div>
                 <!-- Основа нового профиля — до нажатия, не после: человек должен
                      знать, что правки текущего профиля с собой не забираются. -->
-                <p v-if="mode === 'create'" class="text-xs text-muted">
+                <p v-if="mode === 'create'" class="text-sm text-muted">
                   {{ createBaseHint }}
                 </p>
               </form>
 
               <!-- Удаление: подтверждение в самой панели -->
               <div v-else class="space-y-1.5">
-                <p class="text-xs text-muted">
+                <p class="text-sm text-muted">
                   Удалить профиль «{{ activeProfile?.name }}»? Вид вернётся к чистым темам,
                   остальные профили останутся.
                 </p>
@@ -480,7 +480,7 @@ function removePhoto(): void {
                 </div>
               </div>
 
-              <p v-if="atLimit" class="text-xs text-muted">
+              <p v-if="atLimit" class="text-sm text-muted">
                 Достигнут лимит {{ limit }} профиля — удалите один, чтобы создать новый.
               </p>
             </section>
@@ -550,7 +550,7 @@ function removePhoto(): void {
               <div>
                 <div class="flex items-baseline justify-between gap-2">
                   <p class="text-xs font-medium uppercase tracking-wider text-muted">Плотность заливки</p>
-                  <span class="text-xs tabular-nums text-muted">{{ fillDensity }}%</span>
+                  <span class="text-sm tabular-nums text-muted">{{ fillDensity }}%</span>
                 </div>
                 <USlider
                   v-model="fillDensity"
@@ -560,7 +560,7 @@ function removePhoto(): void {
                   class="mt-2"
                   aria-label="Плотность заливки"
                 />
-                <p class="mt-1 text-xs text-muted">100% — сплошная поверхность, ниже — стекло</p>
+                <p class="mt-1 text-sm text-muted">100% — сплошная поверхность, ниже — стекло</p>
               </div>
             </section>
 
@@ -608,9 +608,9 @@ function removePhoto(): void {
                   alt="Фото фона профиля"
                   class="size-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/20"
                 >
-                <p class="text-xs text-muted">Своё фото · до 2 МБ</p>
+                <p class="text-sm text-muted">Своё фото · до 2 МБ</p>
               </div>
-              <p v-else-if="tune.bg === 'image'" class="text-xs text-muted">
+              <p v-else-if="tune.bg === 'image'" class="text-sm text-muted">
                 Фото нет — показан холст темы. Подойдёт PNG, JPEG или WebP до 2 МБ.
               </p>
 
@@ -647,7 +647,7 @@ function removePhoto(): void {
                 <div>
                   <div class="flex items-baseline justify-between gap-2">
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Насыщенность фона</p>
-                    <span class="text-xs tabular-nums text-muted">{{ bgSaturation }}%</span>
+                    <span class="text-sm tabular-nums text-muted">{{ bgSaturation }}%</span>
                   </div>
                   <USlider
                     v-model="bgSaturation"
@@ -657,7 +657,7 @@ function removePhoto(): void {
                     class="mt-2"
                     aria-label="Насыщенность фона"
                   />
-                  <p class="mt-1 text-xs text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
+                  <p class="mt-1 text-sm text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
                 </div>
               </div>
 
@@ -715,7 +715,7 @@ function removePhoto(): void {
                 <div>
                   <div class="flex items-baseline justify-between gap-2">
                     <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
-                    <span class="text-xs tabular-nums text-muted">{{ patternAlpha }}%</span>
+                    <span class="text-sm tabular-nums text-muted">{{ patternAlpha }}%</span>
                   </div>
                   <USlider
                     v-model="patternAlpha"
@@ -749,7 +749,7 @@ function removePhoto(): void {
 
           <!-- ═══ Сохранение ═══ -->
           <div class="shrink-0 space-y-1.5 border-t border-default bg-default px-3.5 py-3">
-            <p v-if="errorText" role="alert" class="text-xs text-error">{{ errorText }}</p>
+            <p v-if="errorText" role="alert" class="text-sm text-error">{{ errorText }}</p>
 
             <UButton
               block
@@ -761,7 +761,7 @@ function removePhoto(): void {
             >
               Сохранить
             </UButton>
-            <p v-if="dirty" class="text-xs text-muted">
+            <p v-if="dirty" class="text-sm text-muted">
               {{ activeId
                 ? 'Есть несохранённые правки — применяются сразу, на сервер уйдут по «Сохранить».'
                 : 'Правки применяются сразу. Создайте профиль, чтобы сохранить их на сервере.' }}
@@ -783,7 +783,7 @@ function removePhoto(): void {
             >
               Вернуть чистые темы
             </UButton>
-            <p v-if="isClean" class="text-xs text-muted">Сейчас — чистые темы продукта.</p>
+            <p v-if="isClean" class="text-sm text-muted">Сейчас — чистые темы продукта.</p>
           </div>
         </div>
       </template>

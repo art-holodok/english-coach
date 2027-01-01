@@ -135,10 +135,10 @@ function toggleTopic(code: string): void {
 
       <section class="space-y-3" aria-labelledby="progress-topics-title">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="progress-topics-title" class="text-sm font-medium text-highlighted">
+          <h2 id="progress-topics-title" class="text-base font-medium text-highlighted">
             Темы
           </h2>
-          <p class="text-xs text-muted">
+          <p class="text-sm text-muted">
             «В фокусе» — то, на что репетитор обращает внимание сейчас
           </p>
         </div>

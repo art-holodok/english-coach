@@ -71,7 +71,7 @@ const hasTranslation = computed(() => Boolean(props.lexeme.translation?.trim()))
           «{{ lexeme.context }}»
         </span>
 
-        <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+        <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           <span class="inline-flex min-w-0 items-center gap-1">
             <UIcon
               :name="lexeme.source === 'manual' ? 'i-lucide-pen-line' : 'i-lucide-book-open'"

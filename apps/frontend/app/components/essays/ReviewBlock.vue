@@ -117,10 +117,10 @@ const retryLabel = computed(() => (props.status === 'failed' ? 'Попробов
       <ul v-else-if="hasErrors" class="space-y-2">
         <li v-for="error in errors" :key="error.id" class="surface-row space-y-2 p-3">
           <div class="flex flex-wrap items-center gap-2">
-            <UBadge color="neutral" variant="outline" size="sm">
+            <UBadge color="neutral" variant="outline">
               {{ error.topicLabelRu }}
             </UBadge>
-            <span class="text-xs text-muted">{{ formatDateTime(error.createdAt) }}</span>
+            <span class="text-sm text-muted">{{ formatDateTime(error.createdAt) }}</span>
           </div>
 
           <div class="space-y-1">

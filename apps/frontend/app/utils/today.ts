@@ -12,6 +12,7 @@
  */
 import type { FocusTopic, ProgressTopic } from '~/utils/progress';
 import { formatPer100 } from '~/utils/progress';
+import { pluralRu } from '~/utils/plural';
 
 /* ───────────────────────── приветствие ───────────────────────── */
 
@@ -41,20 +42,6 @@ export function displayName(login: string | null | undefined): string {
 
 /* ───────────────────────── числа словами ───────────────────────── */
 
-/**
- * Русское согласование числа с существительным: 1 → `one`, 2–4 → `few`, 5+ → `many`.
- *
- * Одно правило на все счётчики экрана: «1 слово / 2 слова / 5 слов» и
- * «1 ошибка / 2 ошибки / 5 ошибок» считаются одинаково, чтобы формы не разъехались.
- */
-function pluralRu(count: number, one: string, few: string, many: string): string {
-  const abs = Math.abs(Math.trunc(count));
-  const mod10 = abs % 10;
-  const mod100 = abs % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-}
 
 /** Согласование «слово / слова / слов» с числом. */
 export function wordsWord(count: number): string {

@@ -437,32 +437,22 @@ defineShortcuts(pageShortcuts);
 
 <template>
   <div class="w-full space-y-4">
-    <!-- Шапка: назад к списку, название (видимый h1 — имя сущности), факты, удаление -->
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/exercises"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку упражнений"
-        />
+    <!-- Шапка вложенного экрана: назад к списку, название (видимый `h1` — имя
+         сущности), факты, удаление -->
+    <SubpageHeader
+      to="/exercises"
+      back-label="К списку упражнений"
+      :title="exercise?.title || 'Упражнение'"
+    >
+      <template #meta>
+        <template v-if="exercise">
+          <UBadge color="neutral" variant="outline">{{ textbookKindLabel(exercise.kind) }}</UBadge>
+          <span v-if="exercise.source" class="break-words">{{ exercise.source }}</span>
+          <span>{{ countsLabel }}</span>
+        </template>
+      </template>
 
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            {{ exercise?.title || 'Упражнение' }}
-          </h1>
-          <div
-            v-if="exercise"
-            class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted"
-          >
-            <UBadge color="neutral" variant="outline">{{ textbookKindLabel(exercise.kind) }}</UBadge>
-            <span v-if="exercise.source" class="break-words">{{ exercise.source }}</span>
-            <span>{{ countsLabel }}</span>
-          </div>
-        </div>
-
+      <template #actions>
         <UButton
           v-if="exercise"
           color="neutral"
@@ -472,12 +462,12 @@ defineShortcuts(pageShortcuts);
           aria-label="Удалить упражнение"
           @click="deleteOpen = true"
         />
-      </div>
+      </template>
 
       <p v-if="exercise?.instruction" class="text-sm break-words text-muted">
         {{ exercise.instruction }}
       </p>
-    </header>
+    </SubpageHeader>
 
     <!-- Загрузка: скелетоны той же формы, что и пункты -->
     <div v-if="!loaded && !loadError" class="space-y-3" aria-hidden="true">

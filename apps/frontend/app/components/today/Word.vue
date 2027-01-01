@@ -36,8 +36,8 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
   <!-- `shrink-0` — высоту диктует содержимое (цепочка высот главной,
        `today/Dashboard.vue`). В компактном режиме (`short`, ≤ 820px по высоте)
        отступы и интервалы плотнее — как в макете `/preview` (`DESIGN.md` §5). -->
-  <div class="shrink-0 px-4 py-3 sm:px-5 short:py-2">
-    <h2 class="text-sm font-medium text-highlighted">Слово дня</h2>
+  <div class="shrink-0 px-4 py-2.5 sm:px-5 short:py-2">
+    <h2 class="text-base font-medium text-highlighted">Слово дня</h2>
 
     <div v-if="loading" class="mt-1.5 space-y-2" aria-hidden="true">
       <USkeleton class="h-5 w-32" />
@@ -47,7 +47,7 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
 
     <template v-else-if="word">
       <p class="mt-1.5 text-base font-medium text-highlighted short:mt-1">{{ word.text }}</p>
-      <p class="text-xs text-muted">{{ word.translation ?? 'перевода пока нет' }}</p>
+      <p class="text-sm text-muted">{{ word.translation ?? 'перевода пока нет' }}</p>
 
       <p
         v-if="word.context"
@@ -58,7 +58,7 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
       </p>
 
       <div class="mt-2 flex items-center justify-between gap-2 short:mt-1.5">
-        <UBadge color="neutral" variant="subtle" size="sm">{{ kind }}</UBadge>
+        <UBadge color="neutral" variant="subtle">{{ kind }}</UBadge>
 
         <!-- Озвучки нет: кнопка выключена, подпись объясняет почему. На телефоне
              цель ≥ 36×36 (`DESIGN.md` §5): `size="md"` даёт 32px, до lg поднимаем до 36. -->
@@ -77,8 +77,8 @@ const kind = computed(() => (props.word ? wordKind(props.word.text) : 'слов�
 
     <template v-else>
       <p class="mt-1.5 text-base font-medium text-highlighted">—</p>
-      <p class="text-xs text-muted">Словарь пока пуст</p>
-      <UButton class="mt-2 max-lg:min-h-9" to="/dictionary" icon="i-lucide-plus" size="sm">
+      <p class="text-sm text-muted">Словарь пока пуст</p>
+      <UButton class="mt-2 max-lg:min-h-9" to="/dictionary" icon="i-lucide-plus" size="md">
         Добавить слово
       </UButton>
     </template>

@@ -174,25 +174,17 @@ defineShortcuts(pageShortcuts);
 </script>
 
 <template>
-  <div class="w-full space-y-5">
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/progress"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="Вернуться в прогресс"
-        />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs uppercase tracking-wider text-muted">Отработка · 5 минут</p>
-          <h1 class="truncate text-2xl font-semibold tracking-tight text-highlighted">
-            {{ topicLabel }}
-          </h1>
-        </div>
-      </div>
-    </header>
+  <div class="w-full space-y-4">
+    <SubpageHeader
+      to="/progress"
+      back-label="Вернуться в прогресс"
+      :title="topicLabel"
+      truncate
+    >
+      <template #eyebrow>
+        <p class="text-xs uppercase tracking-wider text-muted">Отработка · 5 минут</p>
+      </template>
+    </SubpageHeader>
 
     <div v-if="status === 'pending'" class="space-y-3" aria-hidden="true">
       <USkeleton class="h-2 w-full rounded-full" />
@@ -231,7 +223,7 @@ defineShortcuts(pageShortcuts);
       <UCard>
         <div class="space-y-2">
           <p class="text-xs uppercase tracking-wider text-muted">Итог</p>
-          <h2 id="drill-result-title" class="text-lg font-medium text-highlighted">
+          <h2 id="drill-result-title" class="text-base font-medium text-highlighted">
             {{ drillVerdict(attempt) }}
           </h2>
           <UProgress
@@ -276,13 +268,13 @@ defineShortcuts(pageShortcuts);
         <UButton color="neutral" variant="outline" size="lg" icon="i-lucide-rotate-ccw" @click="restart">
           Ещё раз
         </UButton>
-        <span class="text-xs text-muted">Enter — вернуться</span>
+        <span class="text-sm text-muted">Enter — вернуться</span>
       </div>
     </section>
 
     <!-- Задание: по одному, Enter проверяет -->
     <section v-else-if="current" class="space-y-4">
-      <div class="flex items-center justify-between gap-2 text-xs text-muted">
+      <div class="flex items-center justify-between gap-2 text-sm text-muted">
         <span v-if="current.source === 'template'">Задание из подборки темы</span>
         <span v-else>Из ваших ошибок</span>
         <span>{{ index + 1 }} / {{ tasks.length }}</span>

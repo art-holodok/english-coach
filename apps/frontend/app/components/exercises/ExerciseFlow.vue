@@ -364,7 +364,7 @@ defineShortcuts(flowShortcuts, { layoutIndependent: true });
       <UCard>
         <div class="space-y-2">
           <p class="text-xs uppercase tracking-wider text-muted">Итог</p>
-          <h2 id="exercise-summary-title" class="text-lg font-medium text-highlighted">
+          <h2 id="exercise-summary-title" class="text-base font-medium text-highlighted">
             {{ verdict }}
           </h2>
           <UProgress

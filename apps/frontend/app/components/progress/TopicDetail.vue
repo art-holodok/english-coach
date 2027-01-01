@@ -47,8 +47,8 @@ const loadError = computed(() => {
   >
     <header class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0">
-        <h3 class="text-sm font-medium text-highlighted">Свои примеры</h3>
-        <p class="text-xs text-muted">
+        <h3 class="text-base font-medium text-highlighted">Свои примеры</h3>
+        <p class="text-sm text-muted">
           Из журнала занятий и повторений — с исправлением и датой.
         </p>
       </div>

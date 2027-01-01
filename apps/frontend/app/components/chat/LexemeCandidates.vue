@@ -178,7 +178,7 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
         <p class="text-sm text-muted">
           Выбрано {{ selected }} из {{ candidates.length }}
         </p>
-        <p class="text-xs text-muted">Перевод и контекст можно поправить</p>
+        <p class="text-sm text-muted">Перевод и контекст можно поправить</p>
       </div>
 
       <ul class="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pe-1">
@@ -208,18 +208,17 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
               </p>
 
               <div class="flex flex-wrap items-center gap-2">
-                <UBadge v-if="candidate.exists" color="neutral" variant="subtle" size="sm">
+                <UBadge v-if="candidate.exists" color="neutral" variant="subtle">
                   уже в словаре
                 </UBadge>
                 <UBadge
                   v-else-if="candidate.deleted"
                   color="warning"
                   variant="subtle"
-                  size="sm"
                 >
                   было удалено, вернуть
                 </UBadge>
-                <UBadge v-else color="success" variant="subtle" size="sm">новое</UBadge>
+                <UBadge v-else color="success" variant="subtle">новое</UBadge>
               </div>
             </div>
           </div>
@@ -227,7 +226,7 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
           <!-- Уже есть: показываем, что нашла модель, но не даём править -->
           <div v-if="candidate.exists" class="space-y-1">
             <p class="text-sm break-words text-muted">{{ candidate.translation }}</p>
-            <p v-if="candidate.context" class="text-xs break-words text-muted">
+            <p v-if="candidate.context" class="text-sm break-words text-muted">
               «{{ candidate.context }}»
             </p>
           </div>
@@ -248,7 +247,7 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
               />
               <p
                 v-if="translationInvalid(candidate)"
-                class="text-xs text-error"
+                class="text-sm text-error"
                 role="alert"
               >
                 Без перевода слово не добавить
@@ -267,7 +266,7 @@ function translationInvalid(candidate: LexemeCandidateDraft): boolean {
               :disabled="saving"
             />
 
-            <p v-if="candidate.deleted" class="text-xs text-muted">
+            <p v-if="candidate.deleted" class="text-sm text-muted">
               Слово было в словаре — добавление вернёт его вместе с карточками.
             </p>
           </div>

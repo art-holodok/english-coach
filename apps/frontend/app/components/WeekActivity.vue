@@ -120,10 +120,10 @@ const emptyClass = computed(() =>
          `min-w-0` нужен, чтобы flex-ребёнок вообще мог ужаться ниже своего
          содержимого. Полный текст заголовка остаётся в `aria-labelledby`. -->
     <div class="flex shrink-0 items-baseline justify-between gap-2">
-      <h2 id="week-activity-title" class="min-w-0 truncate text-sm font-medium text-highlighted">
+      <h2 id="week-activity-title" class="min-w-0 truncate text-base font-medium text-highlighted">
         Активность за неделю
       </h2>
-      <span class="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted">
+      <span class="shrink-0 whitespace-nowrap text-sm tabular-nums text-muted">
         {{ weekValue === null ? '—' : `${weekValue} откр.` }}
       </span>
     </div>
@@ -159,7 +159,7 @@ const emptyClass = computed(() =>
             :style="{ height: barHeight(day.count) }"
           />
         </div>
-        <span class="text-xs text-muted">{{ formatWeekdayShort(day.date) }}</span>
+        <span class="text-sm text-muted">{{ formatWeekdayShort(day.date) }}</span>
       </div>
     </div>
   </section>

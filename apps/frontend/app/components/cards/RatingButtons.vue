@@ -91,7 +91,7 @@ const items = computed(() =>
             `primary` давал на тёмной теме 4.41:1 < 4.5:1 (axe serious на
             `/design`). Полный `text-inverted` — 5.98:1 тёмная / 6.29:1 светлая.
           -->
-          <span v-if="suggestedItem.interval" class="text-xs font-normal">
+          <span v-if="suggestedItem.interval" class="text-sm font-normal">
             {{ suggestedItem.interval }}
           </span>
           <UKbd size="sm">Enter</UKbd>
@@ -122,8 +122,8 @@ const items = computed(() =>
             {{ item.label }}
             <UKbd size="sm">{{ item.key }}</UKbd>
           </span>
-          <span class="text-xs text-muted">{{ item.hint }}</span>
-          <span class="text-xs font-medium">{{ item.interval }}</span>
+          <span class="text-sm text-muted">{{ item.hint }}</span>
+          <span class="text-sm font-medium">{{ item.interval }}</span>
         </span>
       </UButton>
     </div>

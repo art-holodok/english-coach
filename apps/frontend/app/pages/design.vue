@@ -46,13 +46,15 @@ const palette = [
   { name: 'neutral', token: 'bg-inverted', text: 'text-highlighted', soft: 'bg-elevated text-muted' },
 ];
 
+// Шкала текста (`DESIGN.md` §3): 20 / 16 / 14 / 12. Роль важнее размера:
+// 16 — заголовок секции и заголовок строки списка, 14 — метаданные и пояснения
+// (нижняя граница читаемого), 12 — только метки, бейджи, клавиши и тики осей.
 const typeScale = [
-  { cls: 'text-4xl font-semibold tracking-tight', label: 'text-4xl · заголовок страницы' },
-  { cls: 'text-2xl font-semibold tracking-tight', label: 'text-2xl · заголовок секции' },
-  { cls: 'text-lg font-medium', label: 'text-lg · подзаголовок' },
-  { cls: 'text-base', label: 'text-base · основной текст' },
-  { cls: 'text-sm text-muted', label: 'text-sm · вторичный текст' },
-  { cls: 'text-xs uppercase tracking-wider text-muted', label: 'text-xs · подпись/метка' },
+  { cls: 'text-4xl font-semibold tracking-tight', label: 'text-4xl · публичная страница (лендинг)' },
+  { cls: 'text-lg font-semibold tracking-tight sm:text-xl', label: 'text-lg · имя сущности (h1 вложенного экрана)' },
+  { cls: 'text-base font-medium', label: 'text-base · заголовок секции и строки, основной текст' },
+  { cls: 'text-sm text-muted', label: 'text-sm · метаданные, описания, пояснения (нижняя граница)' },
+  { cls: 'text-xs uppercase tracking-wider text-muted', label: 'text-xs · метка-надзаголовок (и бейджи)' },
 ];
 
 const buttonColors = ['primary', 'secondary', 'success', 'warning', 'error', 'info', 'neutral'] as const;

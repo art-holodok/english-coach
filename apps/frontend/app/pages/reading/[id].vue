@@ -665,32 +665,28 @@ watch(chapterIndex, () => closeLookup(false));
         title="Не удалось открыть книгу"
         description="Возможно, она удалена. Вернитесь в библиотеку и выберите другую."
       />
-      <UButton to="/reading" icon="i-lucide-arrow-left" color="neutral" variant="outline">
+      <UButton to="/reading" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="max-lg:min-h-9">
         В библиотеку
       </UButton>
     </template>
   </div>
 
   <div v-else class="mx-auto w-full space-y-6" :class="columnFont" :style="columnStyle">
-    <!-- Шапка: назад, книга, оглавление, настройки -->
-    <div class="space-y-3 font-sans">
-      <UButton
-        to="/reading"
-        icon="i-lucide-arrow-left"
-        color="neutral"
-        variant="ghost"
-        size="lg"
-      >
-        Библиотека
-      </UButton>
+    <!-- Шапка: та же шапка вложенного экрана, что у остальных экранов; действия
+         чтения — справа, полоса прогресса — строкой под заголовком. -->
+    <SubpageHeader
+      class="font-sans"
+      to="/reading"
+      back-label="К библиотеке"
+      :title="book.title"
+      truncate
+    >
+      <template #meta>
+        <span class="truncate">{{ book.author || 'Автор не указан' }}</span>
+      </template>
 
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted">{{ book.title }}</h1>
-          <p class="truncate text-sm text-muted">{{ book.author || 'Автор не указан' }}</p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
+      <template #actions>
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <!-- Десктоп: выбор главы; на телефоне его заменяет панель оглавления -->
           <USelect
             :model-value="chapterIndex"
@@ -729,15 +725,15 @@ watch(chapterIndex, () => closeLookup(false));
             </template>
           </UPopover>
         </div>
-      </div>
+      </template>
 
       <div class="flex items-center gap-3">
         <UProgress :model-value="livePercent" size="xs" class="flex-1" aria-label="Прочитано" />
-        <span class="shrink-0 text-xs text-muted">
+        <span class="shrink-0 text-sm text-muted">
           Глава {{ chapterIndex + 1 }} из {{ totalChapters }} · {{ Math.round(livePercent) }}%
         </span>
       </div>
-    </div>
+    </SubpageHeader>
 
     <!-- Оглавление на телефоне и планшете -->
     <USlideover v-model:open="tocOpen" title="Оглавление" :close="{ size: 'lg' }">
@@ -764,7 +760,7 @@ watch(chapterIndex, () => closeLookup(false));
     </div>
 
     <!-- Подсказка: без неё неочевидно, что по слову можно тапнуть -->
-    <p class="font-sans text-xs text-muted">
+    <p class="font-sans text-sm text-muted">
       Нажмите на слово или выделите фразу — покажу перевод и предложу сохранить его в словарь.
       У абзаца есть кнопка «Перевести абзац»: перевод появится под ним, повторное нажатие его скроет.
       Слово переводит словарь на устройстве (работает без сети), предложение и абзац — репетитор:
@@ -886,7 +882,7 @@ watch(chapterIndex, () => closeLookup(false));
     </UDrawer>
 
     <!-- Атрибуция словаря видна и без поповера: лицензия CC BY-SA 4.0 -->
-    <p class="font-sans text-xs text-muted">{{ DICT_ATTRIBUTION }}</p>
+    <p class="font-sans text-sm text-muted">{{ DICT_ATTRIBUTION }}</p>
 
     <!-- Навигация по главам -->
     <div class="flex items-center justify-between gap-2 border-t border-default pt-4 font-sans">

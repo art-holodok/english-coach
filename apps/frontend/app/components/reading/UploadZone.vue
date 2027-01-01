@@ -108,7 +108,7 @@ async function upload(): Promise<void> {
     <template #header>
       <div class="flex items-center gap-2">
         <UIcon name="i-lucide-upload" class="size-4 text-muted" />
-        <h2 class="text-sm font-medium text-highlighted">Добавить книгу</h2>
+        <h2 class="text-base font-medium text-highlighted">Добавить книгу</h2>
       </div>
     </template>
 
@@ -142,8 +142,6 @@ async function upload(): Promise<void> {
 
       <UButton
         icon="i-lucide-book-plus"
-        color="neutral"
-        variant="solid"
         size="lg"
         :loading="uploading"
         :disabled="!selectedFile"
@@ -156,7 +154,7 @@ async function upload(): Promise<void> {
 
     <UProgress v-if="uploading" class="mt-3" size="sm" />
 
-    <p v-if="!error && !success" class="mt-2 text-xs text-muted">
+    <p v-if="!error && !success" class="mt-2 text-sm text-muted">
       EPUB или FB2, до 25 МБ. Книга разбирается на главы сразу при загрузке.
     </p>
 

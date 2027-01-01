@@ -35,13 +35,13 @@ defineProps<{
     <div
       v-for="item in items"
       :key="item.label"
-      class="flex flex-col items-center justify-center gap-0.5 px-3 py-3 text-center short:py-2"
+      class="flex flex-col items-center justify-center gap-0.5 px-3 py-2.5 text-center short:py-2"
     >
       <USkeleton v-if="loading" class="h-6 w-10" />
       <span v-else class="text-xl font-semibold tabular-nums text-highlighted">
         {{ item.value === null ? '—' : item.value }}
       </span>
-      <span class="text-xs text-muted">{{ item.label }}</span>
+      <span class="text-sm text-muted">{{ item.label }}</span>
     </div>
   </section>
 </template>

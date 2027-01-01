@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { formatDate } from '~/utils/datetime';
-import type { BookListItem } from '~/utils/reading';
+import { chaptersLabel, type BookListItem } from '~/utils/reading';
 
 /**
  * Карточка книги в библиотеке.
  *
  * Показывает главное для решения «продолжать или начинать»: название, автора,
  * формат, сколько глав и сколько уже прочитано. Кнопка одна — «Читать» /
- * «Продолжить»: у неё приоритет на экране, удаление — второстепенное действие.
+ * «Продолжить»; удаление — второстепенное действие.
  *
- * `primary` — у одной (последней читаемой) карточки в списке; остальные кнопки
- * нейтральные: один экран — один акцент (`DESIGN.md` §2).
+ * Типографика та же, что у строки списка (`DESIGN.md` §5): название 16/500,
+ * метаданные 14px. Акцент один на экран и он у главного действия раздела —
+ * «Добавить книгу» (`UploadZone`), поэтому кнопки карточек нейтральные.
  */
-const props = defineProps<{ book: BookListItem; primary?: boolean }>();
+const props = defineProps<{ book: BookListItem }>();
 const emit = defineEmits<{ delete: [book: BookListItem] }>();
 
 const started = computed(() => props.book.percent > 0.4);
@@ -41,12 +42,10 @@ const readLabel = computed(() => (started.value ? 'Продолжить' : 'Чи
         </p>
 
         <div class="mt-2 flex flex-wrap items-center gap-2">
-          <UBadge color="neutral" variant="subtle" size="sm">{{ formatLabel }}</UBadge>
-          <span class="text-xs text-muted">
-            {{ book.chapters }} {{ book.chapters === 1 ? 'глава' : 'глав' }}
-          </span>
-          <span class="text-xs text-muted">·</span>
-          <span class="text-xs text-muted">{{ formatDate(book.updatedAt) }}</span>
+          <UBadge color="neutral" variant="subtle">{{ formatLabel }}</UBadge>
+          <span class="text-sm text-muted">{{ chaptersLabel(book.chapters) }}</span>
+          <span class="text-sm text-muted">·</span>
+          <span class="text-sm text-muted">{{ formatDate(book.updatedAt) }}</span>
         </div>
       </div>
 
@@ -54,8 +53,8 @@ const readLabel = computed(() => (started.value ? 'Продолжить' : 'Чи
         <UButton
           :to="`/reading/${book.id}`"
           :icon="started ? 'i-lucide-book-marked' : 'i-lucide-play'"
-          :color="props.primary ? 'primary' : 'neutral'"
-          :variant="props.primary ? 'solid' : 'outline'"
+          color="neutral"
+          variant="outline"
           size="lg"
         >
           {{ readLabel }}
@@ -72,8 +71,8 @@ const readLabel = computed(() => (started.value ? 'Продолжить' : 'Чи
     </div>
 
     <div class="mt-4">
-      <div class="mb-1 flex items-center justify-between text-xs text-muted">
-        <span>{{ started ? 'Прочитано' : 'Ещё не начата' }}</span>
+      <div class="mb-1 flex items-center justify-between text-sm text-muted">
+        <span>{{ started ? 'Прочитано' : 'Не начато' }}</span>
         <span class="font-medium text-highlighted">{{ percentLabel }}</span>
       </div>
       <UProgress :model-value="progressValue" size="sm" :aria-label="`Прочитано ${percentLabel}`" />

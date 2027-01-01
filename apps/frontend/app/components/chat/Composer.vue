@@ -65,10 +65,10 @@ function submit(): void {
     />
 
     <div class="mt-1.5 flex items-center justify-between gap-2">
-      <p class="hidden text-xs text-muted sm:block">
+      <p class="hidden text-sm text-muted sm:block">
         Enter — отправить · Shift+Enter — новая строка
       </p>
-      <p v-if="length > MESSAGE_MAX" class="text-xs text-error" role="alert">
+      <p v-if="length > MESSAGE_MAX" class="text-sm text-error" role="alert">
         Слишком длинное сообщение
       </p>
 

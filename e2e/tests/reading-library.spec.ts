@@ -363,7 +363,7 @@ uiDescribe('Книги: библиотека и читалка (UI)', () => {
 
       const card = bookCard(page, title);
       await expect(card.getByText('EPUB')).toBeVisible();
-      await expect(card.getByText('2 глав')).toBeVisible();
+      await expect(card.getByText('2 главы'), '2 главы — согласованное число глав').toBeVisible();
 
       // Книгу ещё не начинали — вторая кнопка карточки называется «Читать».
       const readLink = card.getByRole('link', { name: 'Читать' });

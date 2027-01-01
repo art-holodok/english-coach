@@ -19,7 +19,7 @@ defineProps<{
   <div class="surface-row p-3">
     <div class="flex items-start justify-between gap-2">
       <p class="min-w-0 text-sm text-muted">Было: «{{ excerpt }}»</p>
-      <UBadge :color="correct ? 'success' : 'neutral'" variant="subtle" size="sm" class="shrink-0">
+      <UBadge :color="correct ? 'success' : 'neutral'" variant="subtle" class="shrink-0">
         <UIcon
           :name="correct ? 'i-lucide-circle-check' : 'i-lucide-circle-dot'"
           class="size-3.5"
@@ -30,6 +30,6 @@ defineProps<{
     </div>
 
     <p class="mt-1 text-sm text-highlighted">Стало: {{ expected }}</p>
-    <p v-if="!correct" class="mt-1 text-xs text-muted">Ваш ответ: {{ yourAnswer || '—' }}</p>
+    <p v-if="!correct" class="mt-1 text-sm text-muted">Ваш ответ: {{ yourAnswer || '—' }}</p>
   </div>
 </template>

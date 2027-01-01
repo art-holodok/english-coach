@@ -145,25 +145,8 @@ async function save(): Promise<void> {
 
 <template>
   <div class="w-full space-y-4">
-    <!-- Шапка вложенного экрана: назад к списку и видимый h1 (имя экрана) -->
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/exercises"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку упражнений"
-        />
-
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            Новое упражнение
-          </h1>
-        </div>
-      </div>
-    </header>
+    <!-- Шапка вложенного экрана: назад к списку и видимый `h1` (имя экрана) -->
+    <SubpageHeader to="/exercises" back-label="К списку упражнений" title="Новое упражнение" />
 
     <!-- Шаг 1: текст из учебника → разбор моделью -->
     <UCard>

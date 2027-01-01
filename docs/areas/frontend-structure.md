@@ -85,6 +85,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── admin.vue           # Сайдбар админки (sticky lg+, drawer на телефоне)
 │   ├── components/
 │   │   ├── AppCommandPalette.vue # Палитра команд: UModal + UCommandPalette (Cmd+K / Ctrl+K)
+│   │   ├── SubpageHeader.vue   # Шапка вложенного экрана (одна на 8 экранов): стрелка назад (`backLabel`), `h1` 20px (`title`), слоты `eyebrow`/`meta`/`actions` и описание (DESIGN.md §5)
 │   │   ├── ThemePanel.vue      # Панель «Настройки вида»: профили ≤ 3, акцент, заливка/плотность, фон, узор, шрифт (UPopover)
 │   │   ├── ThemeBackdrop.vue   # Слой фона профиля (тонирование холста, узор, фото): fixed, -z-10, pointer-events-none
 │   │   ├── WeekActivity.vue    # Виджет «Активность за неделю»: только представление, данные — пропом `stats`
@@ -115,9 +116,10 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
 │   ├── utils/
 │   │   ├── datetime.ts         # formatDate/formatDateTime/formatWeekdayShort/hourOfDay с фиксированной таймзоной (SSR-safe)
+│   │   ├── plural.ts           # `pluralRu(count, one, few, many)` — русское согласование числа на всё приложение (слово/глава/ошибка)
 │   │   ├── today.ts            # Подписи главной: приветствие по часу, «слово/слова/слов», «фраза/слово», подсветка слова, нормировка полосок
 │   │   ├── app-opens.ts        # Тип ответа /api/app-opens/stats (виджет недели + «дней подряд» на главной)
-│   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel()
+│   │   ├── reading.ts          # Типы ответов /api/books + chapterLabel() + chaptersLabel() («2 главы»)
 │   │   ├── lexemes.ts          # Типы ответов /api/lexemes (прогресс, счётчики), lexemeKey(), кандидаты лексики из занятия и тексты ошибок извлечения
 │   │   ├── translation.ts      # POST /api/translate: типы, ключ и клиентский кэш переводов сессии (предложение/абзац)
 │   │   ├── dictionary.ts       # Подписи статусов/источников, пределы формы, пункты фильтров и сортировки

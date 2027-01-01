@@ -452,34 +452,24 @@ const currentStage = computed(() =>
 
 <template>
   <div class="w-full space-y-4">
-    <!-- Шапка: назад, название сценария (видимый h1), описание и размер -->
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/exercises"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку упражнений"
-        />
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            {{ scenario?.title || 'Сценарий' }}
-          </h1>
-          <div
-            v-if="scenario"
-            class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted"
-          >
-            <UBadge color="primary" variant="outline">Сценарий</UBadge>
-            <span>{{ countsLabel }}</span>
-          </div>
-        </div>
-      </div>
+    <!-- Шапка вложенного экрана: назад, название сценария (видимый `h1`),
+         описание и размер -->
+    <SubpageHeader
+      to="/exercises"
+      back-label="К списку упражнений"
+      :title="scenario?.title || 'Сценарий'"
+    >
+      <template #meta>
+        <template v-if="scenario">
+          <UBadge color="primary" variant="outline">Сценарий</UBadge>
+          <span>{{ countsLabel }}</span>
+        </template>
+      </template>
+
       <p v-if="scenario?.description" class="text-sm break-words text-muted">
         {{ scenario.description }}
       </p>
-    </header>
+    </SubpageHeader>
 
     <!-- Загрузка / ошибка -->
     <div v-if="!loaded && !loadError" class="space-y-3" aria-hidden="true">

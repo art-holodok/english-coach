@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProgressOverview } from '~/utils/progress';
-import { formatPer100, weeklyFocusLine } from '~/utils/progress';
+import { per100ErrorsLabel, weeklyFocusLine } from '~/utils/progress';
 
 /**
  * Сводка прогресса: три навыка, строка недели и счётчики.
@@ -43,6 +43,13 @@ const skills = computed(() => [
 const weekTopic = computed(() => props.overview.topics[0]);
 const weekLine = computed(() => weeklyFocusLine(weekTopic.value));
 
+/** Пояснение к недельной частоте: «2,3 ошибки на 100 слов за месяц — это частота…». */
+const weekErrorsLine = computed(() => {
+  const value = weekTopic.value?.per100Words;
+  if (value === null || value === undefined) return null;
+  return `${per100ErrorsLabel(value)} за месяц — это частота, а не количество: больше текста не делает картину хуже.`;
+});
+
 /** Подпись изменения за месяц: «+3 за месяц», «−2 за месяц», «—». */
 function changeLabel(change: number | null): string {
   if (change === null || !Number.isFinite(change)) return '—';
@@ -65,10 +72,10 @@ const counters = computed(() => [
 <template>
   <section class="space-y-3" aria-labelledby="progress-summary-title">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 id="progress-summary-title" class="text-sm font-medium text-highlighted">
+      <h2 id="progress-summary-title" class="text-base font-medium text-highlighted">
         Навыки и активность
       </h2>
-      <p class="text-xs text-muted">
+      <p class="text-sm text-muted">
         Окно {{ overview.windowDays }} дней, нормировка на 100 слов письма
       </p>
     </div>
@@ -91,14 +98,14 @@ const counters = computed(() => [
           size="sm"
           :aria-label="`${skill.label}: ${skill.value} из 100`"
         />
-        <p class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <p class="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <!--
             Изменение — не "мягкая" плашка (`variant="subtle"` — полупрозрачная
             подложка `bg-primary/10`): на панели в тёмной теме акцентный текст на
             такой подложке даёт 4.2:1 и axe валит контраст. `outline` — тот же
             акцент без заливки — проходит в обеих темах.
           -->
-          <UBadge :color="changeColor(skill.change)" variant="outline" size="sm">
+          <UBadge :color="changeColor(skill.change)" variant="outline">
             {{ changeLabel(skill.change) }}
           </UBadge>
           <span class="text-muted">{{ skill.hint }}</span>
@@ -112,24 +119,23 @@ const counters = computed(() => [
           <template v-if="weekLine">{{ weekLine }}</template>
           <template v-else>На этой неделе тем для сравнения ещё нет</template>
         </p>
-        <UBadge v-if="overview.level.overall" color="neutral" variant="subtle" size="sm">
+        <UBadge v-if="overview.level.overall" color="neutral" variant="subtle">
           Уровень: {{ overview.level.overall }}
         </UBadge>
-        <UBadge v-else color="neutral" variant="subtle" size="sm">Уровень определится сам</UBadge>
+        <UBadge v-else color="neutral" variant="subtle">Уровень определится сам</UBadge>
       </div>
 
       <dl class="mt-3 grid grid-cols-3 gap-2">
         <div v-for="counter in counters" :key="counter.label" class="text-center">
-          <dt class="text-xs text-muted">{{ counter.label }}</dt>
+          <dt class="text-sm text-muted">{{ counter.label }}</dt>
           <dd class="mt-0.5 flex items-center justify-center gap-1 text-lg font-medium tabular-nums text-highlighted">
             <UIcon :name="counter.icon" class="size-4 text-muted" aria-hidden="true" />
             {{ counter.value }}
           </dd>
         </div>
       </dl>
-      <p class="mt-2 text-xs text-muted">
-        {{ formatPer100(weekTopic?.per100Words) }} ошибок на 100 слов за месяц —
-        это частота, а не количество: больше текста не делает картину хуже.
+      <p v-if="weekErrorsLine" class="mt-2 text-sm text-muted">
+        {{ weekErrorsLine }}
       </p>
     </div>
   </section>

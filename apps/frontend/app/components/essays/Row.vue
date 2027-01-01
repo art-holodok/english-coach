@@ -49,7 +49,7 @@ defineProps<{ essay: EssaySummary }>();
 
       <UIcon
         name="i-lucide-chevron-right"
-        class="mt-1 size-4 shrink-0 text-muted"
+        class="size-4 shrink-0 self-center text-muted"
         aria-hidden="true"
       />
     </NuxtLink>

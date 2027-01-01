@@ -237,8 +237,8 @@ async function confirmDelete(): Promise<void> {
 
     <!-- Сценарии конструктора (D32, этап 10.3): список, открытие, удаление -->
     <section class="space-y-2" aria-labelledby="scenario-list-title">
-      <h2 id="scenario-list-title" class="text-lg font-medium text-highlighted">Сценарии</h2>
-      <p class="text-sm text-muted">
+      <h2 id="scenario-list-title" class="text-base font-medium text-highlighted">Сценарии</h2>
+      <p class="max-w-2xl text-sm text-muted">
         Сценарии из конструктора: три шага на ваших предложениях — подстановка слов, выбор
         незнакомых чанков и их ввод по памяти с проверкой моделью.
       </p>
@@ -260,12 +260,23 @@ async function confirmDelete(): Promise<void> {
         ]"
       />
 
-      <UCard v-else-if="scenarioItems.length === 0" :ui="{ body: 'p-6 text-center' }">
-        <p class="text-base font-medium text-highlighted">Пока нет сценариев</p>
-        <p class="mx-auto mt-1 max-w-md text-sm text-muted">
-          Опишите методику словами на странице «Конструктор» — модель соберёт сценарий, а вы
-          проверите черновик и сохраните его.
+      <UCard v-else-if="scenarioItems.length === 0" :ui="{ body: 'p-8 text-center' }">
+        <UIcon name="i-lucide-wand-sparkles" class="mx-auto size-8 text-muted" />
+        <p class="mt-3 text-base font-medium text-highlighted">Пока нет сценариев</p>
+        <p class="mx-auto mt-1 max-w-sm text-sm text-muted">
+          Опишите методику словами — модель соберёт три шага на ваших предложениях,
+          а вы проверите черновик и сохраните его.
         </p>
+        <UButton
+          to="/exercises/constructor"
+          color="neutral"
+          variant="outline"
+          size="lg"
+          class="mt-5"
+          icon="i-lucide-wand-sparkles"
+        >
+          Создать сценарий
+        </UButton>
       </UCard>
 
       <template v-else>

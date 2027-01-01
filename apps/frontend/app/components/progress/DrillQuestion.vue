@@ -39,7 +39,7 @@ const progressPercent = computed(() => {
 <template>
   <div class="space-y-4">
     <div v-if="!hideProgress" class="space-y-1">
-      <div class="flex items-center justify-between gap-2 text-xs text-muted">
+      <div class="flex items-center justify-between gap-2 text-sm text-muted">
         <span>Задание {{ index + 1 }} из {{ total }}</span>
       </div>
       <UProgress
@@ -73,11 +73,11 @@ const progressPercent = computed(() => {
           <UButton color="neutral" variant="ghost" size="lg" :disabled="submitting" @click="emit('skip')">
             Пропустить
           </UButton>
-          <span class="text-xs text-muted">Enter — {{ isLast ? 'проверить' : 'далее' }}</span>
+          <span class="text-sm text-muted">Enter — {{ isLast ? 'проверить' : 'далее' }}</span>
         </div>
       </form>
 
-      <p class="mt-3 text-xs text-muted">
+      <p class="mt-3 text-sm text-muted">
         Регистр и точка в конце не важны — проверяется сама фраза.
       </p>
     </UCard>

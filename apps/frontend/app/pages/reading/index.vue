@@ -47,20 +47,6 @@ const { data, status, refresh } = await useAsyncData<{ items: BookListItem[] }>(
 const books = computed<BookListItem[]>(() => data.value?.items ?? []);
 const loading = computed(() => status.value === 'pending');
 
-/**
- * Книга, которую читали последней: у неё единственная primary-кнопка на экране
- * (`DESIGN.md` §2 — один акцент на экран). Остальные карточки — нейтральные.
- * Если ничего ещё не начато, акцент достаётся первой книге списка.
- */
-const continueId = computed<number | null>(() => {
-  const started = books.value.filter((book) => book.percent > 0.4);
-  if (started.length === 0) return books.value[0]?.id ?? null;
-
-  return started.reduce((latest, book) =>
-    Date.parse(book.updatedAt) > Date.parse(latest.updatedAt) ? book : latest,
-  ).id;
-});
-
 async function reload(): Promise<void> {
   try {
     await refresh();
@@ -158,7 +144,7 @@ async function removeBook(): Promise<void> {
 
     <!-- Загрузка: скелетоны той же формы, что и карточки книг -->
     <div v-if="loading && books.length === 0" class="space-y-3">
-      <USkeleton v-for="i in 3" :key="i" class="h-28 rounded-2xl" />
+      <USkeleton v-for="i in 3" :key="i" class="h-36 rounded-[var(--radius-panel)]" />
     </div>
 
     <!-- Пусто: приглашение + понятное действие -->
@@ -176,16 +162,10 @@ async function removeBook(): Promise<void> {
     </UCard>
 
     <div v-else class="space-y-3">
-      <div class="flex items-center justify-between">
-        <p class="text-xs uppercase tracking-wider text-muted">Книги</p>
-        <p class="text-xs text-muted">{{ books.length }}</p>
-      </div>
-
       <ReadingBookCard
         v-for="book in books"
         :key="book.id"
         :book="book"
-        :primary="book.id === continueId"
         @delete="askDelete"
       />
     </div>

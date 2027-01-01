@@ -254,7 +254,7 @@ async function reloadUsers() {
               :loading="deletingId === row.original.id"
               @click="handleDelete(row.original.id)"
             />
-            <UBadge v-else variant="subtle" color="neutral" size="sm">вы</UBadge>
+            <UBadge v-else variant="subtle" color="neutral">вы</UBadge>
           </div>
         </template>
         </UTable>

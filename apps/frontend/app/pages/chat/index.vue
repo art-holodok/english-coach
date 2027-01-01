@@ -138,7 +138,7 @@ async function reload(): Promise<void> {
 
     <!-- Загрузка: скелетоны той же формы, что и строки списка -->
     <div v-if="!loaded && !loadError" class="space-y-2">
-      <USkeleton v-for="i in 3" :key="i" class="h-18 rounded-xl" />
+      <USkeleton v-for="i in 3" :key="i" class="h-20 rounded-[var(--radius-row)]" />
     </div>
 
     <!-- Пусто: приглашение начать -->
@@ -154,38 +154,33 @@ async function reload(): Promise<void> {
       </UButton>
     </UCard>
 
-    <div v-else class="space-y-2">
-      <div class="flex items-center justify-between">
-        <p class="text-xs uppercase tracking-wider text-muted">История</p>
-        <p class="text-xs text-muted">{{ sessions.length }}</p>
-      </div>
-
-      <ul class="space-y-2">
-        <li
-          v-for="session in sessions"
-          :key="session.id"
-          class="surface-panel flex flex-wrap items-center gap-3 p-4"
+    <!-- Список: та же строка, что в «Сочинениях» и «Упражнениях» — `surface-row`,
+         вся строка ссылка (`DESIGN.md` §5 «Строка списка»). -->
+    <ul v-else class="space-y-2">
+      <li v-for="session in sessions" :key="session.id" class="surface-row">
+        <NuxtLink
+          :to="`/chat/${session.id}`"
+          class="surface-hover flex items-start gap-3 rounded-[var(--radius-row)] px-3 py-3 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:px-4"
         >
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium text-highlighted">{{ session.title }}</p>
-            <p class="mt-1 text-xs text-muted">
-              {{ sessionDate(session) }} · {{ messagesCountLabel(session.messageCount) }}
-            </p>
-          </div>
+          <span class="min-w-0 flex-1 space-y-1">
+            <span class="block text-base font-medium break-words text-highlighted">
+              {{ session.title }}
+            </span>
 
-          <UButton
-            :to="`/chat/${session.id}`"
-            color="neutral"
-            variant="outline"
-            size="lg"
-            icon="i-lucide-arrow-right"
-            :aria-label="`Продолжить занятие «${session.title}»`"
-          >
-            Продолжить
-          </UButton>
-        </li>
-      </ul>
-    </div>
+            <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+              <span>{{ sessionDate(session) }}</span>
+              <span>{{ messagesCountLabel(session.messageCount) }}</span>
+            </span>
+          </span>
+
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="size-4 shrink-0 self-center text-muted"
+            aria-hidden="true"
+          />
+        </NuxtLink>
+      </li>
+    </ul>
 
     <ChatProfilePanel v-model:open="profileOpen" />
   </div>

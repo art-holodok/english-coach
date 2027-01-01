@@ -51,7 +51,7 @@ const author = computed(() => {
       class="min-w-0 max-w-4/5 rounded-xl border border-default px-4 py-3 text-sm"
       :class="isUser ? 'bg-primary-soft' : 'bg-elevated'"
     >
-      <p class="mb-1 text-xs text-muted">{{ author }}</p>
+      <p class="mb-1 text-sm text-muted">{{ author }}</p>
 
       <template v-if="isUser">
         <p class="whitespace-pre-wrap break-words">{{ content }}</p>
@@ -65,7 +65,7 @@ const author = computed(() => {
         aria-hidden="true"
       />
 
-      <p v-if="interrupted" class="mt-2 flex items-center gap-1 text-xs text-warning">
+      <p v-if="interrupted" class="mt-2 flex items-center gap-1 text-sm text-warning">
         <UIcon name="i-lucide-scissors" class="size-3.5" aria-hidden="true" />
         Ответ оборвался — текст неполный
       </p>

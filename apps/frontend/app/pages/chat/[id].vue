@@ -243,27 +243,19 @@ onUnmounted(() => stop());
       только он), поэтому арифметики «вьюпорт минус шапка и отступы» здесь
       больше нет — при смене отступов оболочки ломаться нечему.
     -->
-    <!-- Шапка занятия: назад, заголовок, дата, настройки профиля -->
-    <header class="shrink-0 space-y-1">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/chat"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку занятий"
-        />
+    <!-- Шапка занятия: та же шапка вложенного экрана, что у сочинений и упражнений -->
+    <SubpageHeader
+      class="shrink-0"
+      to="/chat"
+      back-label="К списку занятий"
+      :title="sessionTitle"
+      truncate
+    >
+      <template #meta>
+        <span>{{ sessionDate }} · {{ messagesCountLabel(messages.length) }}</span>
+      </template>
 
-        <div class="min-w-0 flex-1">
-          <h1 class="truncate text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            {{ sessionTitle }}
-          </h1>
-          <p class="text-xs text-muted">
-            {{ sessionDate }} · {{ messagesCountLabel(messages.length) }}
-          </p>
-        </div>
-
+      <template #actions>
         <!-- Лексика из занятия: предпросмотр слов и чанков из диалога -->
         <UButton
           color="neutral"
@@ -291,11 +283,11 @@ onUnmounted(() => stop());
                раздувает scrollHeight за пределы `overflow-y-auto` у `<main>`. -->
           <span class="hidden sm:inline">Настройки профиля</span>
         </UButton>
-      </div>
+      </template>
 
       <!-- Режим занятия (D29): «Разбор» с мягкой коррекцией или «Свободный разговор». -->
       <ChatCoachingToggle />
-    </header>
+    </SubpageHeader>
 
     <!-- Лента сообщений -->
     <div
@@ -372,8 +364,8 @@ onUnmounted(() => stop());
     >
       <template #description>
         <p>{{ chatError.message }}</p>
-        <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-          <UBadge color="neutral" variant="subtle" size="sm">{{ chatError.code }}</UBadge>
+        <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <UBadge color="neutral" variant="subtle">{{ chatError.code }}</UBadge>
         </p>
       </template>
 

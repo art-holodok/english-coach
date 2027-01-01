@@ -90,10 +90,10 @@ async function toggle(): Promise<void> {
 
     <!-- Пояснение — на sm+ и одной строкой с обрезкой: в занятии важнее лента,
          а не подпись режима. На телефоне смысл остаётся в `aria-label`. -->
-    <span v-if="status === 'pending'" class="hidden text-xs text-muted sm:inline">
+    <span v-if="status === 'pending'" class="hidden text-sm text-muted sm:inline">
       Сохраняем режим…
     </span>
-    <span v-else class="hidden min-w-0 truncate text-xs text-muted sm:inline">
+    <span v-else class="hidden min-w-0 truncate text-sm text-muted sm:inline">
       <template v-if="coaching">
         Мягко поправляет;
         <template v-if="focusLabels.length > 0">в фокусе: {{ focusLabels.join(', ') }}</template>

@@ -27,7 +27,7 @@ import { intensityLabel, minutesLabel, minutesOf, type PlannerDay } from '~/util
  * `/design`: там он получает демо-дни и никуда не ходит.
  *
  * Мобильная ширина 390: 7 колонок `flex-1` с `min-w-0`, подписи — короткий день
- * недели (`text-xs`), легенда и сводка переносятся (`flex-wrap`), горизонтального
+ * недели (`text-sm`), легенда и сводка переносятся (`flex-wrap`), горизонтального
  * скролла нет.
  */
 const props = defineProps<{
@@ -153,7 +153,7 @@ const totalsLine = computed(() => {
           <div class="w-2 rounded-xs bg-accented" :style="{ height: minutesHeight(day) }" />
         </div>
         <span
-          class="max-w-full truncate text-xs"
+          class="max-w-full truncate text-sm"
           :class="isToday(index) ? 'font-medium text-highlighted' : 'text-muted'"
         >
           {{ formatWeekdayShort(day.date) }}

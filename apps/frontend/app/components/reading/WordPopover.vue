@@ -224,7 +224,7 @@ onMounted(() => void measureSaved());
       <p class="text-base font-medium text-highlighted">
         {{ title }}
       </p>
-      <p v-if="headword && headword.toLowerCase() !== word.toLowerCase()" class="text-xs text-muted">
+      <p v-if="headword && headword.toLowerCase() !== word.toLowerCase()" class="text-sm text-muted">
         {{ phrase ? 'фраза' : 'слово' }} «{{ word }}» → {{ headword }}
       </p>
     </div>
@@ -257,7 +257,7 @@ onMounted(() => void measureSaved());
           <div class="space-y-2" aria-live="polite">
             <USkeleton class="h-4 w-full" />
             <USkeleton class="h-4 w-2/3" />
-            <p class="text-xs text-muted">Перевожу…</p>
+            <p class="text-sm text-muted">Перевожу…</p>
           </div>
         </template>
 
@@ -325,7 +325,7 @@ onMounted(() => void measureSaved());
           </UButton>
         </div>
         <p v-else class="text-sm text-muted">Перевод не сохранялся — слово добавлено без него.</p>
-        <p v-if="saved?.context" class="text-xs text-muted">Контекст: {{ saved.context }}</p>
+        <p v-if="saved?.context" class="text-sm text-muted">Контекст: {{ saved.context }}</p>
       </div>
 
       <!-- Скелетон той же формы, что и статья -->
@@ -333,7 +333,7 @@ onMounted(() => void measureSaved());
         <USkeleton class="h-4 w-24" />
         <USkeleton class="h-4 w-full" />
         <USkeleton class="h-4 w-3/4" />
-        <p class="text-xs text-muted">Загружаю словарь…</p>
+        <p class="text-sm text-muted">Загружаю словарь…</p>
       </div>
 
       <template v-else>
@@ -419,13 +419,13 @@ onMounted(() => void measureSaved());
         </UButton>
       </div>
 
-      <p v-if="!skeletonVisible" class="text-xs text-muted">
+      <p v-if="!skeletonVisible" class="text-sm text-muted">
         Слово переводит словарь на устройстве — он работает без сети. Предложение переводит
         репетитор: фрагмент уходит на сервер, книга целиком — никогда.
       </p>
 
       <!-- Атрибуция: внешние данные, лицензия CC BY-SA 4.0 требует видимой подписи -->
-      <p class="border-t border-default pt-2 text-xs text-muted">
+      <p class="border-t border-default pt-2 text-sm text-muted">
         {{ DICT_ATTRIBUTION }}
       </p>
     </div>

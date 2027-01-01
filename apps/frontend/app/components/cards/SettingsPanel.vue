@@ -109,7 +109,7 @@ async function save(): Promise<void> {
           :description="error"
         />
 
-        <p class="text-xs text-muted">
+        <p class="text-sm text-muted">
           Лимит действует на текущий день: если поставить 2, за сегодня новых будет не
           больше двух, а завтра счётчик начнётся заново.
         </p>

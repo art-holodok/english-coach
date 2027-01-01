@@ -225,7 +225,7 @@ const topics = computed(() => progress.value?.topics ?? []);
              читаемого вида, а если высоты совсем не хватит (низкое окно, крупный
              шрифт), прокрутится сама колонка (`lg:overflow-y-auto` выше), а не
              документ. -->
-        <div class="mt-auto flex min-h-0 flex-1 flex-col px-4 py-3 sm:px-5 short:py-2">
+        <div class="mt-auto flex min-h-0 flex-1 flex-col px-4 py-2.5 sm:px-5 short:py-2">
           <WeekActivity :stats="appOpens" :loading="appOpensLoading" embedded />
         </div>
       </div>

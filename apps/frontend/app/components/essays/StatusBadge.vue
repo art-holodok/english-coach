@@ -20,7 +20,6 @@ defineProps<{ status: EssayStatus }>();
   <UBadge
     :color="ESSAY_STATUS_COLORS[status]"
     variant="outline"
-    size="sm"
     :icon="ESSAY_STATUS_ICONS[status]"
   >
     {{ ESSAY_STATUS_LABELS[status] }}

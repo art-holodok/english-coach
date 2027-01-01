@@ -372,19 +372,19 @@ defineShortcuts(pageShortcuts);
     <!-- Счётчики: всего / новые / в повторении / освоенные -->
     <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" aria-label="Счётчики словаря">
       <div class="rounded-xl border border-default bg-elevated/60 p-3">
-        <p class="text-xs text-muted">Всего</p>
+        <p class="text-sm text-muted">Всего</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counts.total }}</p>
       </div>
       <div class="rounded-xl border border-default bg-elevated/60 p-3">
-        <p class="text-xs text-muted">Новые</p>
+        <p class="text-sm text-muted">Новые</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counts.new }}</p>
       </div>
       <div class="rounded-xl border border-default bg-elevated/60 p-3">
-        <p class="text-xs text-muted">В повторении</p>
+        <p class="text-sm text-muted">В повторении</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counts.learning }}</p>
       </div>
       <div class="rounded-xl border border-default bg-elevated/60 p-3">
-        <p class="text-xs text-muted">Освоенные</p>
+        <p class="text-sm text-muted">Освоенные</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counts.mature }}</p>
       </div>
     </div>
@@ -448,7 +448,7 @@ defineShortcuts(pageShortcuts);
       />
     </div>
 
-    <div v-if="hasFilters" class="flex flex-wrap items-center gap-2 text-xs text-muted">
+    <div v-if="hasFilters" class="flex flex-wrap items-center gap-2 text-sm text-muted">
       <span>Найдено: {{ total }}</span>
       <!--
         Ссылка-действие — вертикальный отступ `lg` (py-2) даёт тап-таргет
@@ -557,7 +557,7 @@ defineShortcuts(pageShortcuts);
         />
       </ul>
 
-      <p v-if="total > items.length" class="text-xs text-muted">
+      <p v-if="total > items.length" class="text-sm text-muted">
         Показано {{ items.length }} из {{ total }} — уточните поиск, чтобы сузить список.
       </p>
     </div>

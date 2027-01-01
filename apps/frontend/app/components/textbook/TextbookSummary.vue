@@ -25,7 +25,7 @@ defineProps<{
   <UCard>
     <div class="space-y-2">
       <p class="text-xs uppercase tracking-wider text-muted">Итог</p>
-      <h2 class="text-lg font-medium text-highlighted">
+      <h2 class="text-base font-medium text-highlighted">
         {{ textbookResultTitle(correct, total, percent) }}
       </h2>
       <UProgress

@@ -1113,21 +1113,21 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
          «Упражнения» они бы спорили с прогрессом по заданиям, поэтому скрыты. -->
     <div v-if="!exercisesMode" class="grid grid-cols-3 gap-2 sm:gap-3">
       <div class="rounded-xl border border-default bg-elevated/60 p-3 text-center sm:p-4">
-        <p class="text-xs text-muted">К повторению</p>
+        <p class="text-sm text-muted">К повторению</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counters.due }}</p>
       </div>
       <div class="rounded-xl border border-default bg-elevated/60 p-3 text-center sm:p-4">
-        <p class="text-xs text-muted">Новых осталось</p>
+        <p class="text-sm text-muted">Новых осталось</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counters.newRemaining }}</p>
       </div>
       <div class="rounded-xl border border-default bg-elevated/60 p-3 text-center sm:p-4">
-        <p class="text-xs text-muted">Сделано сегодня</p>
+        <p class="text-sm text-muted">Сделано сегодня</p>
         <p class="mt-1 text-2xl font-semibold text-highlighted">{{ counters.done }}</p>
       </div>
     </div>
 
     <div v-if="!exercisesMode" class="space-y-1">
-      <div class="flex items-center justify-between text-xs text-muted">
+      <div class="flex items-center justify-between text-sm text-muted">
         <span>Прогресс дня</span>
         <span>{{ dayProgress }}%</span>
       </div>
@@ -1442,7 +1442,7 @@ defineShortcuts(shortcuts, { layoutIndependent: true });
           @rate="rateSelf"
         />
 
-        <p v-if="mode === 'choice' && !hasChoices(current)" class="text-xs text-muted">
+        <p v-if="mode === 'choice' && !hasChoices(current)" class="text-sm text-muted">
           Для этого слова не хватает вариантов ответа — оцените себя сами.
         </p>
       </template>

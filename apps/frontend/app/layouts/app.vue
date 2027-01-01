@@ -432,7 +432,6 @@ onUnmounted(() => {
                   :class="railCollapsed ? 'lg:hidden' : ''"
                   color="neutral"
                   variant="subtle"
-                  size="sm"
                 >
                   скоро
                 </UBadge>
@@ -573,8 +572,12 @@ onUnmounted(() => {
               <UIcon name="i-lucide-search" class="size-4 shrink-0" aria-hidden="true" />
               <span class="truncate">Найти</span>
               <!-- Ярлык клавиши — украшение: в доступное имя он не входит,
-                   клавиша отдана `aria-keyshortcuts`. -->
-              <UKbd class="ml-auto" size="sm" aria-hidden="true">⌘K</UKbd>
+                   клавиша отдана `aria-keyshortcuts`. Символ платформенный:
+                   `⌘` на macOS (класс `ui-macos` ставит `useKbd`), `Ctrl` — на
+                   остальных, как и у самих горячих клавиш (`defineShortcuts`). -->
+              <UKbd class="ml-auto" size="sm" aria-hidden="true">
+                <span class="hidden in-[.ui-macos]:inline">⌘</span><span class="in-[.ui-macos]:hidden pr-0.5">Ctrl</span>K
+              </UKbd>
             </button>
 
             <UButton

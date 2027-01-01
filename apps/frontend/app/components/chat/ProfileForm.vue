@@ -299,7 +299,7 @@ function submit(): void {
       <div class="flex items-end justify-between gap-2">
         <div>
           <p class="text-sm font-medium text-highlighted">Частые ошибки</p>
-          <p class="text-xs text-muted">
+          <p class="text-sm text-muted">
             Тема — из журнала занятий или своя; пример фразы можно не писать
           </p>
         </div>
@@ -315,7 +315,7 @@ function submit(): void {
         </UButton>
       </div>
 
-      <p v-if="errorRows.length === 0" class="rounded-lg border border-dashed border-default p-3 text-xs text-muted">
+      <p v-if="errorRows.length === 0" class="rounded-lg border border-dashed border-default p-3 text-sm text-muted">
         Пока ни одной: добавьте первую — например, «артикли». Пример фразы можно не
         писать.
       </p>

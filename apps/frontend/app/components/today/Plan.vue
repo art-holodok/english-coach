@@ -70,16 +70,16 @@ const summary = computed(() =>
        пунктов (цепочка высот главной, `today/Dashboard.vue`). В компактном
        режиме по высоте (`short`, ≤ 820px) отступы плотнее — как в макете
        `/preview` (`DESIGN.md` §5). -->
-  <div class="shrink-0 border-b border-default px-4 py-3 sm:px-5 short:py-2">
+  <div class="shrink-0 border-b border-default px-4 py-2.5 sm:px-5 short:py-2">
     <div class="flex items-center justify-between gap-3">
-      <h2 class="text-sm font-medium text-highlighted">План на сегодня</h2>
+      <h2 class="text-base font-medium text-highlighted">План на сегодня</h2>
 
       <!-- Планировщика нет: кнопка на месте (как в макете), но выключена и
            честно говорит, что плана пока нет. -->
       <UButton
         color="neutral"
         variant="ghost"
-        size="sm"
+        size="md"
         trailing-icon="i-lucide-arrow-right"
         disabled
         title="План появится позже"
@@ -130,13 +130,13 @@ const summary = computed(() =>
           >
             {{ item.title }}
           </span>
-          <span class="block truncate text-xs text-muted">{{ item.meta }}</span>
+          <span class="block truncate text-sm text-muted">{{ item.meta }}</span>
         </span>
 
-        <UBadge v-if="item.state === 'current'" color="primary" variant="subtle" size="sm">
+        <UBadge v-if="item.state === 'current'" color="primary" variant="subtle">
           сейчас
         </UBadge>
-        <UBadge v-else-if="item.soon" color="neutral" variant="subtle" size="sm">скоро</UBadge>
+        <UBadge v-else-if="item.soon" color="neutral" variant="subtle">скоро</UBadge>
       </li>
     </ul>
   </div>

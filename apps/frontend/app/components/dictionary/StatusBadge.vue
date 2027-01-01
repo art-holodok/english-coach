@@ -23,7 +23,7 @@ withDefaults(
     icon?: boolean;
     size?: 'sm' | 'md';
   }>(),
-  { icon: true, size: 'sm' },
+  { icon: true, size: 'md' },
 );
 </script>
 

@@ -24,10 +24,10 @@ defineProps<{
   <div class="surface-row p-3">
     <p class="text-sm text-muted line-through decoration-1">{{ excerpt }}</p>
     <p class="mt-1 text-sm text-highlighted">{{ correction }}</p>
-    <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+    <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
       <span>{{ formatDateTime(createdAt) }}</span>
       <span aria-hidden="true">·</span>
-      <UBadge color="neutral" variant="subtle" size="sm">{{ sourceLabel(source) }}</UBadge>
+      <UBadge color="neutral" variant="subtle">{{ sourceLabel(source) }}</UBadge>
     </p>
   </div>
 </template>

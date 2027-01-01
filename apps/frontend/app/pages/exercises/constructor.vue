@@ -166,27 +166,12 @@ async function save(): Promise<void> {
 
 <template>
   <div class="w-full space-y-4">
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/exercises"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку упражнений"
-        />
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            Конструктор сценария
-          </h1>
-          <p class="mt-1 max-w-2xl text-sm text-muted">
-            Опишите методику словами и дайте материал — модель соберёт три шага на одних
-            предложениях: подстановка слов, выбор незнакомых чанков и их ввод по памяти.
-          </p>
-        </div>
-      </div>
-    </header>
+    <SubpageHeader to="/exercises" back-label="К списку упражнений" title="Конструктор сценария">
+      <p class="max-w-2xl text-sm text-muted">
+        Опишите методику словами и дайте материал — модель соберёт три шага на одних
+        предложениях: подстановка слов, выбор незнакомых чанков и их ввод по памяти.
+      </p>
+    </SubpageHeader>
 
     <!-- Шаг 1: описание, материал и источник предложений -->
     <UCard>

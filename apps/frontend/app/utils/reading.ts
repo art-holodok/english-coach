@@ -5,6 +5,8 @@
  * в одном месте, чтобы карточка книги, читалка и витрина говорили на одном языке.
  */
 
+import { pluralRu } from '~/utils/plural';
+
 /** Элемент списка `GET /api/books`. */
 export interface BookListItem {
   id: number;
@@ -19,6 +21,16 @@ export interface BookListItem {
   chapterIndex: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * «2 главы», «1 глава», «5 глав» — согласованное число глав для карточки книги.
+ *
+ * Отдельной строкой в шаблоне это уже ломалось («2 глав»): правило то же, что у
+ * остальных счётчиков (`utils/plural.ts`).
+ */
+export function chaptersLabel(count: number): string {
+  return `${Math.trunc(count)} ${pluralRu(count, 'глава', 'главы', 'глав')}`;
 }
 
 /** Ссылка на главу в оглавлении (без тела). */

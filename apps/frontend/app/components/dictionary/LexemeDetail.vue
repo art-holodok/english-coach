@@ -124,8 +124,8 @@ function plural(count: number, one: string, few: string, many: string): string {
       <div class="min-w-0 space-y-1">
         <p class="text-xs uppercase tracking-wider text-muted">Повторения</p>
         <p class="text-default">{{ reviewsLabel }}</p>
-        <p v-if="intervalLabel" class="text-xs text-muted">{{ intervalLabel }}</p>
-        <p v-else class="text-xs text-muted">Карточек пока нет</p>
+        <p v-if="intervalLabel" class="text-sm text-muted">{{ intervalLabel }}</p>
+        <p v-else class="text-sm text-muted">Карточек пока нет</p>
       </div>
     </div>
 

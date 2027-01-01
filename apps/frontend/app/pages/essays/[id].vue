@@ -390,36 +390,20 @@ defineShortcuts(pageShortcuts);
 
 <template>
   <div class="w-full space-y-4">
-    <!-- Шапка: назад, тема, подсказка репетитора. Заголовок видимый: это имя
-         сущности, а не раздела (`pages_single_title`), рядом с ним строка фактов. -->
-    <header class="space-y-2">
-      <div class="flex items-start gap-2">
-        <UButton
-          to="/essays"
-          color="neutral"
-          variant="ghost"
-          size="lg"
-          icon="i-lucide-arrow-left"
-          aria-label="К списку сочинений"
-        />
-
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight text-highlighted sm:text-xl">
-            {{ topic }}
-          </h1>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
-            <EssaysStatusBadge :status="essay.status" />
-            <span v-if="essay.createdAt">{{ formatDateTime(essay.createdAt) }}</span>
-            <span>{{ essayWordsLabel(words) }}</span>
-            <span v-if="essay.targetWords">Репетитор просил {{ essay.targetWords }} слов</span>
-          </div>
-        </div>
-      </div>
+    <!-- Шапка вложенного экрана: назад, тема (видимый `h1` — имя сущности,
+         `pages_single_title`), строка фактов, подсказка репетитора. -->
+    <SubpageHeader to="/essays" back-label="К списку сочинений" :title="topic">
+      <template #meta>
+        <EssaysStatusBadge :status="essay.status" />
+        <span v-if="essay.createdAt">{{ formatDateTime(essay.createdAt) }}</span>
+        <span>{{ essayWordsLabel(words) }}</span>
+        <span v-if="essay.targetWords">Репетитор просил {{ essay.targetWords }} слов</span>
+      </template>
 
       <p v-if="essay.hint" class="text-sm break-words text-muted">
         {{ essay.hint }}
       </p>
-    </header>
+    </SubpageHeader>
 
     <!-- Загрузка: скелетон той же формы, что и поле с разбором -->
     <div v-if="!loaded && !loadError" class="space-y-2" aria-hidden="true">
@@ -501,7 +485,7 @@ defineShortcuts(pageShortcuts);
         >
           Отправить на разбор
         </UButton>
-        <span class="text-xs text-muted">⌘/Ctrl + Enter</span>
+        <span class="text-sm text-muted">⌘/Ctrl + Enter</span>
       </section>
 
       <UAlert

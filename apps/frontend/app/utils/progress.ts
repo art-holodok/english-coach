@@ -10,6 +10,8 @@
  * и оценок «плохо» здесь нет.
  */
 
+import { pluralRu } from '~/utils/plural';
+
 /* ───────────────────────── прогресс ───────────────────────── */
 
 /** Тренд частоты ошибок по теме. */
@@ -244,6 +246,22 @@ export function sourceLabel(source: string): string {
 export function formatPer100(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '0';
   return value.toFixed(1).replace('.', ',');
+}
+
+/**
+ * Число ошибок на 100 слов словами: «2,3 ошибки на 100 слов».
+ *
+ * Дробное число в русском требует родительного единственного («1,5 ошибки»,
+ * «2,3 ошибки»), а не формы по последней цифре; целое — по обычному правилу.
+ */
+export function per100ErrorsLabel(value: number | null | undefined): string {
+  const v = Number.isFinite(value) ? (value as number) : 0;
+  if (v === 0) return '0 ошибок на 100 слов';
+  const abs = Math.abs(v);
+  const word = Number.isInteger(v)
+    ? pluralRu(v, 'ошибка', 'ошибки', 'ошибок')
+    : 'ошибки';
+  return `${formatPer100(abs)} ${word} на 100 слов`;
 }
 
 /** Изменение в процентах между двумя частотами; `null` — сравнивать не с чем. */

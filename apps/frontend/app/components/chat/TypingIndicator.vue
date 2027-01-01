@@ -9,7 +9,7 @@
 </script>
 
 <template>
-  <p class="flex items-center gap-2 text-xs text-muted" role="status">
+  <p class="flex items-center gap-2 text-sm text-muted" role="status">
     <span class="flex items-center gap-1" aria-hidden="true">
       <span
         v-for="i in 3"
