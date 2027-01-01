@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ThemeBackdrop — фон страницы из профиля вида: холст с тонированием, узор или фото.
+ * ThemeBackdrop — фон страницы из профиля вида: тонированный холст и узор палитры.
  *
  * Почему отдельный слой, а не классы на `<html>`: `.page-bg-tint` и `pattern-*`
  * красят фон **самого элемента**, а `<html>` перекрыт непрозрачным `body`;
@@ -14,25 +14,19 @@
  * `aria-hidden` — для скринридера это декорация; `-z-10` в изолирующей обёртке
  * `app.vue` — под контентом, но над фоном `body`.
  *
- * «Чистые темы» не рисуют ничего: режим `theme` даёт `null` во всех полях, так
- * что слой остаётся пустым и вид приложения не меняется ни на пиксель.
+ * «Чистые темы» не рисуют ничего: у чистой палитры нет ни тонировки, ни узора
+ * по умолчанию, так что слой остаётся пустым и вид приложения не меняется.
  */
 const { backdrop } = useThemeProfile();
 </script>
 
 <template>
   <div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-    <!-- База: холст с тонированием цветом фона (доля — `--page-bg-tint-mix`). -->
+    <!-- База: холст с тонированием цветом палитры (доля — `--page-bg-tint-mix`). -->
     <div v-if="backdrop.tintClass" class="absolute inset-0" :class="backdrop.tintClass" />
 
-    <!-- Фото профиля. `object-cover` — без искажений и без горизонтального скролла;
-         затемнение поверх — чтобы текст в шапке читался на пёстром снимке. -->
-    <template v-if="backdrop.photoUrl">
-      <img :src="backdrop.photoUrl" alt="" class="absolute inset-0 size-full object-cover" >
-      <div class="absolute inset-0 bg-default/35" />
-    </template>
-
-    <!-- Узор: свой цвет из набора фона темы и своя прозрачность (`--pattern-opacity`). -->
-    <div v-else-if="backdrop.patternClass" class="absolute inset-0" :class="backdrop.patternClass" />
+    <!-- Узор: цвет из палитры (у `clean` — из акцента) и фиксированная прозрачность
+         (`--pattern-opacity`). -->
+    <div v-if="backdrop.patternClass" class="absolute inset-0" :class="backdrop.patternClass" />
   </div>
 </template>

@@ -1,24 +1,16 @@
 <script setup lang="ts">
 import {
-  ACCENTS,
   ACCENT_LABELS,
-  BG_COLORS_DARK,
-  BG_COLORS_LIGHT,
-  BG_MODES,
-  BG_MODE_LABELS,
-  FILLS_DARK,
-  FILLS_LIGHT,
-  FILL_LABELS,
   FONTS,
   FONT_LABELS,
+  GLASS_LABELS,
+  PALETTES,
+  PALETTE_DEFS,
+  PALETTE_LABELS,
   PATTERNS,
-  PATTERN_COLORS_DARK,
-  PATTERN_COLORS_LIGHT,
   PATTERN_LABELS,
-  PHOTO_ACCEPT,
   PROFILE_NAME_MAX,
-  bgColorLabel,
-  patternVisible,
+  paletteAccents,
   type ThemeTune,
 } from '~/utils/theme-tune';
 
@@ -28,21 +20,21 @@ import {
  * Почему `UPopover`, а не страница: вид правят «по ходу», не уходя с экрана, и
  * человеку нужен живой результат — правки применяются к `<html>` сразу
  * (`useThemeProfile.effectiveTune`), поэтому панель работает как витрина самой
- * себя: пока крутишь ползунок, страница меняется.
+ * себя.
  *
- * Композиция перенесена из макета `/preview` (эталон поведения), но
- * `preview.vue` этот компонент **не импортирует** и наоборот: `/preview` остаётся
- * независимым эталоном со своим cookie. Значения наборов живут в
- * `utils/theme-tune.ts` (зеркало серверного белого списка).
+ * Модель сжата до курируемых палитр и трёх безопасных правок: набор задаёт
+ * заливку, тонировку холста и допустимые акценты для обеих тем, акцент
+ * выбирается только из списка набора, узор — цвета набора и фиксированной
+ * прозрачности, «стекло» — ровно 72%, шрифт — 4 варианта. Свободных ползунков
+ * плотности/насыщенности/прозрачности и загрузки фото больше нет: «собрать
+ * вырвиглаз» нечем.
  *
  * Модель сохранения — **явное «Сохранить»**, а не автосейв: правки идут в
  * черновик (cookie `theme_draft`), применяются сразу, но на сервер уезжают
- * кнопкой. Черновик не теряется ни при закрытии панели, ни при перезагрузке —
- * это и есть ответ на «правки не должны пропадать», но без «сохранено» на
- * каждый пиксель движения ползунка.
+ * кнопкой. Черновик не теряется ни при закрытии панели, ни при перезагрузке.
  *
- * Доступность (критерий задачи): `aria-pressed` у кружков и чипов, подписи групп
- * связаны через `aria-labelledby`, зоны клика ≥ 36×36 (`size="lg"` у кнопок,
+ * Доступность: `aria-pressed` у плиток, кружков и чипов, подписи групп связаны
+ * через `aria-labelledby`, зоны клика ≥ 36×36 (`size="lg"` у кнопок,
  * `min-h-9` у чипов), `Escape` закрывает поповер (штатное поведение Nuxt UI).
  */
 const theme = useThemeProfile();
@@ -65,7 +57,6 @@ const {
   createProfile,
   renameProfile,
   removeProfile,
-  uploadPhoto,
   updateTune,
   refresh,
 } = theme;
@@ -75,21 +66,18 @@ const {
  *
  * Причина: панель одну на всё приложение, и открыть её должно быть можно не
  * только кнопкой в шапке: в разделе «Настройки» (`/settings`) блок «Внешний вид»
- * показывает ту же панель, а не копию контролов (задача `settings_page_llm_model`).
- * Ключ общий — `theme:panel-open`, оболочка его сбрасывает при смене маршрута.
+ * показывает ту же панель, а не копию контролов. Ключ общий — `theme:panel-open`,
+ * оболочка его сбрасывает при смене маршрута.
  */
 const open = useState<boolean>('theme:panel-open', () => false);
 /** Что происходит в блоке профилей: обычное состояние, создание, переименование, удаление. */
 const mode = ref<'idle' | 'create' | 'rename' | 'delete'>('idle');
 const nameInput = ref('');
 const localError = ref<string | null>(null);
-/** Скрытое поле выбора файла: живёт вне поповера (системный диалог его не убивает). */
-const photoInput = useTemplateRef<HTMLInputElement>('photo-input');
 
 const errorText = computed(() => localError.value ?? apiError.value);
 const atLimit = computed(() => (profiles.value?.length ?? 0) >= limit.value);
 const profileCount = computed(() => profiles.value?.length ?? 0);
-const themeName = computed(() => (isDark.value ? 'тёмная' : 'светлая'));
 
 /**
  * С какой базы начинается новый профиль — и почему именно так.
@@ -107,96 +95,37 @@ const createBaseHint = computed(() => {
     : 'Новый профиль начнётся с чистых тем.';
 });
 
-/** Набор текущей темы: значения светлой и тёмной хранятся раздельно. */
-const fills = computed(() => (isDark.value ? FILLS_DARK : FILLS_LIGHT));
-const bgColors = computed(() => (isDark.value ? BG_COLORS_DARK : BG_COLORS_LIGHT));
-const patternColors = computed(() => (isDark.value ? PATTERN_COLORS_DARK : PATTERN_COLORS_LIGHT));
+/** Плитки наборов: образец палитры для текущей темы (заливка + холст + акцент). */
+const paletteOptions = computed(() => {
+  const side = isDark.value ? 'dark' : 'light';
+  return PALETTES.map((id) => {
+    const def = PALETTE_DEFS[id];
+    const fill = def.fill[side];
+    const wash = def.wash[side];
+    const accent = def.accents[0] ?? 'indigo';
+    return {
+      id,
+      label: PALETTE_LABELS[id] ?? def.label,
+      fillClass: fill && fill !== 'theme' ? `fill-${fill}` : '',
+      washClass: wash ? `wash-${wash}` : '',
+      accentClass: `accent-${accent}`,
+    };
+  });
+});
 
-const accents = ACCENTS.map((id) => ({ id, label: ACCENT_LABELS[id] ?? id }));
-const fillOptions = computed(() => fills.value.map((id) => ({ id, label: FILL_LABELS[id] ?? id })));
-const bgColorOptions = computed(() => bgColors.value.map((id) => ({ id, label: bgColorLabel(id, isDark.value) })));
-/**
- * Режимы фона в панели — **три**: «Цвет», «Узор», «Фото».
- *
- * Legacy-значение `theme` («холст темы») из списка убрано: при `bgColor: plain`
- * (белый/чёрный) и насыщенности 0% оно рисует то же, что `color`, поэтому
- * выглядело кнопкой-дублем. Само значение остаётся в `BG_MODES`, `normalizeTune`,
- * `DEFAULT_TUNE` («чистые темы») и в серверном зеркале: старые профили читаются и
- * сохраняются без поломки, панель показывает их как «Цвет».
- */
-const bgModeOptions = BG_MODES
-  .filter((id) => id !== 'theme')
-  .map((id) => ({ id, label: BG_MODE_LABELS[id] ?? id }));
-
-/** Чип режима активен: legacy-`theme` подсвечивает «Цвет» — единственный нейтральный режим. */
-function bgModeActive(id: string): boolean {
-  return tune.value.bg === id || (id === 'color' && tune.value.bg === 'theme');
-}
-
-/**
- * Цвет и насыщенность холста видны везде, где холст красится, — включая legacy
- * `theme`: иначе у чистого профиля эти контролы были бы спрятаны, а после клика
- * по «Цвету» появлялись бы скачком.
- */
-const bgColorVisible = computed(() => ['theme', 'color', 'pattern'].includes(tune.value.bg));
-
-/**
- * Правка цвета/насыщенности включает тонирование, если холст ещё legacy-`theme`.
- *
- * Иначе контролы были бы видны, но «мёртвыми»: `tuneToBackdrop` для `theme` слоёв
- * не рисует. Переключение незаметно (при `plain` и 0% картинка та же) и сразу
- * показывает результат выбора; на сервер по «Сохранить» уходит уже `bg: 'color'`.
- */
-const tintOnEdit = computed<Partial<ThemeTune>>(
-  () => (tune.value.bg === 'theme' ? { bg: 'color' } : {}),
-);
 const patternOptions = PATTERNS.map((id) => ({ id, label: PATTERN_LABELS[id] ?? id }));
-const patternColorOptions = computed(() => patternColors.value.map((id) => ({ id, label: bgColorLabel(id, isDark.value) })));
 const fontOptions = FONTS.map((id) => ({ id, label: FONT_LABELS[id] ?? id }));
 
-const fillId = computed(() => (isDark.value ? tune.value.fill.dark : tune.value.fill.light));
-const bgColorId = computed(() => (isDark.value ? tune.value.bgColor.dark : tune.value.bgColor.light));
-const patternColorId = computed(
-  () => (isDark.value ? tune.value.patternColor.dark : tune.value.patternColor.light),
-);
-
-/**
- * Пара «светлая/тёмная» с заменой текущей половины: одна настройка — одно
- * значение на тему, поэтому правка всегда адресована именно текущей половине.
- */
-function withThemeSide<T>(pair: { light: T; dark: T }, value: T): { light: T; dark: T } {
-  return isDark.value ? { ...pair, dark: value } : { ...pair, light: value };
+function setPalette(id: string): void {
+  updateTune({ palette: id });
 }
-
-const fillDensity = computed<number>({
-  get: () => (isDark.value ? tune.value.fillDensity.dark : tune.value.fillDensity.light),
-  set: (value) => updateTune({ fillDensity: withThemeSide(tune.value.fillDensity, value) }),
-});
-
-const bgSaturation = computed<number>({
-  get: () => tune.value.bgSaturation,
-  set: (value) => updateTune({ bgSaturation: value, ...tintOnEdit.value }),
-});
-
-const patternAlpha = computed<number>({
-  get: () => tune.value.patternAlpha,
-  set: (value) => updateTune({ patternAlpha: value }),
-});
 
 function setAccent(id: string): void {
   updateTune({ accent: id });
 }
 
-function setFill(id: string): void {
-  updateTune({ fill: withThemeSide(tune.value.fill, id) });
-}
-
-function setBgColor(id: string): void {
-  updateTune({ bgColor: withThemeSide(tune.value.bgColor, id), ...tintOnEdit.value });
-}
-
-function setPatternColor(id: string): void {
-  updateTune({ patternColor: withThemeSide(tune.value.patternColor, id) });
+function setGlass(glass: boolean): void {
+  updateTune({ glass });
 }
 
 /** Одинаковый вид чипа-переключателя и его зона клика (≥ 36px по высоте). */
@@ -302,48 +231,17 @@ function discardDraft(): void {
   clearDraft();
 }
 
-function pickPhoto(): void {
-  localError.value = null;
-  photoInput.value?.click();
-}
-
-async function onPhotoPicked(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
-
-  const photo = await uploadPhoto(file);
-  if (!photo) {
-    open.value = true; // системный диалог мог закрыть поповер — возвращаем панель с ошибкой
-    return;
-  }
-  updateTune({ photo, bg: 'image' });
-  open.value = true;
-}
-
-function removePhoto(): void {
-  // Только ссылка: файл на сервере остаётся (на него может ссылаться другой
-  // профиль). Режим `image` без фото рисует холст темы — это штатное состояние,
-  // поэтому режим фона не переключаем за человека.
-  updateTune({ photo: null });
-}
+// Акценты только из списка текущего набора (подписи — из theme-tune).
+const currentAccents = computed(() =>
+  [...paletteAccents(tune.value.palette)].map((id) => ({
+    id,
+    label: ACCENT_LABELS[id] ?? id,
+  })),
+);
 </script>
 
 <template>
   <div>
-    <!-- Поле выбора фото — вне поповера: системный диалог выбора файла закрывает
-         поповер и уничтожил бы содержимое вместе с полем (та же грабля, что в
-         `/preview`). Видимое действие — кнопка «Загрузить» внутри панели, поэтому
-         само поле скрыто от взгляда и от скринридера (`hidden`, не `sr-only`). -->
-    <input
-      ref="photo-input"
-      type="file"
-      :accept="PHOTO_ACCEPT"
-      class="hidden"
-      @change="onPhotoPicked"
-    >
-
     <UPopover v-model:open="open" :content="{ side: 'bottom', align: 'end' }">
       <UButton
         icon="i-lucide-sliders-horizontal"
@@ -355,12 +253,14 @@ function removePhoto(): void {
       />
 
       <template #content>
-        <!-- Высокая панель прокручивается внутри, а не вылезает за экран (макет /preview).
-             Панель — flex-колонка: прокручивается только тело настроек, а подвал
-             с «Сохранить» стоит вне скролла и не перекрывает контролы (раньше был
-             `sticky bottom-0` с отрицательными отступами и висел поверх настроек). -->
+        <!-- Высокая панель прокручивается внутри, а не вылезает за экран. Панель —
+             flex-колонка: прокручивается только тело настроек, а подвал с «Сохранить»
+             стоит вне скролла и не перекрывает контролы. -->
         <div class="flex max-h-[70vh] w-72 flex-col">
-          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5">
+          <!-- `surface-scroll` — тонкая видимая полоса прокрутки: в браузерах с
+               overlay-полосами без неё не видно, что панель листается, и панель
+               выглядит обрезанной посреди секции. -->
+          <div class="surface-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5">
             <!-- ═══ Профили вида ═══ -->
             <section class="space-y-2" aria-labelledby="theme-profiles-label">
               <div class="flex items-baseline justify-between gap-2">
@@ -485,7 +385,58 @@ function removePhoto(): void {
               </p>
             </section>
 
-            <!-- ═══ Основной цвет ═══ -->
+            <!-- ═══ Набор ═══ -->
+            <section
+              role="group"
+              aria-labelledby="theme-palette-label"
+              class="space-y-2 border-t border-default pt-3"
+            >
+              <p id="theme-palette-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                Набор
+              </p>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button
+                  v-for="option in paletteOptions"
+                  :key="option.id"
+                  type="button"
+                  class="flex flex-col overflow-hidden rounded-lg border text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                  :class="tune.palette === option.id
+                    ? 'accent-on-soft border-primary bg-primary-soft'
+                    : 'border-default hover:bg-elevated'"
+                  :aria-label="`Набор: ${option.label}`"
+                  :aria-pressed="tune.palette === option.id"
+                  @click="setPalette(option.id)"
+                >
+                  <!-- Образец палитры: холст с тонировкой (если есть) и поверхность
+                       с заливкой набора; классы локальны для плитки, глобально
+                       ничего не включается. -->
+                  <span
+                    class="flex h-12 items-center p-1.5"
+                    :class="[option.washClass, option.washClass ? 'page-bg-tint' : '', option.accentClass]"
+                    :style="option.washClass ? { '--page-bg-tint-mix': '16%' } : undefined"
+                  >
+                    <span
+                      class="surface-panel flex h-7 w-full items-center gap-1.5 rounded-lg px-2"
+                      :class="option.fillClass"
+                    >
+                      <span
+                        class="size-2.5 shrink-0 rounded-full"
+                        :style="{ backgroundColor: 'var(--ui-primary)' }"
+                      />
+                      <span class="h-1 w-8 rounded-full bg-inverted/20" />
+                    </span>
+                  </span>
+                  <span
+                    class="truncate px-2 py-1 text-sm"
+                    :class="tune.palette === option.id ? 'font-medium text-highlighted' : 'text-muted'"
+                  >
+                    {{ option.label }}
+                  </span>
+                </button>
+              </div>
+            </section>
+
+            <!-- ═══ Акцент ═══ -->
             <section
               role="group"
               aria-labelledby="theme-accent-label"
@@ -494,9 +445,9 @@ function removePhoto(): void {
               <p id="theme-accent-label" class="text-xs font-medium uppercase tracking-wider text-muted">
                 Основной цвет
               </p>
-              <div class="flex items-center gap-1">
+              <div class="flex flex-wrap items-center gap-1">
                 <button
-                  v-for="accent in accents"
+                  v-for="accent in currentAccents"
                   :key="accent.id"
                   type="button"
                   class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
@@ -505,227 +456,64 @@ function removePhoto(): void {
                   :title="accent.label"
                   @click="setAccent(accent.id)"
                 >
-                  <!-- `indigo` — бренд по умолчанию, поэтому кружок берёт текущий
-                       `--ui-primary` без класса (как и сам вид, см. theme-tune.ts). -->
                   <span
                     class="size-5 rounded-full"
-                    :class="[accent.id === 'indigo' ? '' : `accent-${accent.id}`, swatchRing(tune.accent === accent.id)]"
+                    :class="[`accent-${accent.id}`, swatchRing(tune.accent === accent.id)]"
                     :style="{ backgroundColor: 'var(--ui-primary)' }"
                   />
                 </button>
               </div>
             </section>
 
-            <!-- ═══ Заливка полей + плотность ═══ -->
-            <section class="space-y-3 border-t border-default pt-3">
-              <div
-                role="group"
-                aria-labelledby="theme-fill-label"
-                class="space-y-2"
-              >
-                <p id="theme-fill-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                  Заливка полей · {{ themeName }} тема
-                </p>
-                <div class="flex flex-wrap gap-1">
-                  <button
-                    v-for="fill in fillOptions"
-                    :key="fill.id"
-                    type="button"
-                    :class="chipClass(fillId === fill.id)"
-                    :aria-label="`Заливка полей: ${fill.label}`"
-                    :aria-pressed="fillId === fill.id"
-                    :title="fill.label"
-                    @click="setFill(fill.id)"
-                  >
-                    <span
-                      class="size-3 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/25"
-                      :class="`fill-${fill.id}`"
-                      :style="{ backgroundColor: 'var(--surface-fill)' }"
-                    />
-                    {{ fill.label }}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <p class="text-xs font-medium uppercase tracking-wider text-muted">Плотность заливки</p>
-                  <span class="text-sm tabular-nums text-muted">{{ fillDensity }}%</span>
-                </div>
-                <USlider
-                  v-model="fillDensity"
-                  :min="0"
-                  :max="100"
-                  :step="1"
-                  class="mt-2"
-                  aria-label="Плотность заливки"
-                />
-                <p class="mt-1 text-sm text-muted">100% — сплошная поверхность, ниже — стекло</p>
+            <!-- ═══ Узор ═══ -->
+            <section
+              role="group"
+              aria-labelledby="theme-pattern-label"
+              class="space-y-2 border-t border-default pt-3"
+            >
+              <p id="theme-pattern-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                Узор
+              </p>
+              <div class="flex flex-wrap gap-1">
+                <button
+                  v-for="option in patternOptions"
+                  :key="option.id"
+                  type="button"
+                  :class="chipClass(tune.pattern === option.id)"
+                  :aria-pressed="tune.pattern === option.id"
+                  @click="updateTune({ pattern: option.id })"
+                >
+                  {{ option.label }}
+                </button>
               </div>
             </section>
 
-            <!-- ═══ Фон ═══ -->
-            <section class="space-y-3 border-t border-default pt-3">
-              <div role="group" aria-labelledby="theme-bg-label" class="space-y-2">
-                <p id="theme-bg-label" class="text-xs font-medium uppercase tracking-wider text-muted">Фон</p>
-                <div class="flex flex-wrap items-center gap-1">
-                  <button
-                    v-for="bgMode in bgModeOptions"
-                    :key="bgMode.id"
-                    type="button"
-                    :class="chipClass(bgModeActive(bgMode.id))"
-                    :aria-pressed="bgModeActive(bgMode.id)"
-                    @click="updateTune({ bg: bgMode.id })"
-                  >
-                    {{ bgMode.label }}
-                  </button>
-                  <UButton
-                    size="lg"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-upload"
-                    :disabled="loading"
-                    @click="pickPhoto"
-                  >
-                    Загрузить
-                  </UButton>
-                  <UButton
-                    v-if="tune.photo"
-                    size="lg"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-x"
-                    aria-label="Убрать фото фона"
-                    title="Убрать фото фона"
-                    @click="removePhoto"
-                  />
-                </div>
-              </div>
-
-              <div v-if="tune.photo" class="flex items-center gap-2">
-                <img
-                  :src="tune.photo.url"
-                  alt="Фото фона профиля"
-                  class="size-12 shrink-0 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/20"
-                >
-                <p class="text-sm text-muted">Своё фото · до 2 МБ</p>
-              </div>
-              <p v-else-if="tune.bg === 'image'" class="text-sm text-muted">
-                Фото нет — показан холст темы. Подойдёт PNG, JPEG или WebP до 2 МБ.
+            <!-- ═══ Панели: сплошные или стекло (ровно 72%) ═══ -->
+            <section
+              role="group"
+              aria-labelledby="theme-glass-label"
+              class="space-y-2 border-t border-default pt-3"
+            >
+              <p id="theme-glass-label" class="text-xs font-medium uppercase tracking-wider text-muted">
+                Панели
               </p>
-
-              <!-- Цвет холста: только там, где он что-то красит (цвет, узор и legacy
-                   `theme` — у него контролы видны, но правка сразу включает «Цвет»). -->
-              <div
-                v-if="bgColorVisible"
-                role="group"
-                aria-labelledby="theme-bg-color-label"
-                class="space-y-2"
-              >
-                <p id="theme-bg-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                  Цвет фона · {{ themeName }} тема
-                </p>
-                <div class="flex flex-wrap items-center gap-1">
-                  <button
-                    v-for="option in bgColorOptions"
-                    :key="option.id"
-                    type="button"
-                    class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                    :aria-label="`Цвет фона: ${option.label}`"
-                    :aria-pressed="bgColorId === option.id"
-                    :title="option.label"
-                    @click="setBgColor(option.id)"
-                  >
-                    <span
-                      class="block size-5 rounded-full"
-                      :class="[`wash-${option.id}`, swatchRing(bgColorId === option.id)]"
-                      :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
-                    />
-                  </button>
-                </div>
-
-                <div>
-                  <div class="flex items-baseline justify-between gap-2">
-                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Насыщенность фона</p>
-                    <span class="text-sm tabular-nums text-muted">{{ bgSaturation }}%</span>
-                  </div>
-                  <USlider
-                    v-model="bgSaturation"
-                    :min="0"
-                    :max="100"
-                    :step="1"
-                    class="mt-2"
-                    aria-label="Насыщенность фона"
-                  />
-                  <p class="mt-1 text-sm text-muted">0% — чистый холст темы, 100% — плотный цвет фона</p>
-                </div>
-              </div>
-
-              <!-- Узор: цвет и прозрачность показываем только когда узор выбран —
-                   иначе панель забита настройками, которые ни на что не влияют. -->
-              <div
-                v-if="tune.bg === 'pattern'"
-                role="group"
-                aria-labelledby="theme-pattern-label"
-                class="space-y-2"
-              >
-                <p id="theme-pattern-label" class="text-xs font-medium uppercase tracking-wider text-muted">Узор</p>
-                <div class="flex flex-wrap gap-1">
-                  <button
-                    v-for="option in patternOptions"
-                    :key="option.id"
-                    type="button"
-                    :class="chipClass(tune.pattern === option.id)"
-                    :aria-pressed="tune.pattern === option.id"
-                    @click="updateTune({ pattern: option.id })"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </div>
-
-              <div
-                v-if="tune.bg === 'pattern' && patternVisible(tune)"
-                role="group"
-                aria-labelledby="theme-pattern-color-label"
-                class="space-y-2"
-              >
-                <p id="theme-pattern-color-label" class="text-xs font-medium uppercase tracking-wider text-muted">
-                  Цвет узора · {{ themeName }} тема
-                </p>
-                <div class="flex flex-wrap items-center gap-1">
-                  <button
-                    v-for="option in patternColorOptions"
-                    :key="option.id"
-                    type="button"
-                    class="flex size-9 items-center justify-center rounded-full transition focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
-                    :aria-label="`Цвет узора: ${option.label}`"
-                    :aria-pressed="patternColorId === option.id"
-                    :title="option.label"
-                    @click="setPatternColor(option.id)"
-                  >
-                    <span
-                      class="block size-5 rounded-full"
-                      :class="[`wash-${option.id}`, swatchRing(patternColorId === option.id)]"
-                      :style="{ backgroundImage: 'linear-gradient(135deg, var(--wash-a), var(--wash-b))' }"
-                    />
-                  </button>
-                </div>
-
-                <div>
-                  <div class="flex items-baseline justify-between gap-2">
-                    <p class="text-xs font-medium uppercase tracking-wider text-muted">Прозрачность узора</p>
-                    <span class="text-sm tabular-nums text-muted">{{ patternAlpha }}%</span>
-                  </div>
-                  <USlider
-                    v-model="patternAlpha"
-                    :min="0"
-                    :max="100"
-                    :step="1"
-                    class="mt-2"
-                    aria-label="Прозрачность узора"
-                  />
-                </div>
+              <div class="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  :class="chipClass(!tune.glass)"
+                  :aria-pressed="!tune.glass"
+                  @click="setGlass(false)"
+                >
+                  {{ GLASS_LABELS.solid }}
+                </button>
+                <button
+                  type="button"
+                  :class="chipClass(tune.glass)"
+                  :aria-pressed="tune.glass"
+                  @click="setGlass(true)"
+                >
+                  {{ GLASS_LABELS.glass }}
+                </button>
               </div>
             </section>
 

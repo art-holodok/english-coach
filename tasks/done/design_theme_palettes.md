@@ -148,3 +148,60 @@ e2e/tests/theme-tokens.spec.ts e2e/tests/settings.spec.ts`; `npm run test:visual
 и `npm run test:visual`; 2 снимка панели (1440, светлая/тёмная) и 1 экран с парой палитр
 (например `/` с «Садом» и «Графитом») → посмотреть глазами; перед отчётом — полный
 `npm run test:e2e` (или явно сказать, какие спеки не гонялись).
+
+## Реализация (2027-01-01)
+
+- **что сделано**: `ThemeTune` сжат до пяти полей — `palette` (`clean` / `mist` / `garden` /
+  `sand` / `lilac` / `graphite`), `accent` (только из списка набора), `pattern`, `glass`
+  (boolean, «стекло» = ровно 72%), `font`. Таблица `PALETTE_DEFS` связывает для светлой и
+  тёмной темы заливку (`fill-*`), тонировку холста (`wash-*`) и допустимые акценты; новых
+  цветов нет. Удалены выбор заливки, ползунки плотности / насыщенности / прозрачности,
+  режимы фона (Цвет / Узор / Фото), цвет холста и цвет узора, загрузка фото. Вывод:
+  холст `page-bg-tint wash-<палитра>` + `--page-bg-tint-mix: 16%`; поверхности
+  `fill-<палитра темы>` (`clean`/`theme` — без класса); узор `pattern pattern-<узор>
+  [wash-<палитра>]` + `--pattern-opacity: 0.20` (у `clean` без `wash-*`, цвет из акцента);
+  стекло `surface-glass` + `--surface-fill-alpha: 72%`; акцент `accent-<id>` (у `clean` +
+  `indigo` — без класса); шрифт `font-<id>`, кроме `rubik`; «Чистые темы» = `<html>` без
+  классов и `style`. `normalizeTune` (и серверное зеркало `normalizeThemeTune`) принимает
+  старую форму JSON: палитра из `fill` (`mist`/`mint→garden`/`sand`/`lilac`) или `bgColor`
+  (`lavender→lilac`, `sky→mist`, `graphite`, `plain→clean`), акцент вне списка палитры →
+  её дефолт, `glass` = старая плотность < 100 хотя бы в одной теме, `pattern`/`font` как
+  были, фото/`bg`/`bgColor`/`patternColor`/`bgSaturation`/`patternAlpha`/`fillDensity`
+  отбрасываются; неизвестное/битое → дефолт (белый список, без 400).
+- **интерфейс**: `ThemePanel.vue` — пять блоков: «Набор» (6 плиток с образцом палитры и
+  `aria-pressed`), «Основной цвет» (кружки только из списка набора, при смене набора чужой
+  акцент сбрасывается на дефолт набора), «Узор» (чипы), «Панели» («Сплошные/Стекло»),
+  «Шрифт»; тело панели прокручивается классом `surface-scroll`, подвал с «Сохранить» вне
+  скролла; профили (≤ 3), черновик, «Вернуть чистые темы» — как раньше. `AppearanceSummary`
+  — чипы «профиль · тема · набор · акцент · узор (если не «Нет») · Стекло (если вкл.) ·
+  шрифт · черновик». `pages/design.vue` — новая секция «Палитры: 6 курируемых наборов»
+  (плитки с образцом и кружками допустимых акцентов, маркер `[data-palette]`).
+  `ThemeBackdrop.vue` — только холст-тонировка и узор палитры; `useThemeProfile` — без
+  `uploadPhoto/clearPhoto/density`.
+- **файлы**: `apps/frontend/app/utils/theme-tune.ts`, зеркало
+  `apps/backend/src/theme-profiles/theme-tune.ts`, `composables/useThemeProfile.ts`,
+  `plugins/theme-profile.ts`, `components/ThemePanel.vue`, `components/ThemeBackdrop.vue`,
+  `components/settings/AppearanceSummary.vue`, `pages/design.vue`,
+  `apps/backend/src/files/files.controller.ts` (только комментарии про фото профиля);
+  `e2e/tests/theme-profiles.spec.ts` (4 юнит-кейса зеркал/нормализации + 3 API новой и
+  старой формы + 13 UI), `theme-tokens.spec.ts` (+ кейс «все шесть палитр × две темы»:
+  контраст ≥ 4.5:1 и axe), `settings.spec.ts`; доки — `DESIGN.md` §4 (D30) и §6,
+  `docs/areas/frontend-structure.md`, `docs/testing.md`.
+- **проверено**: `npm run typecheck` — exit 0; таргетно `theme-profiles` + `theme-tokens` +
+  `settings` — 37 passed / 0 failed; `npm run test:visual` — 6 passed (эталоны не
+  изменились, `test:visual:update` пересоздал те же пиксели); `npm run
+  design:check:local:auth` — 42 проверки, 0 проблем, 4 не критичных замечания (кнопки
+  < 36px на витрине `/design`); снимки 1440 (светлая/тёмная панель, `/` с «Садом» и
+  «Графитом», секция палитр) просмотрены глазами; полный `npm run test:e2e` — **256
+  passed / 0 failed / 6 skipped** (15.9 мин). Попутно поправлено: cookie черновика в
+  тестах читается через `expect.poll` (Nuxt пишет cookie вотчером, следующего тика), и
+  возвращены снятые при переписывании проверки подвала (подсказка о несохранённых правках
+  и высота подвала после сохранения).
+- **коммит**: см. `git log` ветки `feat/design-system-nuxt-ui` (`feat(design): курируемые
+  палитры вместо свободных настроек вида`); пуш не делался, на прод не выложено.
+- **остаточные риски**: содержимое панели выше `70vh`, поэтому на экране 900px она
+  листается (подвал вне скролла — как и раньше); в headless-снимках полоса прокрутки
+  overlay и не видна — на классических полосах `surface-scroll` даёт тонкую полосу в
+  палитре темы; контраст «стекла» (72%) поверх цветного холста проверен axe и замером
+  плейсхолдеров в e2e, пиксельным эталоном не закреплён; `/preview` не тронут (своя
+  модель).

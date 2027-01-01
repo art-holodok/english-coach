@@ -1,17 +1,13 @@
 import { useApi } from '~/composables/useApi';
 import {
   DEFAULT_TUNE,
-  PHOTO_MAX_BYTES,
-  PHOTO_TYPES,
   PROFILE_LIMIT,
   PROFILE_NAME_MAX,
-  fillDensityOf,
   normalizeTune,
   tuneToBackdrop,
   tuneToHtmlClasses,
   tuneToInlineStyle,
   type ThemeBackdrop,
-  type ThemePhoto,
   type ThemeTune,
 } from '~/utils/theme-tune';
 
@@ -118,7 +114,6 @@ function humanError(error: unknown, fallback: string, limit: number): string {
   }
   if (status === 401) return 'Нужно войти в аккаунт';
   if (status === 400) return `Проверьте название: 1–${PROFILE_NAME_MAX} символов`;
-  if (status === 413) return 'Файл больше 2 МБ — уменьшите фото';
 
   const message = e?.data?.message;
   if (typeof message === 'string' && message.trim()) return message;
@@ -178,9 +173,6 @@ export function useThemeProfile() {
   const effectiveTune = computed<ThemeTune>(() =>
     dirty.value && draft.value ? draft.value.tune : activeTune.value,
   );
-
-  /** Настройки для панели по текущей теме (светлая/тёмная). */
-  const density = computed<number>(() => fillDensityOf(effectiveTune.value, isDark.value));
 
   /** Классы для `<html>`: их проставляет сервер (плагин) и обновляет клиент. */
   const htmlClasses = computed<string[]>(() => tuneToHtmlClasses(effectiveTune.value, isDark.value));
@@ -448,8 +440,7 @@ export function useThemeProfile() {
   }
 
   /**
-   * Удалить профиль. Активный → «чистые темы» (cookie снимается), фото файла
-   * не удаляем: на него может ссылаться другой профиль.
+   * Удалить профиль. Активный → «чистые темы» (cookie снимается).
    */
   async function removeProfile(id: number): Promise<boolean> {
     loading.value = true;
@@ -471,50 +462,6 @@ export function useThemeProfile() {
     }
   }
 
-  /**
-   * Загрузить фото фона: `POST /api/files` (multipart) → `{ fileId, url }`.
-   *
-   * Проверки до отправки (тип и размер) — чтобы не гонять 5 МБ по сети ради
-   * `413`; сервер проверяет те же условия независимо. Ссылка — относительная
-   * (`/api/files/stream?fileKey=...`): она не протухает, а доступ к файлу
-   * закрывает JWT-cookie, которую браузер отправит сам.
-   */
-  async function uploadPhoto(file: File): Promise<ThemePhoto | null> {
-    if (!PHOTO_TYPES.includes(file.type as (typeof PHOTO_TYPES)[number])) {
-      error.value = 'Подойдёт PNG, JPEG или WebP';
-      return null;
-    }
-    if (file.size > PHOTO_MAX_BYTES) {
-      error.value = 'Файл больше 2 МБ — уменьшите фото';
-      return null;
-    }
-
-    loading.value = true;
-    error.value = null;
-    try {
-      const form = new FormData();
-      form.append('file', file);
-      const uploaded = await api.request<{ fileKey: string; fileId: number }>('/files', {
-        method: 'POST',
-        body: form,
-      });
-      return {
-        fileId: uploaded.fileId,
-        url: `/api/files/stream?fileKey=${encodeURIComponent(uploaded.fileKey)}`,
-      };
-    } catch (e) {
-      error.value = humanError(e, 'Фото не загрузилось — проверьте соединение', limit.value);
-      return null;
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  /** Убрать фото из настроек (сам файл остаётся на сервере). */
-  function clearPhoto(): void {
-    updateTune({ photo: null });
-  }
-
   return {
     // состояние
     activeId,
@@ -523,7 +470,6 @@ export function useThemeProfile() {
     effectiveTune,
     draft,
     dirty,
-    density,
     profiles,
     limit,
     loading,
@@ -549,8 +495,5 @@ export function useThemeProfile() {
     createProfile,
     renameProfile,
     removeProfile,
-    // фото
-    uploadPhoto,
-    clearPhoto,
   };
 }

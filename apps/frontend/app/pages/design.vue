@@ -32,6 +32,12 @@ import {
   type ScenarioItemView,
   type ScenarioStage,
 } from '~/utils/scenario';
+import {
+  ACCENT_LABELS,
+  PALETTES,
+  PALETTE_DEFS,
+  PALETTE_LABELS,
+} from '~/utils/theme-tune';
 
 definePageMeta({ layout: 'default', middleware: ['shell'] });
 
@@ -60,7 +66,7 @@ const typeScale = [
 const buttonColors = ['primary', 'secondary', 'success', 'warning', 'error', 'info', 'neutral'] as const;
 const buttonVariants = ['solid', 'outline', 'soft', 'subtle', 'ghost', 'link'] as const;
 
-/* ── Наборы вида (задача 02): плотность заливки, узоры, акценты, шрифты ──
+/* ── Наборы вида (задача 02): палитры, плотность заливки, узоры, акценты, шрифты ──
    Витрина показывает их собой: классы ставятся на образцы, а не на `<html>`,
    поэтому глобально ничего не включается. Значения (цвета, проценты) живут
    в токенах `main.css` («Наборы вида»), в разметке нет ни одного hex-цвета. */
@@ -96,6 +102,30 @@ const showcaseFonts = [
 
 /** Прозрачность узора на образце: дефолт продукта — 0 (слой не рисуется). */
 const showcasePatternOpacity = '0.35';
+
+/**
+ * Палитры (курируемые наборы вида): образец для текущей темы — холст
+ * с тонировкой, поверхность с заливкой и допустимые акценты. Подписи и сами
+ * пары берутся из `utils/theme-tune.ts`, второй копии таблицы на витрине нет.
+ */
+const showcasePalettes = computed(() => {
+  const side = isDark.value ? 'dark' : 'light';
+  return PALETTES.map((id) => {
+    const def = PALETTE_DEFS[id];
+    const fill = def.fill[side];
+    const wash = def.wash[side];
+    return {
+      id,
+      label: PALETTE_LABELS[id] ?? def.label,
+      fillClass: fill && fill !== 'theme' ? `fill-${fill}` : '',
+      washClass: wash ? `wash-${wash}` : '',
+      accents: def.accents.map((accentId) => ({
+        id: accentId,
+        label: ACCENT_LABELS[accentId] ?? accentId,
+      })),
+    };
+  });
+});
 
 const demoUser = reactive({ login: 'student', password: 'secret', role: 'user' });
 const roleItems = [
@@ -875,6 +905,54 @@ const demoPlanFilled: PlannerPlan = {
           <span>Строка списка — нажмите или наведите</span>
           <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
         </NuxtLink>
+      </div>
+
+      <!--
+        Курируемые палитры: связывают заливку поверхностей, тонировку холста и
+        допустимые акценты для светлой и тёмной темы. Акцент профиля — только из
+        списка набора; образец показывает набор для текущей темы.
+      -->
+      <div class="rounded-xl border border-default p-4">
+        <p class="text-sm font-medium text-highlighted">Палитры: 6 курируемых наборов</p>
+        <p class="mt-1 max-w-2xl text-xs text-muted">
+          Палитра сама задаёт пару «заливка + тонировка холста» для обеих тем и
+          список допустимых акцентов (кружки на плитке). Новых цветов нет — только
+          существующие классы <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">fill-*</code>,
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">wash-*</code> и
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">accent-*</code>.
+          «Чистые темы» не ставят ни одного класса.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            v-for="paletteItem in showcasePalettes"
+            :key="paletteItem.id"
+            class="overflow-hidden rounded-xl border border-default"
+            :data-palette="paletteItem.id"
+          >
+            <div
+              class="p-3"
+              :class="[paletteItem.washClass, paletteItem.washClass ? 'page-bg-tint' : '']"
+              :style="paletteItem.washClass ? { '--page-bg-tint-mix': '16%' } : undefined"
+            >
+              <div class="surface-panel space-y-2 p-3" :class="paletteItem.fillClass">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-medium text-highlighted">{{ paletteItem.label }}</span>
+                  <span class="flex items-center gap-1" aria-hidden="true">
+                    <span
+                      v-for="accent in paletteItem.accents"
+                      :key="accent.id"
+                      class="size-3 rounded-full"
+                      :class="`accent-${accent.id}`"
+                      :style="{ backgroundColor: 'var(--ui-primary)' }"
+                      :title="accent.label"
+                    />
+                  </span>
+                </div>
+                <p class="text-sm text-muted">Текст на панели и приглушённая подпись</p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!--

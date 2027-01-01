@@ -1,5 +1,7 @@
 import { test, expect } from '../fixtures';
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import * as frontTune from '../../apps/frontend/app/utils/theme-tune';
 
 // Наборы вида из макета `/preview` в продукте (`tasks/todo/02_mockup_surfaces_tokens.md`,
 // критерий 10). Задача перенесла «макетный» вид из `mock.css` в `main.css` как
@@ -738,5 +740,203 @@ uiDescribe('Токены вида: главная без настроек (UI)',
       // иначе панель получила бы чужой фон/границу.
       expect(await backgroundOf(panel), `${where}: фон из --surface-fill`).toBe(fill);
     }
+  });
+});
+
+/* ═══════════════ 7. все шесть палитр × две темы ═══════════════ */
+
+/**
+ * Замер контраста текста/плейсхолдера к эффективному фону (композит предков).
+ *
+ * Почему canvas: палитра Tailwind отдаёт `oklch()`, Nuxt UI — `color-mix()`,
+ * а canvas принимает любой CSS-цвет и возвращает sRGB-байты — то, что видит
+ * глаз. Фон собираем по цепочке предков (`source-over`), потому что панели при
+ * «стекле» и строки полупрозрачные, а тело страницы тонировано палитрой.
+ */
+function paletteContrastProbe(target: ReturnType<Page['locator']>, pseudo: string | null = null) {
+  return target.evaluate((el, pseudoSelector) => {
+    interface Rgba {
+      r: number;
+      g: number;
+      b: number;
+      a: number;
+    }
+
+    const rgbaOf = (color: string): Rgba => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return { r: r!, g: g!, b: b!, a: a! / 255 };
+    };
+
+    const over = (top: Rgba, bottom: Rgba): Rgba => {
+      const alpha = top.a + bottom.a * (1 - top.a);
+      const mix = (channelTop: number, channelBottom: number) =>
+        alpha === 0 ? 0 : (channelTop * top.a + channelBottom * bottom.a * (1 - top.a)) / alpha;
+      return {
+        r: mix(top.r, bottom.r),
+        g: mix(top.g, bottom.g),
+        b: mix(top.b, bottom.b),
+        a: alpha,
+      };
+    };
+
+    const luminance = ({ r, g, b }: Rgba): number => {
+      const channel = (value: number) => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+
+    const contrast = (first: Rgba, second: Rgba): number => {
+      const a = luminance(first);
+      const b = luminance(second);
+      const light = Math.max(a, b);
+      const dark = Math.min(a, b);
+      return (light + 0.05) / (dark + 0.05);
+    };
+
+    const layers: Rgba[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      layers.push(rgbaOf(getComputedStyle(node).backgroundColor));
+    }
+    let background: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+    for (const layer of layers.reverse()) background = over(layer, background);
+
+    const style = getComputedStyle(el);
+    const color = pseudoSelector ? getComputedStyle(el, pseudoSelector).color : style.color;
+    if (!color) {
+      throw new Error(
+        `getComputedStyle не вернул цвет для ${pseudoSelector ?? 'текста'} — элемент не отрисован`,
+      );
+    }
+
+    return {
+      color,
+      background: `rgb(${Math.round(background.r)}, ${Math.round(background.g)}, ${Math.round(background.b)})`,
+      ratio: contrast(over(rgbaOf(color), background), background),
+    };
+  }, pseudo);
+}
+
+uiDescribe('Токены вида: все шесть палитр × две темы (UI)', () => {
+  test('палитры: приглушённый текст и плейсхолдеры ≥ 4.5:1, без критичных axe и ошибок консоли', async ({
+    connectedPage,
+  }) => {
+    test.setTimeout(300_000);
+    const page = connectedPage;
+
+    const consoleErrors: string[] = [];
+    page.on('pageerror', (error) => consoleErrors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+
+    // Витрина показывает все шесть палитр плиткой (источник — theme-tune).
+    await openDesign(page);
+    for (const paletteId of frontTune.PALETTES) {
+      await expect(
+        page.locator(`[data-palette="${paletteId}"]`),
+        `на витрине есть плитка палитры ${paletteId}`,
+      ).toHaveCount(1);
+    }
+
+    const MIN_CONTRAST = 4.5;
+
+    for (const theme of ['light', 'dark'] as const) {
+      const dark = theme === 'dark';
+      await page.context().addCookies([{ name: 'nuxt-color-mode', value: theme, url: BASE_URL }]);
+      await page.goto(`${BASE_URL}/design`);
+      await expect(page.getByRole('main'), 'витрина /design открылась').toBeVisible({
+        timeout: 20_000,
+      });
+      await waitForHydration(page);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')), {
+          timeout: 10_000,
+          message: `тема «${theme}» применилась`,
+        })
+        .toBe(dark);
+
+      for (const paletteId of frontTune.PALETTES) {
+        const def = frontTune.PALETTE_DEFS[paletteId];
+        const tune = {
+          palette: paletteId,
+          accent: def.accents[0]!,
+          pattern: 'none',
+          glass: false,
+          font: 'rubik',
+        };
+        const classes = frontTune.tuneToHtmlClasses(tune, dark);
+        const style = frontTune.tuneToInlineStyle(tune, dark);
+        const backdrop = frontTune.tuneToBackdrop(tune, dark);
+
+        await page.evaluate(
+          ({ paletteTheme, paletteClasses, paletteStyle, tintClass }) => {
+            const html = document.documentElement;
+            html.className = [
+              paletteTheme === 'dark' ? 'dark' : 'light',
+              ...paletteClasses,
+            ].join(' ');
+            if (paletteStyle) html.setAttribute('style', paletteStyle);
+            else html.removeAttribute('style');
+
+            // Холст палитры — на `body`: так его видит и контрастный пробник,
+            // и axe (в продукте тонировка лежит отдельным слоем под контентом).
+            const body = document.body;
+            for (const cls of Array.from(body.classList)) {
+              if (cls === 'page-bg-tint' || cls.startsWith('wash-')) body.classList.remove(cls);
+            }
+            if (tintClass) {
+              for (const cls of tintClass.split(/\s+/)) body.classList.add(cls);
+            }
+          },
+          { paletteTheme: theme, paletteClasses: classes, paletteStyle: style, tintClass: backdrop.tintClass },
+        );
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+            }),
+        );
+
+        const where = `${paletteId} / ${theme}`;
+
+        // ── Приглушённый текст на панели — не ниже 4.5:1 ──
+        const muted = page.locator('main .surface-panel p.text-muted').first();
+        await expect(muted, `${where}: приглушённый текст на панели`).toBeVisible();
+        const mutedProbe = await paletteContrastProbe(muted);
+        expect(
+          mutedProbe.ratio,
+          `${where}: приглушённый текст — не ниже ${MIN_CONTRAST}:1 (${mutedProbe.ratio.toFixed(2)}:1, ${mutedProbe.color} на ${mutedProbe.background})`,
+        ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+
+        // ── Плейсхолдер поля ввода — не ниже 4.5:1 ──
+        const input = page.getByPlaceholder('не заполнено');
+        await expect(input, `${where}: поле витрины «не заполнено»`).toBeVisible();
+        await expect(input, `${where}: поле пустое`).toHaveValue('');
+        const placeholderProbe = await paletteContrastProbe(input, '::placeholder');
+        expect(
+          placeholderProbe.ratio,
+          `${where}: плейсхолдер — не ниже ${MIN_CONTRAST}:1 (${placeholderProbe.ratio.toFixed(2)}:1, ${placeholderProbe.color} на ${placeholderProbe.background})`,
+        ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+
+        // ── Критичных нарушений axe нет ──
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+        const critical = results.violations.filter((violation) => violation.impact === 'critical');
+        expect(
+          critical.map((violation) => `${violation.id}: ${violation.help}`),
+          `${where}: критичных нарушений axe нет`,
+        ).toEqual([]);
+      }
+    }
+
+    expect(consoleErrors, 'ошибок в консоли нет').toEqual([]);
   });
 });
