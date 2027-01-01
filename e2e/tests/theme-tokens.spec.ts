@@ -26,7 +26,8 @@ import * as frontTune from '../../apps/frontend/app/utils/theme-tune';
 //      `--accent-solid` и `--ui-primary`, и все три переключаются вместе с
 //      акцентом (значения пяти акцентов различаются между собой); значения —
 //      настоящие цвета для браузера (`oklch()`/`oklab()`/`rgb()`/hex), а не
-//      неподставленный `var(...)`;
+//      неподставленный `var(...)` (шкалы Radix Colors — задача
+//      `design_theme_palettes_refine`);
 //   4. четыре шрифта: класс `font-<id>` на `<html>` меняет `--font-sans`, и
 //      `getComputedStyle(document.body).fontFamily` содержит нужное семейство;
 //   5. узор: слой `pattern-*` не перехватывает клики (`pointer-events: none` —
@@ -871,6 +872,7 @@ uiDescribe('Токены вида: все шесть палитр × две те
           accent: def.accents[0]!,
           pattern: 'none',
           glass: false,
+          glassAlpha: 72,
           font: 'rubik',
         };
         const classes = frontTune.tuneToHtmlClasses(tune, dark);

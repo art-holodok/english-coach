@@ -45,6 +45,94 @@
   --color-brand-900: #312e81;
   --color-brand-950: #1e1b4b;
 
+  /* Палитры и акценты наборов вида — шкалы Radix Colors (задача
+     `design_theme_palettes_refine`). Поверхности и холсты держат хрому ≤ 0.02:
+     светлые — почти белые с лёгким оттенком, тёмные — глубокие нейтрали того же
+     оттенка (без «кислотного» изумруда и «грязного» индиго). Акценты — 4 роли
+     на тему (`--ui-primary`, мягкая подложка, чернильный текст, заливка кнопки).
+     static — как и brand: без него Tailwind 4 вырежет неиспользуемые токены, а
+     на них ссылаются классы `fill-*`/`wash-*`/`accent-*` в конце файла. */
+  --color-palette-mist-fill: #fcfcfd;
+  --color-palette-mist-canvas: #f0f0f3;
+  --color-palette-mist-wash: #8dcae3;
+  --color-palette-mist-fill-dark: #272a2d;
+  --color-palette-mist-canvas-dark: #111113;
+  --color-palette-mist-wash-dark: #1b537b;
+
+  --color-palette-garden-fill: #fbfdfc;
+  --color-palette-garden-canvas: #eef1f0;
+  --color-palette-garden-wash: #8bceb6;
+  --color-palette-garden-fill-dark: #272a29;
+  --color-palette-garden-canvas-dark: #101211;
+  --color-palette-garden-wash-dark: #20573e;
+
+  --color-palette-sand-fill: #fdfdfc;
+  --color-palette-sand-canvas: #f1f0ef;
+  --color-palette-sand-wash: #f3d673;
+  --color-palette-sand-fill-dark: #2a2a28;
+  --color-palette-sand-canvas-dark: #111110;
+  --color-palette-sand-wash-dark: #5c3d05;
+
+  --color-palette-lilac-fill: #fdfcfd;
+  --color-palette-lilac-canvas: #f2eff3;
+  --color-palette-lilac-wash: #d4cafe;
+  --color-palette-lilac-fill-dark: #2b292d;
+  --color-palette-lilac-canvas-dark: #121113;
+  --color-palette-lilac-wash-dark: #473876;
+
+  /* У `graphite` светлая поверхность — цвет темы (`fill-theme`), поэтому своего
+     светлого fill-токена нет. */
+  --color-palette-graphite-canvas: #f0f0f0;
+  --color-palette-graphite-wash: #cdced6;
+  --color-palette-graphite-fill-dark: #2a2a28;
+  --color-palette-graphite-canvas-dark: #111111;
+  --color-palette-graphite-wash-dark: #363a3f;
+
+  --color-accent-indigo-primary: #3e63dd;
+  --color-accent-indigo-soft: #edf2fe;
+  --color-accent-indigo-ink: #304aa0;
+  --color-accent-indigo-solid: #2f4ba8;
+  --color-accent-indigo-primary-dark: #5472e4;
+  --color-accent-indigo-soft-dark: #182449;
+  --color-accent-indigo-ink-dark: #9eb1ff;
+  --color-accent-indigo-solid-dark: #708deb;
+
+  --color-accent-teal-primary: #12a594;
+  --color-accent-teal-soft: #e0f8f3;
+  --color-accent-teal-ink: #0a6b5e;
+  --color-accent-teal-solid: #006f60;
+  --color-accent-teal-primary-dark: #0eb39e;
+  --color-accent-teal-soft-dark: #0d2d2a;
+  --color-accent-teal-ink-dark: #0bd8b6;
+  --color-accent-teal-solid-dark: #0eb39e;
+
+  --color-accent-green-primary: #30a46c;
+  --color-accent-green-soft: #e6f6eb;
+  --color-accent-green-ink: #206949;
+  --color-accent-green-solid: #1a6e49;
+  --color-accent-green-primary-dark: #33b074;
+  --color-accent-green-soft-dark: #132d21;
+  --color-accent-green-ink-dark: #3dd68c;
+  --color-accent-green-solid-dark: #33b074;
+
+  --color-accent-brown-primary: #ad7f58;
+  --color-accent-brown-soft: #f6eee7;
+  --color-accent-brown-ink: #694f3e;
+  --color-accent-brown-solid: #6c4e3a;
+  --color-accent-brown-primary-dark: #b88c67;
+  --color-accent-brown-soft-dark: #28211d;
+  --color-accent-brown-ink-dark: #dbb594;
+  --color-accent-brown-solid-dark: #b88c67;
+
+  --color-accent-orange-primary: #ef5f00;
+  --color-accent-orange-soft: #ffefd6;
+  --color-accent-orange-ink: #a24316;
+  --color-accent-orange-solid: #ac4000;
+  --color-accent-orange-primary-dark: #ff801f;
+  --color-accent-orange-soft-dark: #331e0b;
+  --color-accent-orange-ink-dark: #ffa057;
+  --color-accent-orange-solid-dark: #ff801f;
+
   /* Мягкая подложка акцента (реплика ученика, аватар): плотный тон вместо
      alpha-заливки — `DESIGN.md` §2. Ступени подбираются по теме ниже;
      светлая — 50, тёмная — 950.
@@ -288,10 +376,9 @@
   --ui-text-muted: var(--color-slate-400);
   /* Плейсхолдеры: дефолт `neutral-500` на `bg-default` (`slate-900`) — 3.74:1.
      `slate-400` даёт 5.58–7.68:1 на тёмных поверхностях (панель `slate-800`,
-     строка, холст `slate-950`, набор `graphite`), но остаётся приглушённым
-     относительно основного текста (`slate-200`: 11.90:1). Глубокие наборы
-     `fill-pine`/`fill-plum` поднимают роль на ступень — там же, где уже
-     поднят `--ui-text-muted` (ниже по файлу). */
+     строка, холст `slate-950`, наборы `night`/`graphite`/`pine`/`plum` — новые
+     поверхности Radix держат порог 4.5:1 без подъёма роли), но остаётся
+     приглушённым относительно основного текста (`slate-200`: 11.90:1). */
   --ui-text-dimmed: var(--color-slate-400);
   /* В тёмной теме мягкая подложка — самая глубокая ступень палитры. */
   --ui-primary-soft: var(--color-brand-950);
@@ -407,12 +494,10 @@
 
   /* Мелкий акцентный текст как роль, а не как заливка (`text-primary`:
      активный пункт навигации, ссылка-бейдж, подпись-чип). По умолчанию — сам
-     акцент (`--ui-primary`), то есть прежний вид. Под `.accent-*` и на тёмных
-     заливках `fill-pine`/`fill-plum` переключается на «чернильную» ступень
-     (`--accent-ink`): `--ui-primary` там стоит на 500/400-й ступени, и как
-     цвет текста на подложке (slate-100, emerald-50, emerald-900, brand-900)
-     даёт 2.21–4.34:1 при норме 4.5:1. Заливки и кружки-образцы при этом
-     остаются яркими: меняется только цвет текста. */
+     акцент (`--ui-primary`), то есть прежний вид. Под `.accent-*` переключается
+     на «чернильную» ступень (`--accent-ink`): `--ui-primary` — кружки и иконки,
+     а как цвет мелкого текста на подложке он ниже AA. Заливки и кружки-образцы
+     при этом остаются яркими: меняется только цвет текста. */
   --accent-text: var(--ui-primary);
 
   /* Пара цветов фона: краска холста и узора. Классы `wash-*` её меняют. */
@@ -435,71 +520,90 @@
    бы. `:where` держит специфичность на уровне базового класса (0,1,0), поэтому
    побеждает порядок: тёмная строка идёт сразу за светлой.
 
-   Исключение — тёмные значения `fill-pine`/`fill-plum` ниже: они пишутся через
-   `:is` (0,2,0), потому что спорят с `.accent-*` за `--accent-text`, а те лежат
-   ниже по файлу с той же специфичностью (0,1,0). */
+   Имя класса `fill-pine`/`fill-plum` сохранено (на него завязаны тесты и
+   `PALETTE_DEFS`) — поменялись только значения: тёмные поверхности Radix
+   (см. «Наборы заливки полей» выше). */
 
 /* ── Наборы заливки полей ─────────────────────────────────────────────
    Класс задаёт только цвет (`--surface-fill`), плотность общая. Наборы не
-   пересекаются: пастель — светлая тема, глубокие тона — тёмная (у `theme`
-   цвет берётся из темы, поэтому он годится обеим). */
+   пересекаются: пастель — светлая тема, глубокие нейтрали — тёмная (у `theme`
+   цвет берётся из темы, поэтому он годится обеим). Цвета — шкалы Radix Colors. */
 .fill-theme { --surface-fill: var(--ui-bg); }
-.fill-mist { --surface-fill: var(--color-sky-50); }
-.fill-sand { --surface-fill: var(--color-stone-100); }
-.fill-mint { --surface-fill: var(--color-emerald-50); }
-.fill-lilac { --surface-fill: var(--color-brand-50); }
-.fill-graphite { --surface-fill: var(--color-zinc-800); }
-.fill-night { --surface-fill: var(--color-slate-800); }
-.fill-pine { --surface-fill: var(--color-emerald-900); }
-.fill-plum { --surface-fill: var(--color-brand-900); }
+.fill-mist { --surface-fill: var(--color-palette-mist-fill); }
+.fill-sand { --surface-fill: var(--color-palette-sand-fill); }
+.fill-mint { --surface-fill: var(--color-palette-garden-fill); }
+.fill-lilac { --surface-fill: var(--color-palette-lilac-fill); }
+.fill-graphite { --surface-fill: var(--color-palette-graphite-fill-dark); }
+.fill-night { --surface-fill: var(--color-palette-mist-fill-dark); }
+.fill-pine { --surface-fill: var(--color-palette-garden-fill-dark); }
+.fill-plum { --surface-fill: var(--color-palette-lilac-fill-dark); }
 
-/* Тёмные заливки «глубокие тона» (`fill-pine` = emerald-900, `fill-plum` =
-   brand-900) заметно глубже дефолтной панели (`slate-800`). На них приглушённый
-   текст `slate-400` не проходит AA: 3.65:1 на `#004f3b` и 4.34:1 на `#312e81`.
-   Поэтому на этих двух наборах «тихий» текст поднимается на ступень
-   (`slate-300`: 6.48 и 7.68:1), а акцентный — берёт «чернильную» ступень
-   (`--accent-ink`, тёмная 200/300): 6.45:1 и выше вместо 3.22–3.82.
-
-   Починка именно здесь, а не в роли `--ui-text-muted` целиком: дефолтные
-   заливки (`night`/`graphite`, `slate-800`) на `slate-400` дают 5.56:1 и больше,
-   их вид меняться не должен (`test:visual` сравнивает тёмную тему попиксельно).
-
-   Здесь `:is`, а НЕ `:where` (в отличие от остальных наборов): `--accent-text`
-   объявляют ещё и блоки `.accent-*` ниже по файлу, и у них та же
-   специфичность (0,1,0). С `:where` побеждал порядок — акцент возвращал
-   `var(--ui-primary)`, и текст на этих заливках падал до 3.22:1 (brown+pine),
-   3.82:1 (brown+plum), 4.05:1 (orange+pine). `:is(.dark, .dark *)` повышает
-   специфичность правила до (0,2,0) и оставляет ровно тот же набор совпадений:
-   корень (`<html class="dark fill-pine">`) и любой вложенный элемент. */
-.fill-pine:is(.dark, .dark *),
-.fill-plum:is(.dark, .dark *) {
-  --ui-text-muted: var(--color-slate-300);
-  /* Плейсхолдеры — по той же причине: `slate-400` на `emerald-900` даёт 3.66:1,
-     на `brand-900` — 4.34:1 (ниже AA). На `slate-300` — 6.48 и 7.68:1. */
-  --ui-text-dimmed: var(--color-slate-300);
-  --accent-text: var(--accent-ink);
-}
+/* Старые заливки `fill-pine`/`fill-plum` были глубокими тонами (`emerald-900`,
+   `brand-900`) и требовали поднимать текст до `slate-300`. Новые поверхности —
+   спокойные нейтрали Radix (`#272a29`, `#2b292d`): на них `slate-400` даёт
+   ≥ 5.6:1, поэтому костыль удалён — `--ui-text-muted`/`--ui-text-dimmed` и
+   `--accent-text` работают из общих ролей. */
 
 /* ── Цвет фона: пара «основной + второй» ───────────────────────────────
-   Ею красится холст (`.page-bg-tint`) и краска узора (`pattern-*`). Пары
-   подобраны по оттенку и насыщенности: пастель для светлой темы, глубокие
-   тона для тёмной. */
+   Ею красится холст (`.page-bg-tint`) и краска узора (`pattern-*`). Цвета —
+   шкалы Radix Colors: у каждого `wash-*` пара `--wash-a`/`--wash-b` (сейчас
+   одно значение) и база холста `--page-bg-tint`; доля смеси — 16% (`TINT_MIX`). */
 /* «Белый» (светлая) и «Чёрный» (тёмная) — чистый холст: цвет берётся целиком,
    доля смеси 100%. */
 .wash-plain { --wash-a: var(--color-white); --wash-b: var(--color-white); --page-bg-tint-mix: 100%; }
 .wash-plain:where(.dark, .dark *) { --wash-a: var(--color-black); --wash-b: var(--color-black); --page-bg-tint-mix: 100%; }
 
-.wash-lavender { --wash-a: var(--color-brand-300); --wash-b: var(--color-sky-300); }
-.wash-mint { --wash-a: var(--color-emerald-300); --wash-b: var(--color-teal-200); }
-.wash-sand { --wash-a: var(--color-amber-200); --wash-b: var(--color-rose-200); }
-.wash-sky { --wash-a: var(--color-sky-300); --wash-b: var(--color-brand-200); }
-.wash-graphite { --wash-a: var(--color-slate-300); --wash-b: var(--color-zinc-200); }
-.wash-graphite:where(.dark, .dark *) { --wash-a: var(--color-slate-700); --wash-b: var(--color-zinc-700); }
+.wash-lavender {
+  --wash-a: var(--color-palette-lilac-wash);
+  --wash-b: var(--color-palette-lilac-wash);
+  --page-bg-tint: var(--color-palette-lilac-canvas);
+}
+.wash-mint {
+  --wash-a: var(--color-palette-garden-wash);
+  --wash-b: var(--color-palette-garden-wash);
+  --page-bg-tint: var(--color-palette-garden-canvas);
+}
+.wash-sand {
+  --wash-a: var(--color-palette-sand-wash);
+  --wash-b: var(--color-palette-sand-wash);
+  --page-bg-tint: var(--color-palette-sand-canvas);
+}
+.wash-sky {
+  --wash-a: var(--color-palette-mist-wash);
+  --wash-b: var(--color-palette-mist-wash);
+  --page-bg-tint: var(--color-palette-mist-canvas);
+}
+.wash-graphite {
+  --wash-a: var(--color-palette-graphite-wash);
+  --wash-b: var(--color-palette-graphite-wash);
+  --page-bg-tint: var(--color-palette-graphite-canvas);
+}
+.wash-graphite:where(.dark, .dark *) {
+  --wash-a: var(--color-palette-graphite-wash-dark);
+  --wash-b: var(--color-palette-graphite-wash-dark);
+  --page-bg-tint: var(--color-palette-graphite-canvas-dark);
+}
 
-.wash-indigo { --wash-a: var(--color-brand-700); --wash-b: var(--color-violet-700); }
-.wash-pine { --wash-a: var(--color-emerald-700); --wash-b: var(--color-teal-700); }
-.wash-amber { --wash-a: var(--color-amber-700); --wash-b: var(--color-orange-700); }
-.wash-berry { --wash-a: var(--color-rose-700); --wash-b: var(--color-fuchsia-700); }
+.wash-indigo {
+  --wash-a: var(--color-palette-mist-wash-dark);
+  --wash-b: var(--color-palette-mist-wash-dark);
+  --page-bg-tint: var(--color-palette-mist-canvas-dark);
+}
+.wash-pine {
+  --wash-a: var(--color-palette-garden-wash-dark);
+  --wash-b: var(--color-palette-garden-wash-dark);
+  --page-bg-tint: var(--color-palette-garden-canvas-dark);
+}
+.wash-amber {
+  --wash-a: var(--color-palette-sand-wash-dark);
+  --wash-b: var(--color-palette-sand-wash-dark);
+  --page-bg-tint: var(--color-palette-sand-canvas-dark);
+}
+.wash-berry {
+  --wash-a: var(--color-palette-lilac-wash-dark);
+  --wash-b: var(--color-palette-lilac-wash-dark);
+  --page-bg-tint: var(--color-palette-lilac-canvas-dark);
+}
 
 /* Базовый холст: ровный цвет — пара a/b смешивается в один тон поверх цвета
    холста темы (`--page-bg-tint`), доля — `--page-bg-tint-mix` (20%).
@@ -557,115 +661,109 @@
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* ── Основной цвет: пять акцентов ─────────────────────────────────────
-   Только сам акцент: бледных тонов нет — в светлой теме ступени те же по
-   насыщенности, что в тёмной. Три переменные на акцент:
+/* ── Основной цвет: пять акцентов (шкалы Radix Colors) ────────────────
+   Четыре роли на тему плюс текст-роли:
 
    `--ui-primary`        — сам цвет (кружки-образцы, иконки, заливки, полосы);
+   `--ui-primary-soft`   — плотная мягкая подложка (`bg-primary-soft`);
    `--accent-ink`        — тот же оттенок, но достаточно тёмный/светлый для
-                           мелкого текста на подложке `bg-primary/10` (активный
-                           раздел, выбранный чип);
-   `--accent-solid`      — заливка кнопок с текстом из `--ui-text-inverted`.
-                           В светлой теме белый текст на яркой ступени
-                           (teal-500, emerald-500, orange-500) не проходит AA,
-                           поэтому кнопка берёт ступень глубже, а не весь акцент.
-                           В тёмной теме текст инвертирован (тёмный), яркая
-                           ступень для него лучше.
-                           Проверено для всех пяти акцентов в обеих темах:
-                           светлая 5.47–8.47:1 (белый текст на заливке),
-                           тёмная 5.98–9.59:1 (slate-900 на заливке); мелкий
-                           текст `--accent-ink` на `bg-primary/10` —
-                           4.68–7.52:1 (светлая) и 6.44–9.46:1 (тёмная),
-                           везде ≥ 4.5:1.
-   ---------------------------------------------------------------------- */
-/* Подложка акцента (`--ui-primary-soft`) и текст на ней (`--accent-on-soft`)
-   тоже переключаются вместе с оттенком: подложка оставалась индиго-50/950, и на
-   бирюзовом или оранжевом акценте читалась как чужая краска. Светлая — 50-я
-   ступень палитры акцента (плотный тон, не alpha — `DESIGN.md` §2), тёмная — 950-я.
-   У коричневого в палитре только 300–700 (как в макете), поэтому его 50/950
-   получаются смешением: цвет остаётся производной от акцента, новых красок нет.
-   Пары проверены: `--accent-ink` на своей подложке — светлая 4.92–7.47:1,
-   тёмная 9.18–11.87:1, везде ≥ 4.5:1. */
+                           мелкого текста на подложке и поверхности;
+   `--accent-solid`      — заливка кнопок: белый текст в светлой теме,
+                           тёмный (`slate-900`) — в тёмной;
+   `--accent-on-soft`    — текст на плотной подложке (`bg-primary-soft`), здесь
+                           всегда `--accent-ink`;
+   `--accent-text`       — мелкий акцентный текст (`text-primary`), в обеих
+                           темах `--accent-ink` (ступень светлее `--ui-primary`
+                           в тёмной теме, читается на панелях).
+
+   Значения — только токены `@theme static` (`--color-accent-<id>-*`): цвета
+   взяты из шкал Radix Colors, поверхностей и холстов они не касаются. Дефолтный
+   акцент «чистых тем» (`brand-600`/`brand-400` без класса `.accent-*`) не
+   меняется — эталоны вида остаются прежними. Контрасты всех пяти акцентов в
+   обеих темах держит `design-check --accent <id>`. */
 .accent-indigo {
-  --ui-primary: var(--color-brand-500);
-  --ui-primary-soft: var(--color-brand-50);
-  --accent-ink: var(--color-brand-700);
+  --ui-primary: var(--color-accent-indigo-primary);
+  --ui-primary-soft: var(--color-accent-indigo-soft);
+  --accent-ink: var(--color-accent-indigo-ink);
   --accent-on-soft: var(--accent-ink);
   --accent-text: var(--accent-ink);
-  --accent-solid: var(--color-brand-600);
+  --accent-solid: var(--color-accent-indigo-solid);
 }
 .accent-indigo:where(.dark, .dark *) {
-  --ui-primary: var(--color-brand-400);
-  --ui-primary-soft: var(--color-brand-950);
-  --accent-ink: var(--color-brand-200);
-  /* В тёмной теме мелкий текст остаётся на `--ui-primary`: 400-я ступень на
-     тёмном холсте уже даёт ≥ 4.5:1, вид не меняется. */
-  --accent-text: var(--ui-primary);
-  --accent-solid: var(--color-brand-400);
+  --ui-primary: var(--color-accent-indigo-primary-dark);
+  --ui-primary-soft: var(--color-accent-indigo-soft-dark);
+  --accent-ink: var(--color-accent-indigo-ink-dark);
+  --accent-on-soft: var(--accent-ink);
+  --accent-text: var(--accent-ink);
+  --accent-solid: var(--color-accent-indigo-solid-dark);
 }
 
 .accent-teal {
-  --ui-primary: var(--color-teal-500);
-  --ui-primary-soft: var(--color-teal-50);
-  --accent-ink: var(--color-teal-700);
+  --ui-primary: var(--color-accent-teal-primary);
+  --ui-primary-soft: var(--color-accent-teal-soft);
+  --accent-ink: var(--color-accent-teal-ink);
   --accent-on-soft: var(--accent-ink);
   --accent-text: var(--accent-ink);
-  --accent-solid: var(--color-teal-700);
+  --accent-solid: var(--color-accent-teal-solid);
 }
 .accent-teal:where(.dark, .dark *) {
-  --ui-primary: var(--color-teal-400);
-  --ui-primary-soft: var(--color-teal-950);
-  --accent-ink: var(--color-teal-200);
-  --accent-text: var(--ui-primary);
-  --accent-solid: var(--color-teal-400);
+  --ui-primary: var(--color-accent-teal-primary-dark);
+  --ui-primary-soft: var(--color-accent-teal-soft-dark);
+  --accent-ink: var(--color-accent-teal-ink-dark);
+  --accent-on-soft: var(--accent-ink);
+  --accent-text: var(--accent-ink);
+  --accent-solid: var(--color-accent-teal-solid-dark);
 }
 
 .accent-green {
-  --ui-primary: var(--color-emerald-500);
-  --ui-primary-soft: var(--color-emerald-50);
-  --accent-ink: var(--color-emerald-700);
+  --ui-primary: var(--color-accent-green-primary);
+  --ui-primary-soft: var(--color-accent-green-soft);
+  --accent-ink: var(--color-accent-green-ink);
   --accent-on-soft: var(--accent-ink);
   --accent-text: var(--accent-ink);
-  --accent-solid: var(--color-emerald-700);
+  --accent-solid: var(--color-accent-green-solid);
 }
 .accent-green:where(.dark, .dark *) {
-  --ui-primary: var(--color-emerald-400);
-  --ui-primary-soft: var(--color-emerald-950);
-  --accent-ink: var(--color-emerald-200);
-  --accent-text: var(--ui-primary);
-  --accent-solid: var(--color-emerald-400);
+  --ui-primary: var(--color-accent-green-primary-dark);
+  --ui-primary-soft: var(--color-accent-green-soft-dark);
+  --accent-ink: var(--color-accent-green-ink-dark);
+  --accent-on-soft: var(--accent-ink);
+  --accent-text: var(--accent-ink);
+  --accent-solid: var(--color-accent-green-solid-dark);
 }
 
 .accent-brown {
-  --ui-primary: var(--color-brown-500);
-  --ui-primary-soft: color-mix(in oklab, var(--color-brown-300) 20%, var(--color-white));
-  --accent-ink: var(--color-brown-700);
+  --ui-primary: var(--color-accent-brown-primary);
+  --ui-primary-soft: var(--color-accent-brown-soft);
+  --accent-ink: var(--color-accent-brown-ink);
   --accent-on-soft: var(--accent-ink);
   --accent-text: var(--accent-ink);
-  --accent-solid: var(--color-brown-700);
+  --accent-solid: var(--color-accent-brown-solid);
 }
 .accent-brown:where(.dark, .dark *) {
-  --ui-primary: var(--color-brown-400);
-  --ui-primary-soft: color-mix(in oklab, var(--color-brown-700) 35%, var(--color-black));
-  --accent-ink: var(--color-brown-300);
-  --accent-text: var(--ui-primary);
-  --accent-solid: var(--color-brown-400);
+  --ui-primary: var(--color-accent-brown-primary-dark);
+  --ui-primary-soft: var(--color-accent-brown-soft-dark);
+  --accent-ink: var(--color-accent-brown-ink-dark);
+  --accent-on-soft: var(--accent-ink);
+  --accent-text: var(--accent-ink);
+  --accent-solid: var(--color-accent-brown-solid-dark);
 }
 
 .accent-orange {
-  --ui-primary: var(--color-orange-500);
-  --ui-primary-soft: var(--color-orange-50);
-  --accent-ink: var(--color-orange-700);
+  --ui-primary: var(--color-accent-orange-primary);
+  --ui-primary-soft: var(--color-accent-orange-soft);
+  --accent-ink: var(--color-accent-orange-ink);
   --accent-on-soft: var(--accent-ink);
   --accent-text: var(--accent-ink);
-  --accent-solid: var(--color-orange-800);
+  --accent-solid: var(--color-accent-orange-solid);
 }
 .accent-orange:where(.dark, .dark *) {
-  --ui-primary: var(--color-orange-400);
-  --ui-primary-soft: var(--color-orange-950);
-  --accent-ink: var(--color-orange-300);
-  --accent-text: var(--ui-primary);
-  --accent-solid: var(--color-orange-400);
+  --ui-primary: var(--color-accent-orange-primary-dark);
+  --ui-primary-soft: var(--color-accent-orange-soft-dark);
+  --accent-ink: var(--color-accent-orange-ink-dark);
+  --accent-on-soft: var(--accent-ink);
+  --accent-text: var(--accent-ink);
+  --accent-solid: var(--color-accent-orange-solid-dark);
 }
 
 /* Залитая кнопка: локально подменяет акцент на «твёрдую» ступень, поэтому

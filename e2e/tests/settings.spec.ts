@@ -760,7 +760,7 @@ uiDescribe('Настройки: вход из меню профиля (UI)', () 
 //   * тест ничего не пишет на сервер: акцент меняется в черновике (cookie
 //     `theme_draft`), а потом отменяется — чужие настройки и профили не нужны;
 //   * активный профиль создаётся через API в новой форме (`palette`/`accent`/
-//     `pattern`/`glass`/`font`) и выбирается cookie `theme_profile` до загрузки
+//     `pattern`/`glass`/`glassAlpha`/`font`) и выбирается cookie `theme_profile` до загрузки
 //     страницы — SSR сразу отдаёт вид по профилю (настройки не зависят от темы:
 //     подписи набора, узора и шрифта от светлой/тёмной темы не зависят).
 uiDescribe('Настройки: сводка текущего вида (UI)', () => {
@@ -793,7 +793,7 @@ uiDescribe('Настройки: сводка текущего вида (UI)', ()
     await expect(summaryChip(page, 'Основной цвет'), 'акцент из дефолта').toHaveText('Индиго');
     await expect(summaryChip(page, 'Шрифт'), 'шрифт продукта').toHaveText('Rubik');
     await expect(summaryChip(page, 'Узор'), 'узор «Нет» в чистых темах не показывается').toHaveCount(0);
-    await expect(summaryChip(page, 'Стекло'), 'выключенное стекло не показывается').toHaveCount(0);
+    await expect(summaryChip(page, 'Стекло панелей'), 'выключенное стекло не показывается').toHaveCount(0);
     await expect(
       appearanceSummary(page).getByText('черновик'),
       'пока правок нет, пометки «черновик» тоже нет',
@@ -949,8 +949,8 @@ uiDescribe('Настройки: сводка текущего вида (UI)', ()
         'Оранжевый',
       );
       await expect(summaryChip(page, 'Узор'), 'узор из профиля').toHaveText('Точки');
-      await expect(summaryChip(page, 'Стекло'), 'включённое стекло — отдельный чип').toHaveText(
-        'Стекло',
+      await expect(summaryChip(page, 'Стекло панелей'), 'включённое стекло — отдельный чип').toHaveText(
+        'Стекло, 28%',
       );
       await expect(summaryChip(page, 'Шрифт'), 'шрифт из профиля').toHaveText('Nunito');
       await expect(
@@ -982,7 +982,7 @@ uiDescribe('Настройки: сводка текущего вида (UI)', ()
       );
       await expect(summaryChip(page, 'Шрифт'), 'шрифт вернулся к дефолту').toHaveText('Rubik');
       await expect(summaryChip(page, 'Узор'), 'узор «Нет» снова скрыт').toHaveCount(0);
-      await expect(summaryChip(page, 'Стекло'), 'выключенное стекло снова скрыто').toHaveCount(0);
+      await expect(summaryChip(page, 'Стекло панелей'), 'выключенное стекло снова скрыто').toHaveCount(0);
     } finally {
       // Профиль — данные прогона: убираем даже после упавшей проверки.
       if (profileId !== null) await deleteThemeProfile(token, profileId);

@@ -25,7 +25,8 @@
  *   - `accent` — только из списка акцентов выбранной палитры;
  *   - `pattern` — узор (`pattern-*`), цвет берётся из палитры (у `clean` — из
  *     акцента), прозрачность фиксированная (0.20);
- *   - `glass` — панели полупрозрачные («стекло», плотность 72%);
+ *   - `glass` — панели полупрозрачные («стекло»), `glassAlpha` — плотность
+ *     заливки стекла в процентах (55–95, дефолт 72; прозрачность = 100 − плотность);
  *   - `font` — шрифт (`--font-sans`), 4 варианта уже раздаются `@nuxt/fonts`.
  *
  * `normalizeTune` принимает и **старую форму** JSON (без миграции БД): палитра
@@ -56,6 +57,15 @@ export const PATTERN_OPACITY = 0.2;
 
 /** Плотность «стекла» (`--surface-fill-alpha: 72%`) — проверена тестами токенов. */
 export const GLASS_ALPHA = 72;
+
+/** Диапазон плотности стекла (55–95%) и дефолт. */
+export const GLASS_ALPHA_MIN = 55;
+export const GLASS_ALPHA_MAX = 95;
+export const GLASS_ALPHA_DEFAULT = 72;
+
+/** Диапазон ползунка «Прозрачность стекла» (5–45%): прозрачность = 100 − плотность. */
+export const GLASS_TRANSPARENCY_MIN = 5;
+export const GLASS_TRANSPARENCY_MAX = 45;
 
 /** Длина названия профиля (символов) — как колонка `name varchar(40)` на сервере. */
 export const PROFILE_NAME_MAX = 40;
@@ -135,6 +145,8 @@ export interface ThemeTune {
   pattern: string;
   glass: boolean;
   font: string;
+  /** Плотность заливки стекла, % (55–95, дефолт 72). */
+  glassAlpha: number;
 }
 
 /**
@@ -149,6 +161,7 @@ export const DEFAULT_TUNE: ThemeTune = {
   pattern: 'none',
   glass: false,
   font: 'rubik',
+  glassAlpha: GLASS_ALPHA_DEFAULT,
 };
 
 /** Подписи палитр (панель, сводка и витрина не хранят своих копий). */
@@ -276,13 +289,24 @@ function legacyGlass(source: Record<string, unknown>, base: boolean): boolean {
   return sawValue ? anyBelow : base;
 }
 
+/** Плотность стекла из числа или строки с числом; мусор — `fallback`. */
+function normalizeGlassAlpha(value: unknown, fallback: number): number {
+  const num = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== ''
+      ? Number(value)
+      : Number.NaN;
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(GLASS_ALPHA_MAX, Math.max(GLASS_ALPHA_MIN, num)));
+}
+
 /**
  * Слияние присланного объекта с базой.
  *
- * Принимает новую форму (`palette`/`accent`/`pattern`/`glass`/`font`) и старую
- * (`fill`/`bgColor`/`fillDensity`/фото/режим фона): старые поля переводятся в
- * палитру и «стекло», остальные отбрасываются. Неизвестные/битые значения
- * заменяются базой (белый список, не строгая валидация).
+ * Принимает новую форму (`palette`/`accent`/`pattern`/`glass`/`glassAlpha`/`font`)
+ * и старую (`fill`/`bgColor`/`fillDensity`/фото/режим фона): старые поля
+ * переводятся в палитру и «стекло», остальные отбрасываются. Неизвестные/битые
+ * значения заменяются базой (белый список, не строгая валидация).
  *
  * `base` — что подставлять вместо отсутствующих/неизвестных полей: для профиля
  * это `DEFAULT_TUNE`, для `PATCH` — текущие настройки, чтобы частичное
@@ -313,7 +337,12 @@ export function normalizeTune(raw: unknown, base: ThemeTune = DEFAULT_TUNE): The
     ? pickId(source.font, FONTS, base.font)
     : pickId(base.font, FONTS, DEFAULT_TUNE.font);
 
-  return { palette, accent, pattern, glass, font };
+  const glassAlpha = normalizeGlassAlpha(
+    source.glassAlpha,
+    normalizeGlassAlpha(base.glassAlpha, GLASS_ALPHA_DEFAULT),
+  );
+
+  return { palette, accent, pattern, glass, font, glassAlpha };
 }
 
 /**
@@ -334,8 +363,9 @@ export function normalizeTune(raw: unknown, base: ThemeTune = DEFAULT_TUNE): The
  * `fill-*` ставится по палитре текущей темы, кроме `null`/`theme`: явный
  * `theme` и «Как в теме» — это тот же цвет, что дают токены, класс им не нужен.
  *
- * `.surface-glass` включается флагом `glass` («стекло», плотность 72%): CSS не
- * умеет сравнивать проценты, поэтому размытие — отдельный класс (см. `main.css`).
+ * `.surface-glass` включается флагом `glass` (плотность 55–95% из `glassAlpha`,
+ * дефолт 72%): CSS не умеет сравнивать проценты, поэтому размытие — отдельный
+ * класс (см. `main.css`).
  */
 export function tuneToHtmlClasses(tune: ThemeTune, dark: boolean): string[] {
   if (isCleanTune(tune)) return [];
@@ -376,7 +406,7 @@ export function tuneToInlineStyle(tune: ThemeTune, dark: boolean): string {
   const wash = dark ? palette.wash.dark : palette.wash.light;
   const style: string[] = [];
 
-  if (tune.glass) style.push(`--surface-fill-alpha:${GLASS_ALPHA}%`);
+  if (tune.glass) style.push(`--surface-fill-alpha:${tune.glassAlpha ?? GLASS_ALPHA_DEFAULT}%`);
   if (wash) style.push(`--page-bg-tint-mix:${TINT_MIX}%`);
   if (tune.pattern !== 'none') style.push(`--pattern-opacity:${PATTERN_OPACITY.toFixed(2)}`);
 
@@ -423,6 +453,8 @@ export function tuneToBackdrop(tune: ThemeTune, dark: boolean): ThemeBackdrop {
  * наборов и без переменных вида — вид задают токены `main.css`.
  */
 export function isCleanTune(tune: ThemeTune): boolean {
+  // `glassAlpha` не учитывается: при `glass: false` сплошные панели с любым
+  // значением плотности — «чистые темы», если совпало остальное.
   return (
     tune.palette === DEFAULT_TUNE.palette
     && tune.accent === DEFAULT_TUNE.accent

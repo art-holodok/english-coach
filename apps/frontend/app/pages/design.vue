@@ -916,10 +916,13 @@ const demoPlanFilled: PlannerPlan = {
         <p class="text-sm font-medium text-highlighted">Палитры: 6 курируемых наборов</p>
         <p class="mt-1 max-w-2xl text-xs text-muted">
           Палитра сама задаёт пару «заливка + тонировка холста» для обеих тем и
-          список допустимых акцентов (кружки на плитке). Новых цветов нет — только
-          существующие классы <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">fill-*</code>,
+          список допустимых акцентов (кружки на плитке). Новых цветов сверх
+          существующих классов
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">fill-*</code>,
           <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">wash-*</code> и
-          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">accent-*</code>.
+          <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">accent-*</code>
+          нет: значения взяты из шкал Radix Colors (поверхности и холсты — спокойные
+          нейтрали, акценты — проверенные роли 9–11).
           «Чистые темы» не ставят ни одного класса.
         </p>
         <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -976,14 +979,15 @@ const demoPlanFilled: PlannerPlan = {
           <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">surface-glass</code>
           на корне (CSS не умеет сравнивать проценты). Строка внутри всегда легче панели:
           <code class="rounded bg-elevated px-1 py-0.5 font-mono text-xs">--surface-row-alpha</code>
-          — 0.72 от плотности.
+          — 0.72 от плотности. В профилях вида при стекле плотность держится в диапазоне
+          55–95% (ползунок «Прозрачность стекла» — 5–45%, по умолчанию 72% / 28%).
         </p>
         <div class="mt-3 grid gap-3 sm:grid-cols-3">
           <div
             v-for="density in fillDensities"
             :key="density.value"
-            class="wash-mint fill-theme page-bg-tint rounded-xl p-3"
-            :class="density.glass ? 'surface-glass' : ''"
+            class="fill-theme page-bg-tint rounded-xl p-3"
+            :class="[isDark ? 'wash-pine' : 'wash-mint', density.glass ? 'surface-glass' : '']"
             :style="{
               '--surface-fill-alpha': `${density.value}%`,
               '--surface-row-alpha': `${Math.round(density.value * 0.72)}%`,
@@ -1019,7 +1023,10 @@ const demoPlanFilled: PlannerPlan = {
         </p>
         <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div v-for="pattern in showcasePatterns" :key="pattern.id">
-            <div class="wash-lavender page-bg-tint relative h-16 overflow-hidden rounded-lg border border-default">
+            <div
+              class="page-bg-tint relative h-16 overflow-hidden rounded-lg border border-default"
+              :class="isDark ? 'wash-berry' : 'wash-lavender'"
+            >
               <span
                 class="pattern absolute inset-0"
                 :class="`pattern-${pattern.id}`"

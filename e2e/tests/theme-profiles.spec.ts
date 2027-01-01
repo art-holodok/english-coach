@@ -33,7 +33,7 @@ const backTune: any = (() => {
 // кастомизация темы живёт **на сервере** (до 3 профилей на пользователя), а выбор
 // активного профиля — **на устройстве** (cookie `theme_profile` с одним только id).
 // Модель сжата до курируемых палитр: `palette` + `accent` (только из списка
-// палитры) + `pattern` + `glass` (72%) + `font`.
+// палитры) + `pattern` + `glass` (плотность `glassAlpha` 55–95%, дефолт 72%) + `font`.
 //
 // Отсюда четыре слоя, которые проверяются здесь:
 //   1. единицами — зеркала фронта и сервера совпадают, `normalizeTune`
@@ -475,7 +475,18 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       pattern: 'none',
       glass: false,
       font: 'rubik',
+      glassAlpha: 72,
     });
+    expect(frontTune.GLASS_ALPHA_MIN, 'минимум плотности стекла').toBe(55);
+    expect(frontTune.GLASS_ALPHA_MAX, 'максимум плотности стекла').toBe(95);
+    expect(frontTune.GLASS_ALPHA_DEFAULT, 'дефолт плотности стекла').toBe(72);
+    expect(frontTune.GLASS_TRANSPARENCY_MIN, 'минимум прозрачности').toBe(5);
+    expect(frontTune.GLASS_TRANSPARENCY_MAX, 'максимум прозрачности').toBe(45);
+    expect(backTune.GLASS_ALPHA_MIN, 'сервер: минимум плотности').toBe(55);
+    expect(backTune.GLASS_ALPHA_MAX, 'сервер: максимум плотности').toBe(95);
+    expect(backTune.GLASS_ALPHA_DEFAULT, 'сервер: дефолт плотности').toBe(72);
+    expect(backTune.GLASS_TRANSPARENCY_MIN, 'сервер: минимум прозрачности').toBe(5);
+    expect(backTune.GLASS_TRANSPARENCY_MAX, 'сервер: максимум прозрачности').toBe(45);
 
     for (const palette of PALETTE_TABLE) {
       const front = (frontTune.PALETTE_DEFS as any)[palette.id];
@@ -496,6 +507,10 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       {},
       null,
       { palette: 'mist', accent: 'brown', pattern: 'grid', glass: true, font: 'nunito' },
+      { palette: 'mist', accent: 'brown', pattern: 'grid', glass: true, glassAlpha: 60, font: 'nunito' },
+      { glassAlpha: '80' },
+      { glassAlpha: 10 },
+      { glassAlpha: 'garbage' },
       { fill: { light: 'mist', dark: 'night' }, accent: 'teal', fillDensity: { light: 72, dark: 100 } },
       { fill: { light: 'mint' }, accent: 'green', bg: 'pattern', pattern: 'dots' },
       { bgColor: { light: 'lavender' }, accent: 'orange', photo: { fileId: 1, url: '/x' } },
@@ -595,7 +610,14 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       font: 'manrope',
       photo: { fileId: 7, url: '/api/files/stream?fileKey=abc' },
     });
-    expect(Object.keys(legacy).sort()).toEqual(['accent', 'font', 'glass', 'palette', 'pattern']);
+    expect(Object.keys(legacy).sort()).toEqual([
+      'accent',
+      'font',
+      'glass',
+      'glassAlpha',
+      'palette',
+      'pattern',
+    ]);
     expect(JSON.stringify(legacy), 'ни старых полей, ни фото в результате').not.toMatch(
       /photo|bgColor|patternColor|bgSaturation|patternAlpha|fillDensity|"bg"/,
     );
@@ -605,6 +627,7 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       pattern: 'dots',
       glass: true,
       font: 'manrope',
+      glassAlpha: 72,
     });
 
     expect(n({ palette: 'unknown', accent: 'unknown', pattern: 'zigzag', glass: 'yes', font: 'comic' }))
@@ -612,6 +635,58 @@ test.describe('theme-tune: зеркала и нормализация', () => {
     expect(n(null)).toEqual(frontTune.DEFAULT_TUNE);
     expect(n('строка')).toEqual(frontTune.DEFAULT_TUNE);
     expect(n([])).toEqual(frontTune.DEFAULT_TUNE);
+  });
+
+  test('стекло: glassAlpha зажимается в 55–95, строки-числа читаются, мусор/старая форма → база', () => {
+    const n = frontTune.normalizeTune;
+    const back = backTune.normalizeThemeTune;
+
+    expect(n({ glassAlpha: 40 }).glassAlpha, 'ниже 55 → 55').toBe(55);
+    expect(n({ glassAlpha: 99 }).glassAlpha, 'выше 95 → 95').toBe(95);
+    expect(n({ glassAlpha: '80' }).glassAlpha, 'строка с числом').toBe(80);
+    expect(n({ glassAlpha: 60.4 }).glassAlpha, 'округляется').toBe(60);
+    expect(n({ glassAlpha: 'abc' }).glassAlpha, 'мусор → дефолт').toBe(72);
+    expect(n({ glassAlpha: null }).glassAlpha, 'null → дефолт').toBe(72);
+    expect(n({ glassAlpha: '' }).glassAlpha, 'пустая строка → дефолт').toBe(72);
+    expect(n({ glassAlpha: '  ' }).glassAlpha, 'пробелы → дефолт').toBe(72);
+    expect(n({ glass: true }).glassAlpha, 'старый { glass: true } → 72').toBe(72);
+    expect(n({ glass: true, fillDensity: { light: 18, dark: 100 } }), 'старая форма → 72').toMatchObject({
+      glass: true,
+      glassAlpha: 72,
+    });
+    expect(n({ glass: true, glassAlpha: 60 }).glassAlpha, 'новое поле сохраняется').toBe(60);
+    expect(n({ glass: false, glassAlpha: 60 }), 'glass: false не ломает альфу').toMatchObject({
+      glass: false,
+      glassAlpha: 60,
+    });
+
+    const withGlass = { ...frontTune.DEFAULT_TUNE, glass: true, glassAlpha: 60 };
+    expect(n({ palette: 'mist' }, withGlass).glassAlpha, 'PATCH без glassAlpha — текущее значение').toBe(60);
+    expect(n({ glassAlpha: 'мусор' }, withGlass).glassAlpha, 'мусор при PATCH — база').toBe(60);
+
+    // Зеркало сервера ведёт себя так же.
+    for (const raw of [
+      { glassAlpha: 40 },
+      { glassAlpha: 99 },
+      { glassAlpha: '80' },
+      { glassAlpha: 'abc' },
+      { glass: true },
+      { glass: false, glassAlpha: 60 },
+    ]) {
+      expect(back(raw), `сервер: ${JSON.stringify(raw)}`).toEqual(n(raw));
+    }
+  });
+
+  test('«Чистые темы»: glassAlpha не важен при glass: false; style и классы пусты', () => {
+    const cleanWithAlpha = { ...frontTune.DEFAULT_TUNE, glassAlpha: 60 };
+    expect(frontTune.isCleanTune(cleanWithAlpha), 'сплошные с любой альфой — чистые темы').toBe(true);
+    expect(frontTune.tuneToInlineStyle(cleanWithAlpha, false), 'style пуст').toBe('');
+    expect(frontTune.tuneToHtmlClasses(cleanWithAlpha, false), 'классов нет').toEqual([]);
+
+    const glassTune = { palette: 'mist', accent: 'indigo', pattern: 'none', glass: true, glassAlpha: 60, font: 'rubik' };
+    expect(frontTune.tuneToInlineStyle(glassTune, false), 'glassAlpha 60 → 60%').toContain(
+      '--surface-fill-alpha:60%',
+    );
   });
 
   test('палитра + акцент из её списка; смена набора сбрасывает недопустимый акцент', () => {
@@ -652,6 +727,7 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       pattern: 'none',
       glass: false,
       font: 'rubik',
+      glassAlpha: 72,
     });
     for (const dark of [false, true]) {
       expect(frontTune.tuneToHtmlClasses(frontTune.DEFAULT_TUNE, dark), 'чистые темы: классов нет').toEqual(
@@ -671,7 +747,7 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       for (const side of ['light', 'dark'] as const) {
         const dark = side === 'dark';
         const accent = palette.accents[0]!;
-        const tune = { palette: palette.id, accent, pattern: 'none', glass: false, font: 'rubik' };
+        const tune = { palette: palette.id, accent, pattern: 'none', glass: false, glassAlpha: 72, font: 'rubik' };
         const classes = frontTune.tuneToHtmlClasses(tune, dark);
         const fill = palette.fill[side];
         const expected: string[] = [];
@@ -691,7 +767,14 @@ test.describe('theme-tune: зеркала и нормализация', () => {
       }
     }
 
-    const pastelPattern = { palette: 'mist', accent: 'indigo', pattern: 'dots', glass: true, font: 'rubik' };
+    const pastelPattern = {
+      palette: 'mist',
+      accent: 'indigo',
+      pattern: 'dots',
+      glass: true,
+      glassAlpha: 72,
+      font: 'rubik',
+    };
     expect(frontTune.tuneToHtmlClasses(pastelPattern, false)).toEqual([
       'accent-indigo',
       'fill-mist',
@@ -700,6 +783,10 @@ test.describe('theme-tune: зеркала и нормализация', () => {
     expect(frontTune.tuneToInlineStyle(pastelPattern, false)).toBe(
       '--surface-fill-alpha:72%;--page-bg-tint-mix:16%;--pattern-opacity:0.20',
     );
+    expect(
+      frontTune.tuneToInlineStyle({ ...pastelPattern, glassAlpha: 60 }, false),
+      'glassAlpha 60 → --surface-fill-alpha:60%',
+    ).toBe('--surface-fill-alpha:60%;--page-bg-tint-mix:16%;--pattern-opacity:0.20');
     expect(frontTune.tuneToBackdrop(pastelPattern, false)).toEqual({
       tintClass: 'page-bg-tint wash-sky',
       patternClass: 'pattern pattern-dots wash-sky',
@@ -750,10 +837,11 @@ test.describe('Профили вида: сервер (API)', () => {
     expect(list.items.map((item) => item.settings.palette)).toEqual(['mist', 'garden', 'sand']);
     expect(list.items.map((item) => item.settings.accent)).toEqual(['teal', 'green', 'brown']);
     for (const item of list.items) {
-      expect(Object.keys(item.settings).sort(), 'в ответе только пять полей новой формы').toEqual([
+      expect(Object.keys(item.settings).sort(), 'в ответе все шесть полей новой формы').toEqual([
         'accent',
         'font',
         'glass',
+        'glassAlpha',
         'palette',
         'pattern',
       ]);
@@ -803,6 +891,7 @@ test.describe('Профили вида: сервер (API)', () => {
       accent: 'unknown',
       pattern: 'zigzag',
       glass: 'yes',
+      glassAlpha: 'много',
       font: 'comic',
     });
     expect(garbage.name, 'имя после trim').toBe('e2e нормализация');
@@ -812,6 +901,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'none',
       glass: false,
       font: 'rubik',
+      glassAlpha: 72,
     });
 
     const valid = await createProfile(token, 'e2e валидная', {
@@ -819,6 +909,7 @@ test.describe('Профили вида: сервер (API)', () => {
       accent: 'orange',
       pattern: 'grid',
       glass: true,
+      glassAlpha: 60,
       font: 'manrope',
     });
     expect(valid.settings).toEqual({
@@ -827,6 +918,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'grid',
       glass: true,
       font: 'manrope',
+      glassAlpha: 60,
     });
 
     const badAccent = await createProfile(token, 'e2e чужой акцент', {
@@ -858,6 +950,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'grid',
       glass: true,
       font: 'manrope',
+      glassAlpha: 60,
     });
 
     const fontOnly = await axios.patch(
@@ -872,6 +965,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'grid',
       glass: true,
       font: 'nunito',
+      glassAlpha: 60,
     });
 
     const accentOk = await axios.patch(
@@ -881,6 +975,23 @@ test.describe('Профили вида: сервер (API)', () => {
     );
     expect(accentOk.status).toBe(200);
     expect(accentOk.data.settings.accent, 'teal есть в списке Дымки').toBe('teal');
+
+    const alphaOk = await axios.patch(
+      `/theme-profiles/${valid.id}`,
+      { settings: { glassAlpha: 88 } },
+      auth(token),
+    );
+    expect(alphaOk.status, 'PATCH glassAlpha — 200 без 400').toBe(200);
+    expect(alphaOk.data.settings.glassAlpha, 'PATCH уносит плотность стекла').toBe(88);
+
+    const alphaClamped = await axios.patch(
+      `/theme-profiles/${valid.id}`,
+      { settings: { glassAlpha: 12 } },
+      auth(token),
+    );
+    expect(alphaClamped.status, 'PATCH glassAlpha вне диапазона — не 400').toBe(200);
+    expect(alphaClamped.data.settings.glassAlpha, 'ниже 55 зажато в 55').toBe(55);
+    expect(alphaClamped.data.settings.palette, 'остальные поля не сброшены').toBe('mist');
   });
 
   test('старая форма settings (fill/bgColor/fillDensity/фото/…) — 201/200 и нормализация', async () => {
@@ -913,6 +1024,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'dots',
       glass: true,
       font: 'nunito',
+      glassAlpha: 72,
     });
     expect(JSON.stringify(legacy.data.settings), 'старые поля/фото не вернулись').not.toMatch(
       /photo|bgColor|patternColor|bgSaturation|patternAlpha|fillDensity|"bg"/,
@@ -927,7 +1039,12 @@ test.describe('Профили вида: сервер (API)', () => {
       auth(token),
     );
     expect(byBgColor.status).toBe(201);
-    expect(byBgColor.data.settings).toMatchObject({ palette: 'mist', accent: 'teal', glass: false });
+    expect(byBgColor.data.settings).toMatchObject({
+      palette: 'mist',
+      accent: 'teal',
+      glass: false,
+      glassAlpha: 72,
+    });
 
     const patched = await axios.patch(
       `/theme-profiles/${legacy.data.id}`,
@@ -941,6 +1058,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'dots',
       glass: false,
       font: 'nunito',
+      glassAlpha: 72,
     });
 
     const empty = await createProfile(token, 'e2e пустые', {});
@@ -950,6 +1068,7 @@ test.describe('Профили вида: сервер (API)', () => {
       pattern: 'none',
       glass: false,
       font: 'rubik',
+      glassAlpha: 72,
     });
   });
 });
@@ -1220,10 +1339,29 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
 
     await glassButton(page, 'Стекло').click();
     await expect(page.locator('html')).toHaveClass(/surface-glass/);
-    expect(await rootVar(page, '--surface-fill-alpha'), 'стекло — 72%').toBe('72%');
+    expect(await rootVar(page, '--surface-fill-alpha'), 'стекло — 72% по умолчанию').toBe('72%');
+
+    // Ползунок «Прозрачность стекла» виден при стекле: дефолт 28% (плотность 72%).
+    const opacitySlider = page.getByRole('slider', { name: 'Прозрачность стекла' });
+    await expect(opacitySlider, 'ползунок прозрачности виден при стекле').toBeVisible();
+    await expect(opacitySlider, 'дефолт прозрачности — 28%').toHaveAttribute('aria-valuenow', '28');
+    await expect(
+      page.locator('section[aria-labelledby="theme-glass-label"]').getByText('28%', { exact: true }),
+      'подпись значения 28%',
+    ).toBeVisible();
+
+    // Сдвиг на 45% прозрачности → плотность 55%.
+    await opacitySlider.focus();
+    await opacitySlider.press('End');
+    await expect(opacitySlider, 'ползунок на 45%').toHaveAttribute('aria-valuenow', '45');
+    await expect
+      .poll(() => rootVar(page, '--surface-fill-alpha'), { timeout: 10_000, message: 'прозрачность 45% → плотность 55%' })
+      .toBe('55%');
+
     await glassButton(page, 'Сплошные').click();
     await expect(page.locator('html')).not.toHaveClass(/surface-glass/);
     expect(await rootVar(page, '--surface-fill-alpha'), 'сплошные — 100%').toBe('100%');
+    await expect(opacitySlider, 'при сплошных ползунка прозрачности нет').toHaveCount(0);
 
     await page.getByRole('button', { name: 'Nunito', exact: true }).click();
     await expect(page.locator('html')).toHaveClass(/font-nunito/);
@@ -1242,6 +1380,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       'accent',
       'font',
       'glass',
+      'glassAlpha',
       'palette',
       'pattern',
     ]);
@@ -1251,6 +1390,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       pattern: 'grid',
       glass: true,
       font: 'nunito',
+      glassAlpha: 55,
     });
 
     await expect(saveButton(page), 'после сохранения правок нет').toBeDisabled();
@@ -1261,6 +1401,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       pattern: 'grid',
       glass: true,
       font: 'nunito',
+      glassAlpha: 55,
     });
   });
 
@@ -1271,7 +1412,12 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
     const page = connectedPage;
 
     await resetProfiles(token);
-    await createProfile(token, 'e2e стекло', { palette: 'graphite', accent: 'indigo', glass: true });
+    await createProfile(token, 'e2e стекло', {
+      palette: 'graphite',
+      accent: 'indigo',
+      glass: true,
+      glassAlpha: 60,
+    });
 
     await openApp(page);
     await openThemePanel(page);
@@ -1279,7 +1425,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
     await page.keyboard.press('Escape');
 
     await expect(page.locator('html')).toHaveClass(/surface-glass/);
-    expect(await rootVar(page, '--surface-fill-alpha'), 'плотность из профиля').toBe('72%');
+    expect(await rootVar(page, '--surface-fill-alpha'), 'плотность из профиля — 60%').toBe('60%');
 
     const panel = page.locator('main .surface-panel').first();
     await expect(panel, 'панель контента на главной').toBeVisible();
@@ -1297,7 +1443,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       `${await resolveLength(page, 'var(--radius-panel)')}px`,
     );
     expect(look.borderTopWidth, 'границу даёт border, а не ring').toBe('1px');
-    expect(alphaOf(look.backgroundColor), 'стекло 72% — фон полупрозрачный').toBeCloseTo(0.72, 2);
+    expect(alphaOf(look.backgroundColor), 'стекло 60% — фон полупрозрачный').toBeCloseTo(0.6, 2);
     expect(look.backdropFilter, 'стекло — размытие').toContain('blur');
   });
 
@@ -1333,6 +1479,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       pattern: 'dots',
       glass: true,
       font: 'nunito',
+      glassAlpha: 72,
     });
 
     await openApp(page);
@@ -1659,6 +1806,7 @@ uiDescribe('Профили вида: панель в шапке (UI)', () => {
       pattern: 'none',
       glass: false,
       font: 'rubik',
+      glassAlpha: 72,
     });
     const storedA = items.find((item) => item.id === profileA.id);
     expect(storedA?.settings.accent, 'черновик A не уехал на сервер').toBe('teal');

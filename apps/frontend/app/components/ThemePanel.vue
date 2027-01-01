@@ -3,7 +3,10 @@ import {
   ACCENT_LABELS,
   FONTS,
   FONT_LABELS,
+  GLASS_ALPHA_DEFAULT,
   GLASS_LABELS,
+  GLASS_TRANSPARENCY_MAX,
+  GLASS_TRANSPARENCY_MIN,
   PALETTES,
   PALETTE_DEFS,
   PALETTE_LABELS,
@@ -22,12 +25,12 @@ import {
  * (`useThemeProfile.effectiveTune`), поэтому панель работает как витрина самой
  * себя.
  *
- * Модель сжата до курируемых палитр и трёх безопасных правок: набор задаёт
- * заливку, тонировку холста и допустимые акценты для обеих тем, акцент
- * выбирается только из списка набора, узор — цвета набора и фиксированной
- * прозрачности, «стекло» — ровно 72%, шрифт — 4 варианта. Свободных ползунков
- * плотности/насыщенности/прозрачности и загрузки фото больше нет: «собрать
- * вырвиглаз» нечем.
+ * Модель сжата до курируемых палитр и безопасных правок: набор задаёт заливку,
+ * тонировку холста и допустимые акценты для обеих тем, акцент выбирается только
+ * из списка набора, узор — цвета набора и фиксированной прозрачности, «стекло» —
+ * плотность 55–95% (ползунок «Прозрачность стекла» 5–45%, дефолт 72% / 28%),
+ * шрифт — 4 варианта. Свободных ползунков насыщенности/цвета и загрузки фото
+ * больше нет: «собрать вырвиглаз» нечем.
  *
  * Модель сохранения — **явное «Сохранить»**, а не автосейв: правки идут в
  * черновик (cookie `theme_draft`), применяются сразу, но на сервер уезжают
@@ -127,6 +130,14 @@ function setAccent(id: string): void {
 function setGlass(glass: boolean): void {
   updateTune({ glass });
 }
+
+/** Прозрачность стекла — обратная сторона плотности: 28% = `--surface-fill-alpha: 72%`. */
+const glassTransparency = computed({
+  get: () => 100 - (tune.value.glassAlpha ?? GLASS_ALPHA_DEFAULT),
+  set: (value: number) => {
+    updateTune({ glassAlpha: 100 - value });
+  },
+});
 
 /** Одинаковый вид чипа-переключателя и его зона клика (≥ 36px по высоте). */
 const chipBase =
@@ -488,7 +499,7 @@ const currentAccents = computed(() =>
               </div>
             </section>
 
-            <!-- ═══ Панели: сплошные или стекло (ровно 72%) ═══ -->
+            <!-- ═══ Панели: сплошные или стекло (плотность 55–95%) ═══ -->
             <section
               role="group"
               aria-labelledby="theme-glass-label"
@@ -514,6 +525,25 @@ const currentAccents = computed(() =>
                 >
                   {{ GLASS_LABELS.glass }}
                 </button>
+              </div>
+
+              <!-- Прозрачность стекла: ползунок 5–45% (плотность 55–95%,
+                   прозрачность = 100 − плотность). Виден только при стекле. -->
+              <div v-if="tune.glass" class="space-y-1 pt-1">
+                <div class="flex items-baseline justify-between gap-2">
+                  <p class="text-sm text-muted">Прозрачность стекла</p>
+                  <span class="text-sm tabular-nums text-muted">{{ glassTransparency }}%</span>
+                </div>
+                <USlider
+                  v-model="glassTransparency"
+                  :min="GLASS_TRANSPARENCY_MIN"
+                  :max="GLASS_TRANSPARENCY_MAX"
+                  :step="1"
+                  aria-label="Прозрачность стекла"
+                />
+                <p class="text-sm text-muted">
+                  28% — как сейчас; выше 45% панели теряют читаемость
+                </p>
               </div>
             </section>
 

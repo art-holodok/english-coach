@@ -15,13 +15,15 @@
  * чтение **всегда** отдаёт корректный объект: неизвестное значение, отсутствующее
  * поле или битый JSON заменяются дефолтом, а не превращаются в `500`.
  *
- * Модель сжата до пяти полей (`palette`, `accent`, `pattern`, `glass`, `font`):
+ * Модель сжата до пяти полей (`palette`, `accent`, `pattern`, `glass`, `font`) и
+ * плотности стекла `glassAlpha`:
  *   - `palette` — набор, связывающий уже существующие цвета `main.css` в пары
  *     (`fill-*` поверхностей + `wash-*` холста/узора) и задающий допустимые
  *     акценты; новых цветов не выдумываем;
  *   - `accent` — только из списка акцентов палитры (первый — дефолт);
  *   - `pattern` — узор (`none` — выключен), цвет из палитры, прозрачность 0.20;
- *   - `glass` — полупрозрачные панели («стекло», плотность 72%);
+ *   - `glass` — полупрозрачные панели («стекло»); `glassAlpha` — плотность
+ *     заливки стекла, 55–95% (дефолт 72; прозрачность = 100 − плотность);
  *   - `font` — шрифт (`--font-sans`), 4 варианта раздаются `@nuxt/fonts`.
  *
  * `normalizeThemeTune` принимает и старую форму JSON (без миграции БД): палитра
@@ -52,6 +54,15 @@ export const PATTERN_OPACITY = 0.2;
 
 /** Плотность «стекла» (`--surface-fill-alpha: 72%`) — проверена тестами токенов. */
 export const GLASS_ALPHA = 72;
+
+/** Диапазон плотности стекла (55–95%) и дефолт. */
+export const GLASS_ALPHA_MIN = 55;
+export const GLASS_ALPHA_MAX = 95;
+export const GLASS_ALPHA_DEFAULT = 72;
+
+/** Диапазон ползунка «Прозрачность стекла» (5–45%): прозрачность = 100 − плотность. */
+export const GLASS_TRANSPARENCY_MIN = 5;
+export const GLASS_TRANSPARENCY_MAX = 45;
 
 /** Длина названия профиля (символов) — как колонка `name varchar(40)`. */
 export const PROFILE_NAME_MAX = 40;
@@ -124,6 +135,8 @@ export interface ThemeTune {
   pattern: string;
   glass: boolean;
   font: string;
+  /** Плотность заливки стекла, % (55–95, дефолт 72). */
+  glassAlpha: number;
 }
 
 /**
@@ -135,6 +148,7 @@ export const DEFAULT_TUNE: ThemeTune = {
   pattern: 'none',
   glass: false,
   font: 'rubik',
+  glassAlpha: GLASS_ALPHA_DEFAULT,
 };
 
 /** Допустимые акценты палитры (неизвестная палитра — список `clean`). */
@@ -227,13 +241,24 @@ function legacyGlass(source: Record<string, unknown>, base: boolean): boolean {
   return sawValue ? anyBelow : base;
 }
 
+/** Плотность стекла из числа или строки с числом; мусор — `fallback`. */
+function normalizeGlassAlpha(value: unknown, fallback: number): number {
+  const num = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== ''
+      ? Number(value)
+      : Number.NaN;
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(GLASS_ALPHA_MAX, Math.max(GLASS_ALPHA_MIN, num)));
+}
+
 /**
  * Слияние присланного (или прочитанного из БД) объекта с базой.
  *
- * Принимает новую форму (`palette`/`accent`/`pattern`/`glass`/`font`) и старую
- * (`fill`/`bgColor`/`fillDensity`/фото/режим фона): старые поля переводятся в
- * палитру и «стекло», остальные отбрасываются. Неизвестные/битые значения
- * заменяются базой (белый список, не строгая валидация).
+ * Принимает новую форму (`palette`/`accent`/`pattern`/`glass`/`glassAlpha`/`font`)
+ * и старую (`fill`/`bgColor`/`fillDensity`/фото/режим фона): старые поля
+ * переводятся в палитру и «стекло», остальные отбрасываются. Неизвестные/битые
+ * значения заменяются базой (белый список, не строгая валидация).
  *
  * `base` — что подставлять вместо отсутствующих/неизвестных полей: для `POST`
  * это `DEFAULT_TUNE` (чистые темы), для `PATCH` — текущие настройки профиля,
@@ -264,7 +289,12 @@ export function normalizeThemeTune(raw: unknown, base: ThemeTune = DEFAULT_TUNE)
     ? pickId(source.font, FONTS, base.font)
     : pickId(base.font, FONTS, DEFAULT_TUNE.font);
 
-  return { palette, accent, pattern, glass, font };
+  const glassAlpha = normalizeGlassAlpha(
+    source.glassAlpha,
+    normalizeGlassAlpha(base.glassAlpha, GLASS_ALPHA_DEFAULT),
+  );
+
+  return { palette, accent, pattern, glass, font, glassAlpha };
 }
 
 /**

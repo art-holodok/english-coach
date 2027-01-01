@@ -24,8 +24,8 @@ import {
  *   - профиль — имя активного или «Чистые темы» (вид по умолчанию, не пустота);
  *   - тема — «Светлая»/«Тёмная» (из `useThemeMode`, одна и та же на сервере и
  *     клиенте, поэтому гидрация не расходится);
- *   - набор (`PALETTE_LABELS`), акцент, узор (если не «Нет»), «Стекло» (если
- *     включено) и шрифт;
+ *   - набор (`PALETTE_LABELS`), акцент, узор (если не «Нет»), «Стекло, NN%»
+ *     (если включено; NN — прозрачность = 100 − плотность) и шрифт;
  *   - «черновик» — есть несохранённые правки, они уже применены, но на сервере
  *     их ещё нет.
  *
@@ -71,7 +71,11 @@ const chips = computed<Array<{ key: string; title: string; value: string }>>(() 
     items.push({ key: 'pattern', title: 'Узор', value: patternLabel.value });
   }
   if (tune.value.glass) {
-    items.push({ key: 'glass', title: 'Стекло', value: 'Стекло' });
+    items.push({
+      key: 'glass',
+      title: 'Стекло панелей',
+      value: `Стекло, ${100 - tune.value.glassAlpha}%`,
+    });
   }
 
   items.push({ key: 'font', title: 'Шрифт', value: fontLabel.value });
