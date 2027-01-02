@@ -55,6 +55,9 @@ npm run design:check:local:auth # то же по авторизованным р
 
 Сервер: LXC-контейнер `en-coach-app` (192.168.9.165), код в `/srv/tutor`,
 прод-стек — `docker/compose.tutor.yml`, без CI (D16): `rsync` + сборка на сервере, короткий простой принят.
+Озвучка (12.2): образ backend собирается с `piper-tts==1.9.3` и голосом
+`en_US-ryan-high` (качается при сборке, ~120 МБ), в `docker/env` нужен
+`TTS_ENABLED=true`; кэш wav — `/data/tts` на томе данных (`docs/areas/speech.md`).
 
 Выкладка, приёмка, бэкапы и типовые проблемы — **`docs/tutor/70-runbook.md`** (единственный источник по эксплуатации);
 факты стенда — §0.1 того же файла.

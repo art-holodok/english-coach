@@ -12,6 +12,7 @@ import { isFreeModel } from '../llm/llm.config';
 import { SettingEntity } from './entities/setting.entity';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { PLANNER_MIX_MODULES, type PlannerMixModule } from '../planner/planner.intensity';
+import { normalizeTtsSpeed, TTS_SPEED_DEFAULT } from '../speech/tts.validation';
 import {
   PLAN_DAILY_INTENSITY_MAX,
   PLAN_DAILY_INTENSITY_MIN,
@@ -107,6 +108,18 @@ export interface LlmSettings {
   chat: string;
 }
 
+/**
+ * Настройки голоса (секция `speech`, задача 12.2, D24).
+ *
+ * `ttsSpeed` — скорость озвучки ответов репетитора: 0.7..1.3 с шагом 0.05,
+ * дефолт 1.0. Значение общее для устройств (живёт в БД, а не в браузере) и
+ * уезжает в `POST /api/speech/tts` как `speed`; Piper получает `--length-scale
+ * = 1 / speed`.
+ */
+export interface SpeechSettings {
+  ttsSpeed: number;
+}
+
 /** Все настройки приложения. */
 export interface AppSettings {
   cards: CardsSettings;
@@ -114,6 +127,7 @@ export interface AppSettings {
   drills: DrillSettings;
   llm: LlmSettings;
   planner: PlannerSettings;
+  speech: SpeechSettings;
 }
 
 /**
@@ -176,6 +190,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // владелец сам его не поставит. Анкета «зачем учу язык» пустая (`kind: null`),
   // предложения модели нет — и строки о цели в промпте репетитора тоже нет.
   planner: { dailyIntensity: 0, mix: emptyPlannerMix(), plan: emptyPlannerPlan() },
+  // Скорость озвучки: обычный темп Piper (`--length-scale 1`).
+  speech: { ttsSpeed: TTS_SPEED_DEFAULT },
 };
 
 /** Настройки + каталог моделей — ответ API (`GET`/`PATCH /api/settings`). */
@@ -312,6 +328,8 @@ export class SettingsService {
       // свои ручки (`PATCH /api/planner/goal`, `PATCH /api/planner/plan`) со
       // своими проверками (сумма микса, срок в будущем).
       planner: current.planner,
+      // `speech` — скорость озвучки: общий для устройств параметр голоса.
+      speech: { ...current.speech, ...this.pickSpeech(dto) },
     };
 
     if (dto.cards) {
@@ -322,6 +340,9 @@ export class SettingsService {
     }
     if (dto.llm) {
       await this.writeSection('llm', next.llm, rows.find((row) => row.key === 'llm'));
+    }
+    if (dto.speech) {
+      await this.writeSection('speech', next.speech, rows.find((row) => row.key === 'speech'));
     }
 
     return next;
@@ -343,6 +364,13 @@ export class SettingsService {
   private pickChat(dto: UpdateSettingsDto): Partial<ChatSettings> {
     const patch: Partial<ChatSettings> = {};
     if (dto.chat?.coaching !== undefined) patch.coaching = dto.chat.coaching;
+    return patch;
+  }
+
+  /** Только присланные поля раздела `speech` (без `undefined`). */
+  private pickSpeech(dto: UpdateSettingsDto): Partial<SpeechSettings> {
+    const patch: Partial<SpeechSettings> = {};
+    if (dto.speech?.ttsSpeed !== undefined) patch.ttsSpeed = dto.speech.ttsSpeed;
     return patch;
   }
 
@@ -426,7 +454,21 @@ export class SettingsService {
       },
       llm: this.readLlm(byKey.get('llm')),
       planner: this.readPlanner(byKey.get('planner')),
+      speech: this.readSpeech(byKey.get('speech')),
     };
+  }
+
+  /**
+   * Раздел `speech`: битое/вне границ значение читается дефолтом (1.0), как и
+   * остальные секции — ручная правка БД не должна ломать озвучку.
+   */
+  private readSpeech(row: SettingEntity | undefined): SpeechSettings {
+    const fallback: SpeechSettings = { ...DEFAULT_SETTINGS.speech };
+    if (!row) return fallback;
+    const parsed = this.parseSection(row, 'speech');
+    if (parsed === undefined) return fallback;
+    const section = (parsed ?? {}) as Partial<SpeechSettings>;
+    return { ttsSpeed: normalizeTtsSpeed(section.ttsSpeed, fallback.ttsSpeed) };
   }
 
   /**

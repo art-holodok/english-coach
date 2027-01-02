@@ -29,7 +29,11 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | `apps/backend/src/speech/` | Голосовой ввод (12.1, D24): распознавание речи Groq STT — `SpeechController` (`POST /api/speech/transcriptions`), `SpeechService`, `SpeechClient`, `speech.config.ts`; подробности — `docs/areas/speech.md` |
 | `apps/frontend/app/composables/useSpeechRecorder.ts` | Запись с микрофона и транскрибация: состояния `idle`/`requesting`/`recording`/`transcribing`/`error`, таймер, освобождение трека, «Повторить» с сохранённым Blob |
 | `apps/frontend/app/components/chat/VoiceButton.vue` | Кнопка микрофона 36×36 (`aria-label="Голосовой ввод"`) и видимые метки состояний («Слушаю 0:07», «Распознаю…») |
-| `apps/frontend/app/utils/speech.ts` | Типы и русские тексты голосового ввода, выбор MIME записи, формат таймера, маппинг HTTP-ошибок |
+| `apps/frontend/app/utils/speech.ts` | Типы и русские тексты голосового ввода и озвучки (12.2): скорость 0.7..1.3/шаг 0.05, `ttsErrorForStatus`, формат скорости |
+| `apps/frontend/app/composables/useSpeechOutput.ts` | Озвучка ответов (12.2): POST `/api/speech/tts`, blob URL + `Audio`, `idle`/`loading`/`playing`, `stop`, переключатель в localStorage, одна озвучка за раз |
+| `apps/frontend/app/components/chat/SpeechToggle.vue` | Переключатель «Озвучка» 36×36 в шапке `/chat/:id` (`aria-pressed`, динамик) |
+| `apps/frontend/app/components/chat/SpeakButton.vue` | Кнопка «Озвучить» 36×36 у ответа репетитора (idle/loading/playing) |
+| `apps/backend/src/speech/tts.*.ts` | TTS (12.2): `POST /api/speech/tts` (Piper, кэш wav, 400/502/503); подробности — `docs/areas/speech.md` |
 | `apps/frontend/app/utils/lexemes.ts` | Типы кандидатов (`LexemeCandidate`, `LexemeCandidateDraft`), `candidateDrafts`/`readyCandidates`/`selectedCount`, русские тексты ошибок извлечения |
 | `apps/frontend/app/utils/progress.ts` | Типы `/api/progress*` и `/api/drills*` (тумблер берёт оттуда `FocusTopic`) |
 | `apps/frontend/app/composables/useChatStream.ts` | Чтение SSE через `fetch` + `ReadableStream`, `AbortController` |
@@ -49,6 +53,7 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | DELETE | `/api/sessions/:id` | мягкое удаление (`deleted_at`) |
 | POST | `/api/sessions/:id/messages` | `{ content, retry? }` → **поток SSE** |
 | POST | `/api/sessions/:id/lexeme-candidates` | `{ candidates: [{ text, translation, context, exists, deleted }], emptyReason }` — предпросмотр лексики, в `lexemes` **ничего не пишет** |
+| POST | `/api/speech/tts` | `{ text, speed? }` → `200 audio/wav` (JWT, `X-TTS-Cache: hit|miss`) — озвучка ответа локальным Piper (12.2); `docs/areas/speech.md` |
 
 Все ручки под JWT: занятие — личные данные, отправка реплики тратит дневной лимит
 токенов. Тумблер разбора читается и пишется через `GET/PATCH /api/settings`
@@ -114,6 +119,17 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
   и `ChatLexemeExtractionService` (терпимая Zod-схема, trim/снятие кавычек,
   `text` ≤120 и ≤4 слова, `translation`/`context` ≤400, дедуп по `lower(text)`,
   отброс пустого и не-английского).
+
+## Озвучка ответов (12.2, D24)
+
+Переключатель «Озвучка» в шапке `/chat/:id` (`SpeechToggle`, localStorage
+устройства) включает автопроигрывание нового ответа репетитора после окончания
+SSE; у каждого готового ответа есть кнопка «Озвучить» 36×36 (`SpeakButton`).
+Звук останавливается при новом сообщении, «Стоп» генерации, уходе со страницы и
+выключении переключателя; одновременно звучит не больше одной озвучки. Скорость
+берётся из `settings.speech.ttsSpeed` (дефолт 1.0, `/settings` → «Голос»).
+Ошибки синтеза — тихий русский тост, реплика остаётся на экране. Сервер:
+`POST /api/speech/tts` → Piper, кэш wav, ошибки 400/502/503 (`docs/areas/speech.md`).
 
 ## Промпт
 

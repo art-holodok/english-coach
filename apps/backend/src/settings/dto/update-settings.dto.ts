@@ -8,8 +8,14 @@ import {
   Max,
   MaxLength,
   Min,
+  Validate,
+  ValidateIf,
   ValidateNested,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+  type ValidationArguments,
 } from 'class-validator';
+import { isValidTtsSpeed, ttsSpeedMessage } from '../../speech/tts.validation';
 
 /**
  * Настройки повторения (`cards`).
@@ -85,6 +91,33 @@ export class LlmSettingsDto {
   chat?: string;
 }
 
+/** Скорость речи: 0.7..1.3 с шагом 0.05 (та же проверка, что у TTS DTO). */
+@ValidatorConstraint({ name: 'ttsSpeedSetting', async: false })
+export class TtsSpeedSettingConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return isValidTtsSpeed(value);
+  }
+
+  defaultMessage(args: ValidationArguments): string {
+    return ttsSpeedMessage(args.value);
+  }
+}
+
+/**
+ * Настройки голоса (`speech`): скорость озвучки ответов репетитора.
+ *
+ * `ttsSpeed` — 0.7..1.3 с шагом 0.05 (дефолт 1.0), общий для устройств:
+ * уезжает в `POST /api/speech/tts` как `speed`. Отдельной миграции не нужно —
+ * значение живёт JSON-строкой в таблице `settings` (как остальные разделы).
+ */
+export class SpeechSettingsDto {
+  // Не `@IsOptional()`: он пропускает и `null`, а `null` в скорости — не «поле не
+  // прислали», а мусор (иначе в БД легло бы null и GET возвращал бы 1.0 не сразу).
+  @ValidateIf((_object, value) => value !== undefined)
+  @Validate(TtsSpeedSettingConstraint)
+  ttsSpeed?: number;
+}
+
 /**
  * Тело `PATCH /api/settings`.
  *
@@ -114,4 +147,10 @@ export class UpdateSettingsDto {
   @ValidateNested()
   @Type(() => LlmSettingsDto)
   llm?: LlmSettingsDto;
+
+  @IsOptional()
+  @IsObject({ message: 'speech должен быть объектом' })
+  @ValidateNested()
+  @Type(() => SpeechSettingsDto)
+  speech?: SpeechSettingsDto;
 }

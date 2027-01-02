@@ -21,6 +21,12 @@ import { CARDS_MODE_OPTIONS, type CardsMode } from '~/composables/useCardsMode';
 import type { CardOption, ProductionGrade, QueueCard } from '~/utils/cards';
 import type { WordLookupState } from '~/utils/lookup';
 import type { LearnerProfile } from '~/utils/chat';
+import {
+  TTS_SPEED_MAX,
+  TTS_SPEED_MIN,
+  TTS_SPEED_STEP,
+  formatTtsSpeed,
+} from '~/utils/speech';
 import type { ProgressOverview, ProgressTopic } from '~/utils/progress';
 import { emptyPlanSkills } from '~/utils/planner';
 import type { PlannerDay, PlannerGoal, PlannerPlan, PlannerProposal } from '~/utils/planner';
@@ -399,6 +405,8 @@ const demoTopicLabels: Record<string, string> = { collocations: 'словосо�
    показывает вид, а не поведение: стрима здесь нет, `demoChatDraft` — локальная
    строка, форма профиля ничего не сохраняет (её события не обрабатываются). */
 const demoChatDraft = ref('');
+/** Озвучка (12.2): ползунок скорости на витрине — локальный, ничего не сохраняет. */
+const demoTtsSpeed = ref(1);
 
 const demoChatUserMessage = 'I want to discuss my progress. Last week I read a book in English.';
 
@@ -1689,6 +1697,59 @@ const demoPlanFilled: PlannerPlan = {
           таймер «Слушаю 0:07»; стоп запускает «Распознаю…», а распознанный текст
           дописывается в поле и отправляется обычной кнопкой. Ошибки — русским текстом и с
           «Повторить», набранное не теряется.
+        </p>
+      </div>
+
+      <div class="space-y-3 rounded-xl border border-default p-4">
+        <p class="text-xs uppercase tracking-wider text-muted">Озвучка</p>
+        <div class="flex flex-wrap items-end gap-x-8 gap-y-4">
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">выключена</p>
+            <ChatSpeechToggle :enabled="false" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">включена</p>
+            <ChatSpeechToggle :enabled="true" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">озвучить</p>
+            <ChatSpeakButton state="idle" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">загрузка</p>
+            <ChatSpeakButton state="loading" />
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-sm text-muted">играет</p>
+            <ChatSpeakButton state="playing" />
+          </div>
+          <div class="w-full max-w-xs space-y-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <p class="text-sm text-muted">Скорость речи</p>
+              <span class="text-sm tabular-nums text-muted">{{ formatTtsSpeed(demoTtsSpeed) }}</span>
+            </div>
+            <USlider
+              v-model="demoTtsSpeed"
+              :min="TTS_SPEED_MIN"
+              :max="TTS_SPEED_MAX"
+              :step="TTS_SPEED_STEP"
+              aria-label="Скорость речи (витрина)"
+            />
+          </div>
+        </div>
+
+        <div class="max-w-md rounded-xl border border-default bg-elevated px-4 py-3">
+          <p class="mb-1 text-sm text-muted">Репетитор</p>
+          <ChatMessage role="assistant" :content="demoChatAnswer" speakable />
+        </div>
+
+        <p class="text-sm text-muted">
+          Динамик в шапке занятия — переключатель «Озвучка» (36×36, `aria-pressed`, хранится в
+          localStorage устройства): при включённом новый ответ репетитора читается сам. У
+          каждого ответа есть кнопка «Озвучить» 36×36: повторный клик останавливает, пока
+          грузится wav — спиннер. Скорость 0.7–1.3 (шаг 0.05) живёт в `/settings` → «Голос»
+          и сохраняется на сервере; здесь — на моковых данных. Одновременно звучит не больше
+          одной озвучки, ошибки приходят тихим русским тостом.
         </p>
       </div>
 

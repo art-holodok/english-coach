@@ -107,3 +107,77 @@ export function speechErrorForStatus(status: number, serverMessage?: unknown): s
       return SPEECH_ERROR_TEXTS.failed;
   }
 }
+
+/* ───────────────────────── Озвучка ответов (12.2, D24) ───────────────────────── */
+
+/** Состояния озвучки: ничего не происходит, грузится wav, играет. */
+export type SpeechOutputPhase = 'idle' | 'loading' | 'playing';
+
+/** Границы и шаг скорости речи — зеркало серверной валидации (`tts.validation.ts`). */
+export const TTS_SPEED_MIN = 0.7;
+export const TTS_SPEED_MAX = 1.3;
+export const TTS_SPEED_STEP = 0.05;
+export const TTS_SPEED_DEFAULT = 1;
+
+/** Предел длины текста для синтеза (как `TTS_TEXT_MAX` на сервере). */
+export const TTS_TEXT_MAX = 2000;
+
+/** Тексты интерфейса озвучки. */
+export const TTS_TEXTS = {
+  label: 'Озвучка',
+  speak: 'Озвучить',
+  stop: 'Остановить озвучку',
+  loading: 'Загрузка озвучки',
+  speedLabel: 'Скорость речи',
+  enabled: 'Озвучка включена',
+  disabled: 'Озвучка выключена',
+} as const;
+
+/** Русские тексты ошибок озвучки (тихий тост на экране). */
+export const TTS_ERROR_TEXTS = {
+  unavailable: 'Озвучка недоступна',
+  failed: 'Не удалось озвучить текст — попробуйте ещё раз',
+  empty: 'Пустой текст — нечего озвучивать',
+  session: 'Сессия истекла — войдите заново',
+  network: 'Не удалось связаться с сервером — проверьте соединение',
+  play: 'Не удалось воспроизвести запись — нажмите «Озвучить»',
+} as const;
+
+/** Допустимая скорость речи: 0.7..1.3 с шагом 0.05. */
+export function isValidTtsSpeed(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  const cents = Math.round(value * 100);
+  if (Math.abs(value * 100 - cents) > 1e-6) return false;
+  if (cents < 70 || cents > 130) return false;
+  return (cents - 70) % 5 === 0;
+}
+
+/** Скорость из настроек: битое/вне границ значение → дефолт 1.0. */
+export function normalizeTtsSpeed(value: unknown, fallback = TTS_SPEED_DEFAULT): number {
+  return isValidTtsSpeed(value) ? Math.round(value * 100) / 100 : fallback;
+}
+
+/** Подпись скорости для ползунка: `1.00×`, `1.05×`. */
+export function formatTtsSpeed(value: number): string {
+  const safe = Number.isFinite(value) ? value : TTS_SPEED_DEFAULT;
+  return `${safe.toFixed(2)}×`;
+}
+
+/** HTTP-статус синтеза → русский текст для тихого тоста. */
+export function ttsErrorForStatus(status: number, serverMessage?: unknown): string {
+  if (status === 400) {
+    const message = typeof serverMessage === 'string' ? serverMessage.trim() : '';
+    return /[А-Яа-яЁё]/.test(message) ? message : TTS_ERROR_TEXTS.empty;
+  }
+  switch (status) {
+    case 401:
+      return TTS_ERROR_TEXTS.session;
+    case 502:
+    case 504:
+      return TTS_ERROR_TEXTS.failed;
+    case 503:
+      return TTS_ERROR_TEXTS.unavailable;
+    default:
+      return TTS_ERROR_TEXTS.failed;
+  }
+}

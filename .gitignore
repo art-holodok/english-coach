@@ -83,3 +83,8 @@ apps/backend/data/uploads/
 # --- Читалка: офлайн-словарь StarDict (артефакт, качается `npm run dict:fetch`) ---
 # Файлы ~8 МБ, в git не нужны: собираются скриптом локально и в Dockerfile.frontend.
 apps/frontend/public/dict/
+
+# --- Озвучка (TTS, этап 12.2): модель Piper (~120 МБ) и кэш wav ---
+# Каталог `apps/backend/data/tts` (или `TTS_CACHE_DIR`): модель качается
+# `scripts/fetch-piper-voice.mjs`, в git не кладётся.
+apps/backend/data/tts/

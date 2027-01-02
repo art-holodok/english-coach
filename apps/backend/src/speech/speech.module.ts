@@ -8,20 +8,33 @@ import {
   loadSpeechConfigFromEnv,
   type SpeechConfig,
 } from './speech.config';
+import { TtsController } from './tts.controller';
+import { TtsService } from './tts.service';
+import {
+  TTS_CONFIG,
+  describeTtsConfig,
+  loadTtsConfigFromEnv,
+  type TtsConfig,
+} from './tts.config';
 
 /**
- * Распознавание речи (Groq STT, задача 12.1, D24).
+ * Голос (D24): распознавание речи (Groq STT, задача 12.1) и озвучка ответов
+ * репетитора локальным Piper (задача 12.2).
  *
- * Конфиг читается из `process.env` через `useFactory` (как `LlmModule`).
- * Самодостаточный модуль: чат и SSE про голос ничего не знают — на экран
- * приходит только текст, дальше работает обычная отправка реплики.
+ * Конфиги читаются из `process.env` через `useFactory` (как `LlmModule`).
+ * Самодостаточный модуль: чат и SSE про голос ничего не знают — озвучка идёт
+ * отдельной ручкой `POST /api/speech/tts`.
  */
 @Module({
-  controllers: [SpeechController],
+  controllers: [SpeechController, TtsController],
   providers: [
     {
       provide: SPEECH_CONFIG,
       useFactory: (): SpeechConfig => loadSpeechConfigFromEnv(),
+    },
+    {
+      provide: TTS_CONFIG,
+      useFactory: (): TtsConfig => loadTtsConfigFromEnv(),
     },
     {
       provide: SpeechClient,
@@ -29,17 +42,25 @@ import {
       inject: [SPEECH_CONFIG],
     },
     SpeechService,
+    TtsService,
   ],
 })
 export class SpeechModule implements OnModuleInit {
   private readonly logger = new Logger(SpeechModule.name);
 
-  constructor(@Inject(SPEECH_CONFIG) private readonly config: SpeechConfig) {}
+  constructor(
+    @Inject(SPEECH_CONFIG) private readonly config: SpeechConfig,
+    @Inject(TTS_CONFIG) private readonly ttsConfig: TtsConfig,
+  ) {}
 
   onModuleInit(): void {
     this.logger.log(describeSpeechConfig(this.config));
     if (!this.config.apiKey) {
       this.logger.warn('Speech: GROQ_API_KEY пуст — распознавание будет отвечать 503');
+    }
+    this.logger.log(describeTtsConfig(this.ttsConfig));
+    if (!this.ttsConfig.enabled) {
+      this.logger.warn('TTS: озвучка выключена или модель не найдена — ручка будет отвечать 503');
     }
   }
 }

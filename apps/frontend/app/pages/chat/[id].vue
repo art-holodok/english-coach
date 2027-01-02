@@ -3,6 +3,7 @@ import { useActivityTime } from '~/composables/useActivityTime';
 import { useApi } from '~/composables/useApi';
 import { useBranding } from '~/composables/useBranding';
 import { useChatStream } from '~/composables/useChatStream';
+import { TTS_SPEED_DEFAULT, normalizeTtsSpeed } from '~/utils/speech';
 import {
   chatErrorTitle,
   emptySessionDetail,
@@ -40,10 +41,36 @@ const { title: brandTitle } = useBranding();
 
 const route = useRoute();
 const api = useApi();
+const toast = useToast();
 
 // Активное время на экране — для «Плана» (этап 8.1). Вызов до первых `await`:
 // композабл вешает `onMounted`/`onBeforeUnmount`.
 useActivityTime('chat');
+
+/**
+ * Озвучка ответов (задача 12.2, D24): один плеер на страницу — одновременно
+ * звучит не больше одной озвучки. Ошибки синтеза — тихий русский тост, реплика
+ * остаётся на экране. Вызов до первых `await`: композабл вешает `onMounted`
+ * (чтение переключателя из localStorage) и `onBeforeUnmount` (стоп).
+ */
+const speechOutput = useSpeechOutput({
+  onError: (message) => {
+    toast.add({
+      title: message,
+      icon: 'i-lucide-volume-x',
+      color: 'neutral',
+    });
+  },
+});
+const {
+  enabled: speechEnabled,
+  toggleEnabled: toggleSpeechEnabled,
+  toggle: toggleMessageSpeech,
+  speak: speakText,
+  stop: stopSpeech,
+  phaseFor: speechPhaseFor,
+  dispose: disposeSpeech,
+} = speechOutput;
 
 const sessionId = Number(route.params.id);
 if (!Number.isInteger(sessionId) || sessionId <= 0) {
@@ -57,6 +84,16 @@ const { data, status, refresh, error: fetchError } = await useAsyncData<ChatSess
 );
 
 const messages = computed(() => data.value?.messages ?? []);
+
+/** Скорость озвучки из общих настроек (`settings.speech.ttsSpeed`, дефолт 1.0). */
+const { data: voiceSettings } = await useAsyncData<{ speech?: { ttsSpeed?: number } }>(
+  'chat-speech-settings',
+  () => api.request<{ speech?: { ttsSpeed?: number } }>('/settings'),
+  { default: () => ({}) },
+);
+const ttsSpeed = computed(() =>
+  normalizeTtsSpeed(voiceSettings.value?.speech?.ttsSpeed, TTS_SPEED_DEFAULT),
+);
 /** Заголовок из события `start` — чтобы шапка обновилась, не дожидаясь перезагрузки. */
 const startedTitle = ref('');
 const sessionTitle = computed(() => startedTitle.value || data.value?.title || 'Занятие');
@@ -88,6 +125,13 @@ const extractionOpen = ref(false);
 const feed = ref<HTMLElement | null>(null);
 /** Пользователь у нижнего края — новые сообщения можно догонять автопрокруткой. */
 const pinned = ref(true);
+/** Последний озвученный/увиденный ответ репетитора — чтобы не читать старый. */
+let lastAssistantId: number | null =
+  [...messages.value].reverse().find((item) => item.role === 'assistant')?.id ?? null;
+/** Ждём окончания SSE, чтобы озвучить новый ответ (только после отправки реплики). */
+let autoSpeakPending = false;
+/** Генерацию остановил пользователь («Стоп»/Esc) — автоозвучка не нужна. */
+let streamStoppedByUser = false;
 
 const { streaming, send, stop } = useChatStream({
   onStart: (event) => {
@@ -107,6 +151,26 @@ const { streaming, send, stop } = useChatStream({
       pendingUser.value = null;
       streamDraft.value = '';
     }
+
+    // Автоозвучка нового ответа (задача 12.2): только успешный ответ, не «Стоп»
+    // и не ошибка; одновременно звучит максимум одна озвучка (композабл сам
+    // останавливает прежнюю). Оборванный/пустой ответ не читаем.
+    const shouldSpeak =
+      autoSpeakPending && speechEnabled.value && !streamStoppedByUser && !chatError.value;
+    autoSpeakPending = false;
+    streamStoppedByUser = false;
+
+    const lastAssistant = [...messages.value].reverse().find((item) => item.role === 'assistant');
+    if (
+      shouldSpeak &&
+      lastAssistant &&
+      lastAssistant.id !== lastAssistantId &&
+      !lastAssistant.interrupted &&
+      lastAssistant.content.trim()
+    ) {
+      void speakText(lastAssistant.id, lastAssistant.content, ttsSpeed.value);
+    }
+    if (lastAssistant) lastAssistantId = lastAssistant.id;
   },
 });
 
@@ -151,6 +215,9 @@ async function submit(): Promise<void> {
   const content = draft.value.trim();
   if (!content || streaming.value) return;
 
+  stopSpeech();
+  autoSpeakPending = true;
+  streamStoppedByUser = false;
   chatError.value = null;
   lastSent.value = content;
   pendingUser.value = content;
@@ -171,9 +238,24 @@ async function retry(): Promise<void> {
   const content = lastSent.value;
   if (!content || streaming.value) return;
 
+  stopSpeech();
+  autoSpeakPending = true;
+  streamStoppedByUser = false;
   chatError.value = null;
   pendingUser.value = null;
   await send(sessionId, content, { retry: true });
+}
+
+/** «Стоп» генерации: останавливает и ответ, и его озвучку. */
+function stopGeneration(): void {
+  stopSpeech();
+  streamStoppedByUser = true;
+  stop();
+}
+
+/** Клик по кнопке «Озвучить» у сообщения: играет/грузится — стоп, иначе синтез. */
+function speakMessage(message: { id: number; content: string }): void {
+  void toggleMessageSpeech(message.id, message.content, ttsSpeed.value);
 }
 
 function openSettings(): void {
@@ -220,7 +302,7 @@ const pageShortcuts = computed<PageShortcuts>(() => {
         profileOpen.value = false;
         return;
       }
-      if (streaming.value) stop();
+      if (streaming.value) stopGeneration();
     },
   };
 
@@ -229,9 +311,23 @@ const pageShortcuts = computed<PageShortcuts>(() => {
 
 defineShortcuts(pageShortcuts);
 
-// Уход со страницы (навигация в приложении) отменяет запрос: сервер по `close`
-// сохранит частичный ответ с пометкой. Закрытие вкладки браузер обрывает сам.
-onUnmounted(() => stop());
+// Уход со страницы (навигация в приложении) отменяет запрос и глушит озвучку:
+// сервер по `close` сохранит частичный ответ с пометкой. Закрытие вкладки
+// браузер обрывает сам.
+onUnmounted(() => {
+  stop();
+  disposeSpeech();
+});
+
+// Переход на другое занятие по тому же маршруту (`/chat/:id`) Nuxt делает без
+// размонтирования — глушим озвучку и здесь, иначе прошлый ответ дочитывался бы
+// на чужой странице.
+onBeforeRouteUpdate((to, from) => {
+  if (to.params.id !== from.params.id) {
+    stop();
+    disposeSpeech();
+  }
+});
 </script>
 
 <template>
@@ -256,6 +352,9 @@ onUnmounted(() => stop());
       </template>
 
       <template #actions>
+        <!-- Озвучка (12.2): автопроигрывание новых ответов, localStorage устройства -->
+        <ChatSpeechToggle :enabled="speechEnabled" @toggle="toggleSpeechEnabled" />
+
         <!-- Лексика из занятия: предпросмотр слов и чанков из диалога -->
         <UButton
           color="neutral"
@@ -339,6 +438,9 @@ onUnmounted(() => stop());
           :role="message.role"
           :content="message.content"
           :interrupted="message.interrupted"
+          :speakable="message.role === 'assistant'"
+          :speech-state="message.role === 'assistant' ? speechPhaseFor(message.id) : 'idle'"
+          @speak="speakMessage(message)"
         />
 
         <ChatMessage v-if="pendingUser" role="user" :content="pendingUser" />
@@ -389,7 +491,7 @@ onUnmounted(() => stop());
         v-model="draft"
         :streaming="streaming"
         @submit="submit"
-        @stop="stop"
+        @stop="stopGeneration"
       />
     </div>
 

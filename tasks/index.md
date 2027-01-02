@@ -12,8 +12,7 @@
 <!-- Этап 11 (черновик, видение владельца): «Контент и навыки из внешних источников» — подборки статей/подкастов под уровень, проверка понимания, обсуждение; см. docs/tutor/40-scope.md. -->
 
 <!-- Этап 12 (решение владельца 2027-01-01): «Голос» — 12.1 голосовой ввод (STT Groq), 12.2 озвучка (Piper Ryan + скорость голоса), 12.3 голосовой режим без текстового окна (круг, стоп-слова). -->
-1. [12.2_speech_tts.md](todo/12.2_speech_tts.md) — озвучка ответов репетитора: Piper `en_US-ryan-high`, переключатель и кнопка «озвучить», скорость голоса из UI
-2. [12.3_voice_mode.md](todo/12.3_voice_mode.md) — голосовой режим без текстового окна: анимированный круг по центру, hands-free цикл, стоп-слова
+1. [12.3_voice_mode.md](todo/12.3_voice_mode.md) — голосовой режим без текстового окна: анимированный круг по центру, hands-free цикл, стоп-слова
 
 
 ## NeedInfo
@@ -27,6 +26,8 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+
+- [12.2_speech_tts.md](done/12.2_speech_tts.md) — этап 12.2 (D24): озвучка ответов репетитора локальным Piper `en_US-ryan-high` — `POST /api/speech/tts` (JWT, `audio/wav`, кэш `sha256(text+speed)` с `X-TTS-Cache: hit|miss`, 400/502/503, таймаут 15 с), `settings.speech.ttsSpeed` 0.7..1.3 шаг 0.05, переключатель «Озвучка» в шапке `/chat/:id` (localStorage), кнопка 36×36 у сообщения, автоозвучка после SSE, секция «Голос» в `/settings`, блок на `/design`; typecheck/build exit 0, unit 16 passed, e2e tts 10 passed / 1 skipped (fake-piper) и 4 passed / 7 skipped (`TTS_ENABLED=false`), chat-tts 5 passed, регрессия 27 passed, design-check 8/8 + `/design` 4/4 без проблем, живой Piper wav 22.05 кГц 3.8 с (2027-01-02)
 
 - [12.1_speech_input.md](done/12.1_speech_input.md) — этап 12.1 (D24): голосовой ввод в чате — микрофон 36×36 в композере `/chat/:id`, серверный STT Groq `whisper-large-v3-turbo` (`POST /api/speech/transcriptions`, авто-язык, без автостопа, файл ≤25 МБ), текст дописывается в поле ввода, ошибки с «Повторить», блок на `/design`; typecheck/build exit 0, unit 6 passed, e2e 32 passed / 1 skipped (speech, chat-voice, регрессии), design-check 4/4 без проблем (2027-01-01)
 

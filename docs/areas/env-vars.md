@@ -54,6 +54,11 @@ dev/e2e-стенд без MinIO: `POST /api/files`, `GET /api/files/stream|downl
 | `SPEECH_BASE_URL` | `https://api.groq.com/openai/v1` | База OpenAI-совместимого API для STT (`POST {SPEECH_BASE_URL}/audio/transcriptions`); в e2e — фейковый провайдер `http://127.0.0.1:4011/v1` (`e2e/tests/helpers/fake-speech.ts`), читается только на старте backend |
 | `SPEECH_STT_MODEL` | `whisper-large-v3-turbo` | Модель распознавания речи Groq |
 | `SPEECH_PROXY_URL` | пусто | HTTP CONNECT-прокси для STT-трафика; пусто → `LLM_PROXY_URL` (D27) |
+| `TTS_ENABLED` | пусто (авто) | Озвучка ответов Piper (этап 12.2, D24): `true`/`false`; пусто → включена, если файл модели найден. `false` или нет модели → `503` «Озвучка недоступна» |
+| `PIPER_BIN` | `python3 -m piper` | Команда запуска Piper. В e2e — заглушка `e2e/fixtures/fake-piper.sh` (читается на старте backend); на стенде агента — `/srv/projects/.piper/piper.sh` |
+| `PIPER_MODEL_PATH` | `./data/tts/en_US-ryan-high.onnx` | Файл голоса Piper (`.onnx`, 120 МБ, CC BY-NC-SA 4.0); конфиг `.onnx.json` лежит рядом (`-c`). В git не кладётся: `apps/backend/data/tts/` в `.gitignore`; скачивается `node scripts/fetch-piper-voice.mjs` |
+| `TTS_CACHE_DIR` | `./data/tts` | Каталог кэша синтеза (`<sha256(text + '\n' + speed)>.wav`); на проде `/data/tts` (том данных); в git не кладётся |
+| `PIPER_TIMEOUT_MS` | `15000` | Таймаут одного синтеза Piper, мс; превышение → `502 tts_timeout` |
 
 Смысл LLM-переменных (приоритет моделей, журнал `llm_calls`, дневной лимит,
 коды ошибок, `/api/llm/health`) — `docs/areas/llm.md`. **Выбранные модели в env
@@ -89,6 +94,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / `admin123` | Креды для входа в тестах |
 | `E2E_FAKE_LLM_PORT` | `4010` | Порт фейкового LLM-провайдера, который `cards-production.spec.ts` поднимает в процессе теста. Должен совпадать с портом в `LLM_BASE_URL` стенда; занят — фейк берёт свободный, а модельные кейсы честно пропускаются |
 | `E2E_FAKE_SPEECH_PORT` | `4011` | Порт фейкового Groq STT-провайдера (`e2e/tests/helpers/fake-speech.ts`, спека `speech.spec.ts`). Должен совпадать с портом в `SPEECH_BASE_URL` стенда; занят — фейк берёт свободный, модельные кейсы честно пропускаются |
+| `E2E_FAKE_PIPER_STATE_DIR` | `/tmp/ec-fake-piper` | Каталог состояния заглушки Piper (`e2e/fixtures/fake-piper.sh`, спека `tts.spec.ts`): `mode` (`ok`/`fail`/`slow`), `count`, `last-input`, `last-scale`. Стенд направляется на заглушку через `PIPER_BIN` в `apps/backend/.env.local`; нестандартный каталог нужно задать и процессу бэкенда, и прогону спеки (по умолчанию оба видят `/tmp/ec-fake-piper`) |
 
 Адрес CDP вычисляется: `http://${REMOTE_CHROME_HOST}:${BROWSER_PORT}`.
 Подробности запуска тестов — `docs/testing.md`.
@@ -113,6 +119,7 @@ frontend — `CORS_ORIGIN` у backend.
 | `APP_ENCRYPTION_KEY` | Шифрование чувствительных полей (задел) |
 | `BRAND_TITLE`, `BRAND_SUBTITLE` | Название в интерфейсе, PWA и заголовке вкладки |
 | `GROQ_API_KEY`, `SPEECH_BASE_URL`, `SPEECH_STT_MODEL`, `SPEECH_PROXY_URL` | Распознавание речи (голосовой ввод, 12.1, D24). `GROQ_API_KEY` — ключ Groq (пока ключ Hermes; отдельный — когда квоты перестанет хватать); `SPEECH_PROXY_URL` пусто → `LLM_PROXY_URL` (D27 — с прод-LXC `api.groq.com` только через VPN-gateway) |
+| `TTS_ENABLED` (и при необходимости `PIPER_*`, `TTS_CACHE_DIR`) | Озвучка ответов Piper (12.2, D24): в `docker/env` — `TTS_ENABLED=true`. Движок `piper-tts==1.9.3` и голос `en_US-ryan-high.onnx` ставятся в образ backend при сборке (`Dockerfile.backend`, `scripts/fetch-piper-voice.mjs`); `PIPER_MODEL_PATH` и `TTS_CACHE_DIR=/data/tts` заданы в `compose.tutor.yml`. Секретов в env нет, внешняя сеть для синтеза не нужна; лицензии — `docs/areas/speech.md` |
 | `OPENROUTER_API_KEY`, `LLM_PROXY_URL`, `LLM_DAILY_TOKEN_LIMIT`, `LLM_MODELS` | Доступ к LLM через прокси (D27), дневной лимит токенов и запасной список моделей. Ключ живёт только в env — экрана настроек провайдера нет (модель выбирается на `/settings`, список — в коде). Состав `docker/env` на проде (2026-12-11): `LLM_MODELS` — пять free-моделей, рабочие nemotron идут первыми, gemma — запасом; `LLM_DAILY_TOKEN_LIMIT=200000` |
 | `BOOKS_DIR` | **Не требуется:** пусто → `/data/books` в том же томе `./volumes/data:/data`, что и SQLite (бэкап и переезд — одной папкой). Задавать, только если файлы книг надо вынести из этого тома |
 

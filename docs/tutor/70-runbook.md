@@ -243,6 +243,8 @@ ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tuto
 
 **Сборка frontend тянет словарь из интернета.** `docker/Dockerfile.frontend` перед `nuxi build` вызывает `scripts/fetch-dict.mjs` и качает запиненный zip словаря с github.com (≈ 6 МБ, sha256): сборке нужен egress к github.com, локальный `public/dict` в образ не едет (`.dockerignore`), билд дольше на ~10–20 с. В рантайме внешних запросов нет (`docs/areas/lexemes.md`).
 
+**Сборка backend тянет Piper и голос (озвучка, 12.2).** `docker/Dockerfile.backend` ставит `piper-tts==1.9.3` (Debian-база: у onnxruntime/numpy нет musl-колёс) и на этапе сборки качает голос `en_US-ryan-high.onnx` + `.onnx.json` в `/app/apps/backend/data/tts` через `scripts/fetch-piper-voice.mjs` (~120 МБ с huggingface.co — сборке нужен egress; в git голос не лежит). В `docker/env` добавить `TTS_ENABLED=true` (остальное задаёт `compose.tutor.yml`: `PIPER_MODEL_PATH`, `TTS_CACHE_DIR=/data/tts` — кэш wav на томе данных). Синтез локальный, в рантайме внешняя сеть не нужна; лицензии (piper-tts GPL-3.0, голос CC BY-NC-SA 4.0) — `docs/areas/speech.md`.
+
 ### Миграции БД — автоматически, руками не запускать
 
 При старте контейнера backend (`DB_SYNCHRONIZE=false` → `migrationsRun: true`) TypeORM сам применяет неприменённые миграции; отдельного шага «накатить миграции» в процедуре выкладки нет. Проверка — внутри контейнера backend:

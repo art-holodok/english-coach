@@ -6,11 +6,12 @@ import { emptySettings, type AppSettings } from '~/utils/cards';
 /**
  * /settings — «Настройки»: всё, что владелец решает сам.
  *
- * Пять блоков в одной странице (задачи `settings_page_llm_model` и
- * `settings_chat_model_in_lessons`):
+ * Шесть блоков в одной странице (задачи `settings_page_llm_model`,
+ * `settings_chat_model_in_lessons`, `12.2_speech_tts`):
  *   - **Повторение** — новый лимит карточек в день (та же настройка, что на `/cards`);
  *   - **Занятия** — «Разбор» / «Свободный разговор» (тот же тумблер, что в чате) и
  *     модель для общения (`llm.chat`) — она отвечает в занятии, поэтому живёт здесь;
+ *   - **Голос** — скорость озвучки ответов репетитора (`speech.ttsSpeed`, 0.7..1.3);
  *   - **Модели** — только «мозг программы» (`llm.brain`): разбор ошибок и лексика;
  *   - **Аккаунт** — логин, роль и смена пароля;
  *   - **Внешний вид** — короткая сводка текущего вида (`SettingsAppearanceSummary`)
@@ -78,6 +79,10 @@ const settings = computed<AppSettings>(() => {
     planner: {
       dailyIntensity: raw.planner?.dailyIntensity ?? fallback.planner.dailyIntensity,
       mix: { ...fallback.planner.mix, ...raw.planner?.mix },
+    },
+    // Скорость озвучки (этап 12.2): битое/отсутствующее значение — дефолт 1.0.
+    speech: {
+      ttsSpeed: raw.speech?.ttsSpeed ?? fallback.speech.ttsSpeed,
     },
   };
 });
@@ -173,6 +178,22 @@ function onSaved(next: AppSettings): void {
           :catalog="settings.llm.catalog"
           @saved="onSaved"
         />
+      </section>
+
+      <!-- ─── Голос ─── -->
+      <section
+        class="surface-panel min-w-0 space-y-3 p-4 lg:col-span-2"
+        aria-labelledby="settings-speech-title"
+      >
+        <div>
+          <h2 id="settings-speech-title" class="text-base font-medium text-highlighted">Голос</h2>
+          <p class="mt-1 text-sm text-muted">
+            Как звучит озвучка ответов репетитора: скорость речи общая для всех устройств.
+            Кнопка «Озвучить» есть у каждого ответа в занятии, а переключатель «Озвучка» в
+            шапке занятия включает автопроигрывание.
+          </p>
+        </div>
+        <SettingsSpeechSpeed :tts-speed="settings.speech.ttsSpeed" @saved="onSaved" />
       </section>
 
       <!-- ─── Модели ─── -->

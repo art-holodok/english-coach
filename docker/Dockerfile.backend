@@ -28,18 +28,26 @@ RUN npm run build --workspace=apps/backend && \
     npm prune --production --workspace=apps/backend
 
 # ---------- Stage 3: production ----------
-FROM node:22-alpine AS production
+# Debian (glibc), а не Alpine: `piper-tts` тянет onnxruntime/numpy, у которых
+# нет musl-колёс (manylinux). Образ чуть больше — зато голос работает.
+FROM node:22-bookworm-slim AS production
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3001
 
-# Каталог под SQLite (если DB_TYPE=sqlite).
-RUN mkdir -p /app/apps/backend/data
-
 # sqlite3 CLI — нужен для бэкапа без остановки сервиса:
 #   sqlite3 /data/tutor.sqlite ".backup ..." (D15: не cp при активных записях).
-RUN apk add --no-cache sqlite
+# python3 + pip — движок озвучки Piper (D24, этап 12.2): GPL-3.0, запускается
+# отдельным процессом `python3 -m piper` (PIPER_BIN по умолчанию).
+# wget — healthcheck compose (`http://127.0.0.1:3001/api/health`).
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends sqlite3 python3 python3-pip wget && \
+    rm -rf /var/lib/apt/lists/* && \
+    pip3 install --no-cache-dir --break-system-packages piper-tts==1.9.3
+
+# Каталог под SQLite (если DB_TYPE=sqlite) и голос Piper.
+RUN mkdir -p /app/apps/backend/data
 
 COPY package.json package-lock.json ./
 COPY apps/frontend/package.json ./apps/frontend/
@@ -52,6 +60,12 @@ RUN npm ci --omit=dev --no-audit --no-fund --workspace=apps/backend
 # dist/ включает скомпилированные миграции (dist/migrations/*.js) —
 # нужны в проде (DB_SYNCHRONIZE=false → migrationsRun на старте).
 COPY --from=builder /app/apps/backend/dist ./apps/backend/dist
+
+# Голос Piper en_US-ryan-high (120 МБ, CC BY-NC-SA 4.0) в git не лежит —
+# скачивается при сборке образа в apps/backend/data/tts (в рантайме внешняя
+# сеть для синтеза не нужна; кэш wav живёт в /data/tts — том данных).
+COPY scripts/fetch-piper-voice.mjs ./scripts/fetch-piper-voice.mjs
+RUN node scripts/fetch-piper-voice.mjs --out apps/backend/data/tts
 
 EXPOSE 3001
 

@@ -48,7 +48,9 @@ npm run test:e2e -- chat-sessions-profile                                  # з�
 npm run test:e2e -- chat-lexeme-extraction                                 # лексика из занятия: ручка кандидатов (401/404/400, деградация без ключа), сохранение кандидата, диалог
 npm run test:e2e -- speech                                                 # голосовой ввод (12.1): распознавание речи Groq через фейковый STT-провайдер — 401/400/413, multipart-контракт, 429/502/504, 503 без ключа (skip при ключе)
 npm run test:e2e -- chat-voice                                             # голосовой ввод в чате (UI): стабы getUserMedia/MediaRecorder и page.route — запись, таймер, стоп, текст в поле, отправка, ошибки
-npm run test:unit                                                          # unit-тесты на node:test (сейчас `useSpeechRecorder`: старт/стоп, ошибки, трек, «Повторить»)
+npm run test:e2e -- tts                                                    # озвучка ответов (12.2, API): 401/400, 200 audio/wav + RIFF/WAVE, кэш hit/miss, другой speed, параллельные запросы, 502 падение/таймаут, 503 при TTS_ENABLED=false (заглушка e2e/fixtures/fake-piper.sh, docs/areas/speech.md)
+npm run test:e2e -- chat-tts                                               # озвучка ответов в чате (12.2, UI): переключатель + автоозвучка после SSE, кнопка «Озвучить»/стоп, «Стоп» генерации, 503 → тост, ползунок /settings → speed, блок /design (page.route + стаб play/pause)
+npm run test:unit                                                          # unit-тесты на node:test: `useSpeechRecorder` (12.1), `useSpeechOutput` (12.2), валидация скорости TTS (`tts-validation`)
 npm run test:e2e -- essays                                                # сочинения: тема, CRUD черновика, submit (400/409/force), список, удаление, кандидаты в словарь, экраны /essays и /essays/:id
 npm run test:e2e -- exercises                                             # упражнения на чанках: 401, дневной набор по рецептам без ответов, мягкая проверка попытки и идемпотентность, no_lexemes
 npm run test:e2e -- exercises-ui                                          # режим «Упражнения» в «Карточках» на page.route-моках: три примитива → итог 2/3 и один POST /attempt, пустое состояние, клавиатура, офлайн-кейс, заглушка /exercises, 390 без скролла
@@ -101,6 +103,8 @@ e2e/
     ├── chat-lexeme-extraction.spec.ts # лексика из занятия (6 кейсов): 401, пустое занятие → `no_messages`, 404/400 на чужое/удалённое/нечисловое, деградация модели без `500`, сохранение кандидата (201/200 + `existing`, две карточки), UI кнопка → диалог → ошибка → «Повторить»
     ├── speech.spec.ts           # голосовой ввод, API (12.1, D24): 401, 400 пустой/не-аудио/язык, 413 > 25 МБ, 503 без ключа, фейковый Groq (`helpers/fake-speech.ts`) — multipart-контракт, `language=en`, пустой текст, 429/502/504 и один повтор; ключ не светится
     ├── chat-voice.spec.ts       # голосовой ввод в чате, UI (12.1): стабы getUserMedia/MediaRecorder (`addInitScript`) + `page.route` — запись с таймером, стоп → текст в поле → правка → отправка → ответ; permission denied, пустой текст, 503, браузер без MediaRecorder
+    ├── chat-tts.spec.ts         # озвучка ответов, UI (12.2): переключатель + localStorage + автоозвучка после SSE, кнопка «Озвучить»/повторный клик/новое сообщение, «Стоп» генерации, 503 → тихий тост, ползунок /settings → speed в TTS, блок /design
+    ├── tts.spec.ts              # озвучка ответов, API (12.2): 401/400, 200 audio/wav + RIFF/WAVE, кэш hit/miss, другой speed, параллельные запросы одного ключа, 502 падение/таймаут, 503 при TTS_ENABLED=false; заглушка e2e/fixtures/fake-piper.sh
     ├── essays.spec.ts          # сочинения (14 кейсов; 2 модельных скипаются без фейкового провайдера): закрытость, `POST /essays/topic` либо честная деградация, CRUD черновика и 400 валидации, список с `errorCount` и листанием, `PATCH` после отправки → `409 essay_not_draft`, `submit` (`400` на пустое/короткое, идемпотентность, `409` на разобранное, `force` — новый разбор), деталь и удаление (уносит задачу и события), `lexeme-candidates` (пустое сочинение, модель, сохранение кандидата), UI: список → редактор (счётчик слов) → «На разборе», блок разбора «Было → Надо» + «Разобрать снова», диалог слов и `Esc`
     ├── error-tracking.spec.ts   # учёт ошибок и прогресса: 401, справочник тем, витрина и её идемпотентность, фокус, журнал с листанием, `POST /api/progress/essay` (202), read-only `level` в `PATCH /api/profile`
     ├── exercises.spec.ts       # упражнения на чанках (только API, 3 кейса): 401, дневной набор по рецептам без правильных ответов, мягкая проверка и идемпотентность попытки, `no_lexemes` на пустом словаре
@@ -727,6 +731,30 @@ npm run dev:backend:log` (`GROQ_API_KEY` должен быть непустым 
 запоминает multipart-поля (`model`, `response_format`, `language`, имя/тип/размер файла)
 в `hits`, а сценарий выбирает по маркеру в байтах аудио (`zzq-stt-empty`, `zzq-stt-429`,
 `zzq-stt-504`, `zzq-stt-500`, `zzq-stt-flaky`). Устройство — `docs/areas/speech.md`.
+
+### Заглушка Piper (озвучка, 12.2)
+
+Живой Piper (модель 120 МБ, ~2–3 с на фразу) для e2e не нужен: `e2e/fixtures/fake-piper.sh`
+разбирает те же аргументы (`-m/-c/-i/-f/--length-scale`), пишет валидный RIFF/WAV
+22050 Гц mono 16 бит (0.10 с) и ведёт состояние в `FAKE_PIPER_STATE_DIR`
+(дефолт `/tmp/ec-fake-piper`): `mode` (`ok`/`fail`/`slow`), `count`, `last-input`,
+`last-scale`. `tts.spec.ts` сам переключает режимы и читает счётчик; `PIPER_BIN`,
+`TTS_ENABLED` читаются backend только на старте, поэтому стенд перезапускают.
+Провязка (в `apps/backend/.env.local` + перезапуск backend):
+
+```bash
+TTS_ENABLED=true
+PIPER_BIN=/srv/projects/english-coach/e2e/fixtures/fake-piper.sh
+PIPER_MODEL_PATH=/srv/projects/.piper/en_US-ryan-high.onnx
+TTS_CACHE_DIR=./data/tts
+```
+
+Без этого синтезирующие кейсы пропускаются с `FAKE_PIPER_SETUP_HINT`; 401/400
+идут всегда. Ветка 503 проверяется на стенде, перезапущенном с
+`TTS_ENABLED=false` (иначе `DISABLED_TTS_HINT`). `chat-tts.spec.ts` в Piper не
+ходит вовсе: `page.route('**/api/speech/tts')` отдаёт фейковый wav, а
+`play/pause` подменяются в `addInitScript`. Устройство и лицензии —
+`docs/areas/speech.md`.
 
 ## Визуальный эталон (скриншот-тесты)
 

@@ -85,6 +85,10 @@ services:
       CORS_ORIGIN: https://${DOMAIN}
       # Агент появится на этапе 6; до тех пор переменная не используется.
       AGENT_URL: http://pi-worker:3010
+      # Озвучка ответов (12.2): Piper + голос в образе, кэш wav — на томе данных.
+      TTS_ENABLED: ${TTS_ENABLED:-true}
+      PIPER_MODEL_PATH: /app/apps/backend/data/tts/en_US-ryan-high.onnx
+      TTS_CACHE_DIR: /data/tts
     volumes:
       - ./volumes/data:/data            # SQLite + файлы (вне любых синков, D15)
       - ./volumes/backups:/backups      # сюда пишет scripts/backup-sqlite.sh

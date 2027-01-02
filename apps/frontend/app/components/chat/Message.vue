@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ChatRole } from '~/utils/chat';
+import type { SpeechOutputPhase } from '~/utils/speech';
 
 /**
  * Одна реплика занятия.
@@ -10,6 +11,11 @@ import type { ChatRole } from '~/utils/chat';
  *
  * Во время стрима в конце стоит мигающий курсор, а оборванный ответ помечен
  * явно («ответ оборвался»): частичный текст нельзя выдавать за готовый.
+ *
+ * Озвучка (задача 12.2, D24): у готового ответа репетитора есть кнопка
+ * «Озвучить» 36×36 (`ChatSpeakButton`). Её состояние (`idle`/`loading`/`playing`)
+ * и действие приходят со страницы — компонент сам ничего не запрашивает и не
+ * играет. У ученика и во время стрима кнопки нет.
  */
 const props = withDefaults(
   defineProps<{
@@ -21,11 +27,20 @@ const props = withDefaults(
     interrupted?: boolean;
     /** Реплика ещё печатается (стрим идёт). */
     streaming?: boolean;
+    /** Показывать кнопку озвучки (готовый ответ репетитора). */
+    speakable?: boolean;
+    /** Состояние озвучки именно этой реплики. */
+    speechState?: SpeechOutputPhase;
   }>(),
-  { interrupted: false, streaming: false },
+  { interrupted: false, streaming: false, speakable: false, speechState: 'idle' },
 );
 
+const emit = defineEmits<{ speak: [] }>();
+
 const isUser = computed(() => props.role === 'user');
+const canSpeak = computed(
+  () => props.speakable && !props.streaming && Boolean(props.content.trim()),
+);
 const author = computed(() => {
   if (props.role === 'user') return 'Вы';
   if (props.role === 'system') return 'Система';
@@ -69,6 +84,10 @@ const author = computed(() => {
         <UIcon name="i-lucide-scissors" class="size-3.5" aria-hidden="true" />
         Ответ оборвался — текст неполный
       </p>
+
+      <div v-if="canSpeak" class="mt-2 flex justify-end">
+        <ChatSpeakButton :state="speechState" @click="emit('speak')" />
+      </div>
     </div>
   </article>
 </template>

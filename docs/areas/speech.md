@@ -1,4 +1,8 @@
-# Голосовой ввод: распознавание речи (`apps/backend/src/speech/`, `apps/frontend/app/composables/useSpeechRecorder.ts`)
+# Голос: распознавание речи (12.1) и озвучка ответов (12.2)
+
+Модуль `speech/` на бэкенде и голосовые элементы на фронтенде. Задача 12.1 —
+голосовой ввод (Groq STT), задача 12.2 — озвучка ответов репетитора локальным
+Piper (D24). Ниже сначала STT, затем TTS.
 
 Голосовой ввод в занятии (этап 12.1, D24): кнопка-микрофон в композере `/chat/:id`,
 запись идёт до ручного стопа (автостопа нет), аудио транскрибируется **сервером**
@@ -21,6 +25,17 @@
 | `apps/frontend/app/components/chat/VoiceButton.vue` | Кнопка микрофона 36×36 (`aria-label="Голосовой ввод"`), состояния: пульсация + «Слушаю м:сс», «Распознаю…», запрос доступа, ошибка/недоступность с подсказкой |
 | `apps/frontend/app/components/chat/Composer.vue` | Микрофон рядом с полем ввода; распознанный текст дописывается к набранному через пробел, фокус в поле; ошибка — `UAlert` + «Повторить»; без автоотправки |
 | `apps/frontend/app/pages/design.vue` | Блок «Голосовой ввод» на витрине: `VoiceButton` в четырёх состояниях на моковых данных |
+| `apps/backend/src/speech/tts.config.ts` | Конфиг TTS из env: `TTS_ENABLED` (пусто → включена при найденной модели), `PIPER_BIN` (дефолт `python3 -m piper`), `PIPER_MODEL_PATH` (`./data/tts/en_US-ryan-high.onnx`), каталог кэша `TTS_CACHE_DIR` (`./data/tts`), `PIPER_TIMEOUT_MS` (15000). Токен `TTS_CONFIG` |
+| `apps/backend/src/speech/tts.validation.ts` | Чистые правила TTS: скорость 0.7..1.3 с шагом 0.05, текст 1..2000, русские тексты ошибок (общие с `settings` и unit-тестами) |
+| `apps/backend/src/speech/dto/synthesize.dto.ts` | DTO `POST /api/speech/tts` (`text`, `speed?`), class-validator с русскими сообщениями |
+| `apps/backend/src/speech/tts.service.ts` | `TtsService`: кэш `<sha256(text + '\n' + speed)>.wav`, атомарная запись tmp→rename, общий in-flight запрос на ключ, запуск Piper (`-m`, `-c`, `-i`, `-f`, `--length-scale 1/speed`), таймаут, ошибки 400/502/503, одна строка лога без текста |
+| `apps/backend/src/speech/tts.controller.ts` | `POST /api/speech/tts` под `JwtAuthGuard`: `200 audio/wav` + `X-TTS-Cache: hit|miss` (плюс `TtsController` в `SpeechModule`) |
+| `apps/frontend/app/composables/useSpeechOutput.ts` | Озвучка: `POST /api/speech/tts`, blob URL, `Audio`, состояния `idle`/`loading`/`playing`, `stop`, переключатель в `localStorage` (`tts-enabled`), одна озвучка за раз, освобождение blob URL, тихий `onError` |
+| `apps/frontend/app/components/chat/SpeechToggle.vue` | Переключатель «Озвучка» в шапке `/chat/:id`: динамик 36×36, `aria-pressed` |
+| `apps/frontend/app/components/chat/SpeakButton.vue` | Кнопка «Озвучить» 36×36 у ответа репетитора: `idle` / `loading` (спиннер) / `playing` («Остановить озвучку») |
+| `apps/frontend/app/components/settings/SpeechSpeed.vue` | Секция «Голос» на `/settings`: ползунок «Скорость речи» 0.7–1.3 (шаг 0.05) → `PATCH /api/settings { speech: { ttsSpeed } }` |
+| `e2e/fixtures/fake-piper.sh` | Заглушка Piper для e2e: пишет валидный WAV 22050 Гц mono, считает вызовы, режимы `ok`/`fail`/`slow` через `/tmp/ec-fake-piper` |
+| `scripts/fetch-piper-voice.mjs` | Скачивание голоса `en_US-ryan-high.onnx` + `.onnx.json` с HF (проверка размера ~120 МБ, пропуск если уже есть; `--force`, `--out`) |
 
 ## API
 
@@ -105,9 +120,128 @@ NO_PROXY=localhost,127.0.0.1,::1 npx playwright test --config=playwright.config.
 Без направления стенда на фейк модельные кейсы пропускаются с
 `FAKE_SPEECH_SETUP_HINT` (порт — `E2E_FAKE_SPEECH_PORT`, дефолт 4011).
 
+## Озвучка ответов (TTS, этап 12.2, D24)
+
+Текст ответа репетитора синтезируется **на сервере** локальным Piper
+(`piper-tts 1.9.3`, голос `en_US-ryan-high`, 22.05 кГц mono) и приходит wav;
+фронт проигрывает его через `Audio`. Внешняя сеть для синтеза не нужна.
+
+### API
+
+`POST /api/speech/tts` (JWT, `{ text: string, speed?: number }`):
+
+- `text` — 1..2000 символов (пробелы по краям снимаются);
+- `speed` — необязательно, 0.7..1.3 с шагом 0.05 (дефолт 1.0) — та же скорость,
+  что в `settings.speech.ttsSpeed`; сервер передаёт Piper `--length-scale = 1 / speed`.
+
+Ответ: `200 audio/wav`, заголовок `X-TTS-Cache: miss|hit`. Кэш —
+`TTS_CACHE_DIR/<sha256(text + '\n' + speed)>.wav`: повтор того же текста и
+скорости Piper не запускает; запись атомарная (tmp → rename); параллельные
+запросы одного ключа ждут один синтез и получают тот же ответ с
+`X-TTS-Cache: hit` (в логе — `итог=shared`), а если общий синтез упал — все
+ждущие получают тот же `502` с русским текстом. Кэш и модель — в `apps/backend/data/tts`
+(gitignored; на проде кэш `/data/tts`, голос в образе).
+
+Ошибки `{ code, message }` (русские тексты):
+
+| HTTP | Код | Когда |
+|---|---|---|
+| 400 | `tts_empty_text`, `tts_text_too_long`, `tts_invalid_speed` (или ошибка DTO) | Пустой/пробельный или длинный текст, скорость вне 0.7..1.3 / не кратна 0.05 |
+| 503 | `tts_disabled` | `TTS_ENABLED=false` или файл модели не найден — «Озвучка недоступна» |
+| 502 | `tts_failed`, `tts_timeout` | Piper упал/не записал валидный WAV или не уложился в `PIPER_TIMEOUT_MS` (15 с) |
+
+В лог — одна строка на запрос:
+`Озвучка: speed=… chars=… durationMs=… cache=hit|miss|- итог=ok|shared|empty|too_long|invalid_speed|disabled|no_model|failed|timeout`,
+без текста реплики.
+
+### Настройки
+
+`settings.speech = { ttsSpeed: 1.0 }` — секция в `GET/PATCH /api/settings`
+(валидация 0.7..1.3/шаг 0.05, чтение битого значения → 1.0; отдельной миграции
+не нужно — JSON в `settings`). Одно значение на все устройства; уезжает в
+`POST /api/speech/tts`. Экран — `/settings` → «Голос» (`SpeechSpeed.vue`).
+
+### Фронтенд: сценарий
+
+1. **Переключатель «Озвучка»** в шапке `/chat/:id` (`SpeechToggle`, иконка-динамик
+   36×36, `aria-pressed`, `localStorage.tts-enabled`): при включённом новый
+   успешный ответ репетитора после окончания SSE озвучивается автоматически
+   (не оборванный, не после «Стоп»/ошибки).
+2. **Кнопка «Озвучить»** у ответа (`SpeakButton`, 36×36 в `ChatMessage`):
+   синтез + проигрывание; пока грузится — «Загрузка озвучки»; пока играет —
+   «Остановить озвучку» (повторный клик — стоп).
+3. **Остановка**: новый ответ/отправка реплики, «Стоп» генерации, уход со
+   страницы, выключение переключателя; одновременно звучит не больше одной
+   озвучки. Blob URL освобождается при стопе/окончании/уходе.
+4. **Ошибки**: тихий русский тост (`useToast`, сообщение на экране остаётся):
+   503 — «Озвучка недоступна», 502 — «Не удалось озвучить текст — попробуйте ещё
+   раз», 400 — текст сервера, сеть — «Не удалось связаться с сервером…».
+5. **Витрина `/design`**: блок «Озвучка» — переключатель вкл/выкл, кнопка
+   (idle/loading/playing), ползунок скорости на моковых данных.
+
+### Env
+
+`TTS_ENABLED`, `PIPER_BIN`, `PIPER_MODEL_PATH`, `TTS_CACHE_DIR`,
+`PIPER_TIMEOUT_MS` — см. `docs/areas/env-vars.md`. Локально модель и движок:
+`node scripts/fetch-piper-voice.mjs` (120 МБ в `apps/backend/data/tts`, в git не
+кладётся) и `pip install piper-tts==1.9.3`; на стенде агента —
+`/srv/projects/.piper/piper.sh` + `/srv/projects/.piper/en_US-ryan-high.onnx`
+(обёртка `PYTHONPATH=/srv/projects/.piper/pylibs exec python3 -m piper "$@"`).
+
+### Лицензии
+
+- `piper-tts` (OHF-Voice/piper1-gpl) — **GPL-3.0**, запускается отдельным
+  процессом/пакетом; для личного некоммерческого проекта ок.
+- Голос `en_US-ryan-high` — RyanSpeech, **CC BY-NC-SA 4.0** (только
+  некоммерческое использование; атрибуция в этом разделе и в README скрипта).
+- В git голос (120 МБ) не кладём: `apps/backend/data/tts/` в `.gitignore`.
+
+### Тесты
+
+- **backend e2e** `e2e/tests/tts.spec.ts` с заглушкой `e2e/fixtures/fake-piper.sh`:
+  401 без JWT; 400 пусто/пробелы/>2000/скорость вне границ и не по шагу;
+  200 `audio/wav` + валидный RIFF/WAVE 22050 Гц mono 16 бит + `X-TTS-Cache: miss`;
+  кэш (`hit`, счётчик вызовов не растёт); другой `speed` → `miss` и
+  `--length-scale = 1/speed`; параллельные запросы одного ключа — один синтез;
+  502 при падении и при таймауте (15 с); 503 при `TTS_ENABLED=false`.
+- **UI e2e** `e2e/tests/chat-tts.spec.ts`: `page.route('**/api/speech/tts')` →
+  фейковый WAV, стаб `HTMLMediaElement.play/pause` через `addInitScript`:
+  переключатель + localStorage + автоозвучка после SSE + выключение глушит;
+  кнопка «Озвучить»/повторный клик/новое сообщение обрывает; «Стоп» генерации
+  обрывает; 503 → тихий тост, сообщение на месте; ползунок `/settings` → PATCH
+  → `speed` в теле TTS; блок `/design`.
+- **unit** `apps/frontend/tests/useSpeechOutput.test.mjs` (состояния, стоп,
+  переключатель, одна озвучка, ошибки, blob URL) и
+  `apps/backend/tests/tts-validation.test.mjs` (валидация `speed` 0.7..1.3/шаг
+  0.05 — та же функция, что в DTO и настройках); запуск `npm run test:unit`.
+
+**Как провязать фейка (e2e).** Переменные читаются бэкендом только на старте:
+в `apps/backend/.env.local` (gitignored) добавить и перезапустить backend
+(`npm run dev:backend:log`):
+
+```bash
+TTS_ENABLED=true
+PIPER_BIN=/srv/projects/english-coach/e2e/fixtures/fake-piper.sh
+PIPER_MODEL_PATH=/srv/projects/.piper/en_US-ryan-high.onnx   # любой существующий файл модели
+TTS_CACHE_DIR=./data/tts
+```
+
+Без этого синтезирующие кейсы `tts.spec.ts` пропускаются с
+`FAKE_PIPER_SETUP_HINT`, а 401/400 проверяются всегда. Для 503-кейса стенд
+перезапускают с `TTS_ENABLED=false` (иначе пропуск с `DISABLED_TTS_HINT`).
+Состояние заглушки — `/tmp/ec-fake-piper` (`mode`: `ok`/`fail`/`slow`, `count`,
+`last-input`, `last-scale`), спека управляет им сама.
+
+Живой smoke (не в e2e): `PIPER_BIN=/srv/projects/.piper/piper.sh`,
+`PIPER_MODEL_PATH=/srv/projects/.piper/en_US-ryan-high.onnx`, `TTS_ENABLED=true`;
+`POST /api/speech/tts` с JWT → `audio/wav` (~174 КБ на 4 с, 2.6 с синтеза),
+повтор → `X-TTS-Cache: hit`; обратная транскрибация Groq
+(`whisper-large-v3-turbo`) совпадает с входным текстом.
+
 ## Ограничения (осознанно вне рамок)
 
-Озвучка ответов (12.2), голосовой режим без текстового окна (12.3), стоп-слова,
-хранение аудио и истории голосовых реплик, стриминговое/реалтайм-распознавание,
-оценка произношения. Автопереключателя языка нет: язык определяет модель; поле
-`language` в API оставлено на будущее.
+Голосовой режим без текстового окна (12.3), смена голоса/несколько голосов,
+русский голос, SSML, стриминг аудио частями, озвучка карточек/словаря/читалки
+и упражнений, стоп-слова, хранение аудио и истории голосовых реплик,
+стриминговое/реалтайм-распознавание, оценка произношения. Автопереключателя
+языка нет: язык определяет модель; поле `language` в API оставлено на будущее.

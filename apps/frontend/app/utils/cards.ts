@@ -182,6 +182,10 @@ export interface AppSettings {
   llm: LlmSettings;
   /** Цель «Плана» (этап 8.1): секция `planner`, правится `PATCH /api/planner/goal`. */
   planner: PlannerGoal;
+  /** Озвучка ответов (этап 12.2): скорость речи 0.7..1.3 с шагом 0.05. */
+  speech: {
+    ttsSpeed: number;
+  };
 }
 
 /** Настройки до загрузки с сервера: значения по умолчанию, каталог пуст. */
@@ -192,6 +196,7 @@ export function emptySettings(): AppSettings {
     drills: { last: {} },
     llm: { brain: '', chat: '', catalog: [] },
     planner: emptyPlannerGoal(),
+    speech: { ttsSpeed: 1 },
   };
 }
 
