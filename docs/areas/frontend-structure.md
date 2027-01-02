@@ -1,5 +1,26 @@
 # Frontend Structure (Nuxt 4 SSR)
 
+**Оглавление** (читать по разделам: `grep -n '^## ' файл` → `sed -n 'A,Bp'`):
+
+- Описание
+- Структура
+- PWA (установка на телефон + офлайн)
+- Счётчик открытий приложения
+- Дизайн-система — где что лежит
+- Роуты (file-based, history)
+- Оболочка приложения (layout `app`, рейл, палитра команд)
+- Макет `/preview` (примерка вида)
+- API-клиент (useApi)
+- Auth Flow (cookie-based, httpOnly + visible-флаг)
+- Брендинг (SSR-safe)
+- Тема (без FOUC)
+- Composables: SSR-правила (module-level → keyed-singleton)
+- Данные + loading (паттерн)
+- Runtime config
+- Порты и env-файлы (.env.local)
+- Команды
+- Common issues
+
 ## Описание
 
 Nuxt 4 (Vue 3 + Nitro-сервер, SSR, history-роутинг) + **Nuxt UI v4** (Tailwind 4). Публичная страница (`/`)

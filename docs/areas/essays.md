@@ -5,7 +5,7 @@
 переживают разбор, а разбор — производная (журнал `error_events`), поэтому
 прогресс и «темы в фокусе» видят сочинение без отдельной связки.
 
-Задача — `tasks/todo/05_essays_full_cycle.md` (этап 6). Решения: D21 (профиль),
+Задача — `tasks/done/05_essays_full_cycle.md` (этап 6). Решения: D21 (профиль),
 D26 (продукция), D29 (журнал ошибок) — `docs/tutor/10-decisions.md`.
 Учёт ошибок и витрины — `docs/areas/errors.md`, словарь — `docs/areas/lexemes.md`,
 экраны — `docs/areas/frontend-structure.md`, тесты — `docs/testing.md`.

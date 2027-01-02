@@ -90,7 +90,8 @@ DESIGN.md              правила интерфейса
 | Frontend: структура `app/`, composables, тема, PWA, прокси | `docs/areas/frontend-structure.md` |
 | Аутентификация (JWT, cookie) | `docs/areas/auth-structure.md` |
 | Админ-панель | `docs/areas/admin-panel.md` |
-| Тесты: e2e, ui-check, design-check, визуальный эталон, грабли окружения | `docs/testing.md` |
+| Тесты: e2e, ui-check, design-check, визуальный эталон, грабли окружения | `docs/testing.md`; каталог спеков и заметки по ним — `docs/testing/e2e-specs.md` (искать грепом по имени спека) |
+| Голос: STT Groq (12.1), озвучка Piper (12.2), голосовой режим (12.3), стоп-слова и скорость | `docs/areas/speech.md` |
 | Деплой, эксплуатация, бэкапы, типовые проблемы | `docs/tutor/70-runbook.md` |
 | Субагенты и их вызовы | `.pi/agents/*.md` (описания), `tasks/rules.md` (роли в очереди) |
 
@@ -102,6 +103,7 @@ DESIGN.md              правила интерфейса
 | `npm run kill:backend` / `kill:frontend` | Остановка по PID-файлу из `logs/` |
 | `npm run build` | Сборка frontend (`apps/frontend/.output`) + backend (`dist`) |
 | `npm run typecheck` | Типы обоих сервисов |
+| `npm run docs:check` | Доки: ссылки на файлы живые, все `docs/areas/*.md` и e2e-спеки перечислены, модули/страницы упомянуты |
 | `npm run test:e2e` | Playwright (нужны запущенные сервисы) |
 | `npm run test:visual` | Визуальный эталон: 6 снимков `toHaveScreenshot` (пиксели, не DOM) |
 | `npm run test:visual:update` | Осознанно перезаписать эталоны вида (с предупреждением) |

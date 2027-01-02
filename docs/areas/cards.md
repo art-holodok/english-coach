@@ -3,7 +3,7 @@
 ## Описание
 
 Карточки, часть 1: **движок повторений + экран повторения `/cards`**
-(`tasks/todo/cards_srs_review.md`; список слов и ручной ввод — `cards_intake_and_list.md`,
+(`tasks/done/cards_srs_review.md`; список слов и ручной ввод — `cards_intake_and_list.md`,
 продукция с LLM — `02_cards_production_grading.md`).
 
 Слово из читалки (`lexemes`, `docs/areas/lexemes.md`) автоматически получает

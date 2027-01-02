@@ -11,8 +11,8 @@
 > D32 и `../tutor/40-scope.md`.
 
 Упражнения по текущей лексике владельца: дневной набор заданий и проверка попытки.
-Бэкенд — этап 7, задача `tasks/todo/06_exercises_scaffold_backend.md`; фронтенд-поток —
-задача `tasks/todo/07_exercises_screen_ui.md`, с D32 (шаг 10.1) он живёт в «Карточках»
+Бэкенд — этап 7, задача `tasks/done/06_exercises_scaffold_backend.md`; фронтенд-поток —
+задача `tasks/done/07_exercises_screen_ui.md`, с D32 (шаг 10.1) он живёт в «Карточках»
 как режим `exercises` (раздел «Режим «Упражнения» в «Карточках»» ниже), а `/exercises` —
 экран библиотеки учебниковых упражнений (шаг 10.2b, `docs/areas/textbook-exercises.md`).
 

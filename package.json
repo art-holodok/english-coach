@@ -22,6 +22,7 @@
     "typecheck:frontend": "npm run typecheck --workspace=apps/frontend",
     "typecheck:backend": "npm run typecheck --workspace=apps/backend",
     "typecheck": "npm run typecheck:frontend && npm run typecheck:backend",
+    "docs:check": "node scripts/docs-check.mjs",
     "start:prod": "npm run start:prod --workspace=apps/backend",
     "test:e2e": "playwright test --config=playwright.config.mts --workers=1",
     "test:e2e:ui": "npm run test:ui --workspace=e2e",

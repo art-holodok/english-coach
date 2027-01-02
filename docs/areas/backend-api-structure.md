@@ -1,5 +1,17 @@
 # Backend API Structure
 
+**Оглавление** (читать по разделам: `grep -n '^## ' файл` → `sed -n 'A,Bp'`):
+
+- Описание
+- Ключевые файлы
+- API Endpoints
+- Структура модулей
+- Auth Guard
+- Seeding
+- Database
+- Env / .env.local
+- Common issues
+
 ## Описание
 
 Nest.js API с глобальным префиксом `/api`. Модули: `AuthModule` (JWT авторизация), `UsersModule` (CRUD пользователей), `FilesModule` (загрузка/хранение файлов: S3 или локальный диск, если S3 не настроен), `BrandingModule` (брендинг), `AppOpensModule` (счётчик открытий приложения), `BooksModule` (библиотека книг EPUB/FB2, главы, прогресс чтения), `LexemesModule` (словарь слов из книг), `CardsModule` (карточки повторения, FSRS, оценки), `SettingsModule` (пользовательские настройки), `LlmModule` (шлюз к LLM: OpenRouter через прокси), `ProfileModule` (профиль ученика), `ChatModule` (занятия с репетитором, стриминг ответа), `ErrorsModule` (учёт ошибок, прогресс и автоматический уровень, фоновая дистилляция), `EssaysModule` (сочинения: тема от репетитора, черновик, разбор, лексика), `ExercisesModule` (упражнения на чанках: рецепты-данные, дневной набор, проверка попытки), `TextbookModule` (учебниковые упражнения: разбор текста моделью, CRUD, попытки), `ScenarioExercisesModule` (конструктор сценария по описанию: сборка моделью `scenario_build`, CRUD, попытка с точной и семантической проверкой `chunk_grade`), `PlannerModule` (план: интенсивность по модулям — включая `reading` из журнала `reading_events`, время активности, цель, анкета «зачем вы учите язык», предложение плана моделью и streak), `ThemeProfilesModule` (профили вида: кастомизация темы, ≤ 3 на пользователя), `HealthModule` (public healthcheck). База данных: SQLite (dev) / PostgreSQL (prod) через TypeORM.

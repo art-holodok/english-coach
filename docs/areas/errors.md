@@ -3,7 +3,7 @@
 Журнал ошибок вместо ручного списка в профиле: справочник тем + append-only
 события + вычисляемые витрины (уровень, «темы в фокусе», недельные срезы).
 Пользователь ничего не вводит и не подтверждает — статистика и уровень
-производятся автоматически. Задача — `tasks/todo/error_tracking_core.md`,
+производятся автоматически. Задача — `tasks/done/error_tracking_core.md`,
 решение — **D29** (`docs/tutor/10-decisions.md`), контракт LLM —
 `docs/tutor/30-ai-and-agents.md` §«Дистилляция ошибок и уровня».
 
@@ -12,8 +12,8 @@
 и справочник тем для промпта грейдера) и `EssaysModule` (разбор сочинения,
 «темы в фокусе» для темы и подписи тем в разборе); обратных зависимостей нет
 (очередь живёт в БД, `essays.status` пишется напрямую).
-Ядро учёта — `tasks/todo/error_tracking_core.md`; экран «Прогресс» и
-мини-отработки — `tasks/todo/progress_and_error_drills.md` (ручки `/api/drills*`
+Ядро учёта — `tasks/done/error_tracking_core.md`; экран «Прогресс» и
+мини-отработки — `tasks/done/progress_and_error_drills.md` (ручки `/api/drills*`
 и правило статуса темы живут в этом же модуле). Колонки и индексы таблиц —
 `docs/areas/database-entities-learning.md`, экраны — `docs/areas/frontend-structure.md`.
 
