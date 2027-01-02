@@ -352,6 +352,18 @@ onBeforeRouteUpdate((to, from) => {
       </template>
 
       <template #actions>
+        <!-- Голосовой режим (12.3): полноэкранный hands-free диалог по тому же занятию -->
+        <UButton
+          :to="`/voice/${sessionId}`"
+          color="neutral"
+          variant="outline"
+          size="lg"
+          icon="i-lucide-audio-lines"
+          aria-label="Голосовой режим"
+        >
+          <span class="hidden sm:inline">Голосовой режим</span>
+        </UButton>
+
         <!-- Озвучка (12.2): автопроигрывание новых ответов, localStorage устройства -->
         <ChatSpeechToggle :enabled="speechEnabled" @toggle="toggleSpeechEnabled" />
 

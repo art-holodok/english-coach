@@ -12,7 +12,7 @@
 <!-- Этап 11 (черновик, видение владельца): «Контент и навыки из внешних источников» — подборки статей/подкастов под уровень, проверка понимания, обсуждение; см. docs/tutor/40-scope.md. -->
 
 <!-- Этап 12 (решение владельца 2027-01-01): «Голос» — 12.1 голосовой ввод (STT Groq), 12.2 озвучка (Piper Ryan + скорость голоса), 12.3 голосовой режим без текстового окна (круг, стоп-слова). -->
-1. [12.3_voice_mode.md](todo/12.3_voice_mode.md) — голосовой режим (speech mode): с чатом (лента видна, речь → текст, ответ репетитора виден и озвучивается) и без чата (экран с анимированным кругом), hands-free цикл, стоп-слова, ползунок скорости речи в чате
+<!-- Этап 12 «Голос» закрыт 2027-01-02: 12.1, 12.2, 12.3 — Todo пуст; на прод не выложены. -->
 
 
 ## NeedInfo
@@ -26,6 +26,7 @@
 
 ## Done
 <!-- выполненные задачи. Файл перенесён в done/, детали — внутри файла -->
+- [12.3_voice_mode.md](done/12.3_voice_mode.md) — этап 12.3 (D24): голосовой режим без текстового окна — экран `/voice/:id` (круг `VoiceOrb` с амплитудой, статус `aria-live`, ползунок скорости, «Настройки голоса»), цикл listening→transcribing→thinking→speaking→listening с автоотправкой SSE и автоозвучкой, barge-in, probe-стоп-слова ~8 с (429 → деградация до ручного тапа), `settings.speech.stopWords` (дефолт 8 фраз, ≤20×≤40); typecheck/build exit 0, unit 39 passed, e2e voice-mode 7 + регрессия 23 passed, design-check 4/4 без проблем (2027-01-02)
 
 - [12.2_speech_tts.md](done/12.2_speech_tts.md) — этап 12.2 (D24): озвучка ответов репетитора локальным Piper `en_US-ryan-high` — `POST /api/speech/tts` (JWT, `audio/wav`, кэш `sha256(text+speed)` с `X-TTS-Cache: hit|miss`, 400/502/503, таймаут 15 с), `settings.speech.ttsSpeed` 0.7..1.3 шаг 0.05, переключатель «Озвучка» в шапке `/chat/:id` (localStorage), кнопка 36×36 у сообщения, автоозвучка после SSE, секция «Голос» в `/settings`, блок на `/design`; typecheck/build exit 0, unit 16 passed, e2e tts 10 passed / 1 skipped (fake-piper) и 4 passed / 7 skipped (`TTS_ENABLED=false`), chat-tts 5 passed, регрессия 27 passed, design-check 8/8 + `/design` 4/4 без проблем, живой Piper wav 22.05 кГц 3.8 с (2027-01-02)
 

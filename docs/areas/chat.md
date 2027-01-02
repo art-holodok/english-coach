@@ -24,9 +24,12 @@ D27 (шлюз к LLM), D29 (уровень и ошибки — под капот
 | `apps/backend/src/chat/lexeme-extraction.service.ts` | `POST /api/sessions/:id/lexeme-candidates`: чтение занятия, вызов модели (`settings.llm.brain`, `purpose: 'extract'`), пост-обработка кандидатов, отметки `exists`/`deleted` |
 | `apps/backend/src/lexemes/extraction.prompt.ts` | Промпт и пределы извлечения (`EXTRACT_*`): слова и чанки 2–4 слова, ≤10, усечение входа 12 000 символов с приоритетом реплик `user` |
 | `apps/frontend/app/pages/chat/index.vue` | `/chat`: список занятий, «Новое занятие», пустое состояние |
-| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, «Стоп», автоскролл, ошибка + «Повторить», кнопка «Лексика из занятия» |
+| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, «Стоп», автоскролл, ошибка + «Повторить», кнопка «Лексика из занятия», вход в «Голосовой режим» (12.3) |
+| `apps/frontend/app/pages/voice/[id].vue` | `/voice/:id`: полноэкранный голосовой режим — круг, статус, скорость, стоп-слова (`docs/areas/speech.md`) |
+| `apps/frontend/app/components/voice/` | `VoiceOrb` (круг-кнопка состояний), `VoiceSettingsPanel` (стоп-слова) — 12.3 |
 | `apps/frontend/app/components/chat/` | `ChatMessage`, `ChatMarkdown`, `ChatTypingIndicator`, `ChatComposer`, `ChatProfileForm`, `ChatProfilePanel`, `ChatCoachingToggle`, `ChatLexemeExtractionDialog` (диалог предпросмотра), `ChatLexemeCandidates` (строки списка) |
 | `apps/backend/src/speech/` | Голосовой ввод (12.1, D24): распознавание речи Groq STT — `SpeechController` (`POST /api/speech/transcriptions`), `SpeechService`, `SpeechClient`, `speech.config.ts`; подробности — `docs/areas/speech.md` |
+| `apps/backend/src/speech/stop-words.validation.ts` | Стоп-слова голосового режима (12.3): дефолт, ≤20 фраз, каждая ≤40 символов, нормализация |
 | `apps/frontend/app/composables/useSpeechRecorder.ts` | Запись с микрофона и транскрибация: состояния `idle`/`requesting`/`recording`/`transcribing`/`error`, таймер, освобождение трека, «Повторить» с сохранённым Blob |
 | `apps/frontend/app/components/chat/VoiceButton.vue` | Кнопка микрофона 36×36 (`aria-label="Голосовой ввод"`) и видимые метки состояний («Слушаю 0:07», «Распознаю…») |
 | `apps/frontend/app/utils/speech.ts` | Типы и русские тексты голосового ввода и озвучки (12.2): скорость 0.7..1.3/шаг 0.05, `ttsErrorForStatus`, формат скорости |
@@ -130,6 +133,20 @@ SSE; у каждого готового ответа есть кнопка «О�
 берётся из `settings.speech.ttsSpeed` (дефолт 1.0, `/settings` → «Голос»).
 Ошибки синтеза — тихий русский тост, реплика остаётся на экране. Сервер:
 `POST /api/speech/tts` → Piper, кэш wav, ошибки 400/502/503 (`docs/areas/speech.md`).
+
+## Голосовой режим (12.3, D24)
+
+Полноэкранный экран `/voice/:id` (кнопка «Голосовой режим» в шапке занятия):
+круг-кнопка, строка статуса `aria-live`, ползунок скорости и панель «Настройки
+голоса» (стоп-слова); ленты сообщений нет. Цикл hands-free: тап → запись → тап
+или стоп-слово → `POST /api/speech/transcriptions` → автоотправка в то же занятие
+(`POST /api/sessions/:id/messages`, SSE собирается целиком) → `POST /api/speech/tts`
+→ `ended` → снова запись; тап во время ответа/озвучки — barge-in. Реплики
+сохраняются обычными сообщениями занятия, план и журнал ошибок работают как в
+чате. Настройка `settings.speech.stopWords` (дефолт `stop, done, that's all,
+finished, стоп, готово, хватит, всё`; ≤20 фраз, каждая ≤40 символов) и probe-запись
+каждые ~8 с, лимиты Groq, деградация при 429 и 503 TTS — `docs/areas/speech.md`
+§«Голосовой режим». UI-тест — `e2e/tests/voice-mode.spec.ts`.
 
 ## Промпт
 

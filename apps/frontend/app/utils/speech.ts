@@ -181,3 +181,270 @@ export function ttsErrorForStatus(status: number, serverMessage?: unknown): stri
       return TTS_ERROR_TEXTS.failed;
   }
 }
+
+/* ───────────────────────── Голосовой режим (12.3, D24) ───────────────────────── */
+
+/** Состояния голосового диалога: покой → слушаю → распознаю → думаю → говорю → снова слушаю. */
+export type VoiceState =
+  | 'idle'
+  | 'listening'
+  | 'transcribing'
+  | 'thinking'
+  | 'speaking'
+  | 'error';
+
+/** Русские тексты экрана голосового режима. */
+export const VOICE_TEXTS = {
+  title: 'Голосовой режим',
+  entry: 'Голосовой режим',
+  exit: 'Выйти из голосового режима',
+  idle: 'Нажмите, чтобы говорить',
+  listening: 'Слушаю…',
+  thinking: 'Думаю…',
+  speaking: 'Говорю…',
+  error: 'Ошибка',
+  emptyHint: 'Не расслышал, попробуйте ещё раз',
+  rateLimitHint: 'Лимит распознавания, продолжу без стоп-слов',
+  ttsUnavailable: 'Озвучка недоступна',
+  retry: 'Повторить',
+  settings: 'Настройки голоса',
+  settingsDescription:
+    'Стоп-слова завершают реплику без тапа. Через запятую, до 20 фраз, каждая до 40 символов.',
+  stopWordsLabel: 'Стоп-слова',
+  stopWordsPlaceholder: "stop, done, that's all, finished, стоп, готово, хватит, всё",
+  save: 'Сохранить',
+  saved: 'Настройки голоса сохранены',
+  saveError: 'Не удалось сохранить настройки голоса — проверьте соединение',
+  speedLabel: TTS_TEXTS.speedLabel,
+  listen: 'Слушаю',
+  think: 'Думаю',
+  speak: 'Говорю',
+  rest: 'Покой',
+  exitError: 'Не удалось сохранить скорость — проверьте соединение',
+} as const;
+
+/** Доступные имена круга по состоянию (он же `aria-label`). */
+export const VOICE_ORB_LABELS = {
+  idle: 'Нажмите, чтобы говорить',
+  listening: 'Слушаю — нажмите, чтобы остановить',
+  transcribing: 'Думаю — нажмите, чтобы прервать',
+  thinking: 'Думаю — нажмите, чтобы прервать',
+  speaking: 'Говорю — нажмите, чтобы прервать',
+  error: 'Ошибка — нажмите, чтобы повторить',
+} as const;
+
+/** Разделы голосового режима: короткие подписи для статичного круга. */
+export const VOICE_STATE_CAPTIONS = {
+  idle: VOICE_TEXTS.rest,
+  listening: VOICE_TEXTS.listen,
+  transcribing: VOICE_TEXTS.think,
+  thinking: VOICE_TEXTS.think,
+  speaking: VOICE_TEXTS.speak,
+  error: VOICE_TEXTS.error,
+} as const;
+
+/* ───────────────────────── Стоп-слова (12.3) ───────────────────────── */
+
+/** Дефолтный список стоп-фраз — зеркало сервера (`stop-words.validation.ts`). */
+export const STOP_WORDS_DEFAULT = [
+  'stop',
+  'done',
+  "that's all",
+  'finished',
+  'стоп',
+  'готово',
+  'хватит',
+  'всё',
+] as const;
+
+export const STOP_WORDS_MAX = 20;
+export const STOP_WORD_MAX_LENGTH = 40;
+
+/** Обрезка краёв и схлопывание пробелов в одной фразе. */
+export function normalizeStopWord(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/\s+/g, ' ');
+}
+
+/** Текст ошибки для списка стоп-слов; `null` — список корректен. */
+export function stopWordsError(value: unknown): string | null {
+  if (!Array.isArray(value)) return 'Стоп-слова должны быть списком фраз';
+  if (value.length > STOP_WORDS_MAX) {
+    return `Не больше ${STOP_WORDS_MAX} стоп-фраз`;
+  }
+  for (const item of value) {
+    if (typeof item !== 'string') return 'Каждая стоп-фраза должна быть текстом';
+    const phrase = normalizeStopWord(item);
+    if (!phrase) return 'Пустая стоп-фраза — уберите лишнюю запятую';
+    if (phrase.length > STOP_WORD_MAX_LENGTH) {
+      return `Стоп-фраза не длиннее ${STOP_WORD_MAX_LENGTH} символов`;
+    }
+  }
+  return null;
+}
+
+/** Список из ответа/настроек: битое значение → дефолтный список. */
+export function normalizeStopWords(
+  value: unknown,
+  fallback: readonly string[] = STOP_WORDS_DEFAULT,
+): string[] {
+  if (stopWordsError(value) !== null) return fallback.map((phrase) => normalizeStopWord(phrase));
+  return (value as string[]).map((phrase) => normalizeStopWord(phrase));
+}
+
+/** Textarea «через запятую» → список фраз (пустые отбрасываются). */
+export function parseStopWordsText(text: string): string[] {
+  const phrases = String(text ?? '')
+    .split(/[,\n]/)
+    .map((part) => normalizeStopWord(part))
+    .filter(Boolean);
+  return phrases;
+}
+
+/** Список фраз → строка для textarea. */
+export function formatStopWordsText(stopWords: readonly string[] | null | undefined): string {
+  return (Array.isArray(stopWords) ? stopWords : []).join(', ');
+}
+
+interface StopToken {
+  norm: string;
+  start: number;
+  end: number;
+}
+
+const STOP_TOKEN_RE =
+  /[A-Za-zА-Яа-яЁё0-9]+(?:['’‘ʼ`][A-Za-zА-Яа-яЁё0-9]+)*(?:-[A-Za-zА-Яа-яЁё0-9]+)*/g;
+
+function normalizeStopToken(raw: string): string {
+  return raw.toLowerCase().replace(/ё/g, 'е').replace(/[’‘ʼ`]/g, "'");
+}
+
+function tokenizeStopText(text: string): StopToken[] {
+  const source = String(text ?? '');
+  const tokens: StopToken[] = [];
+  STOP_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = STOP_TOKEN_RE.exec(source))) {
+    tokens.push({ norm: normalizeStopToken(match[0]), start: match.index, end: match.index + match[0].length });
+  }
+  return tokens;
+}
+
+/**
+ * Нормализованный текст для сравнения: регистр, `ё → е`, пунктуация,
+ * апострофы и пробелы — как при поиске стоп-фраз.
+ */
+export function normalizeSpeechText(text: string): string {
+  return tokenizeStopText(text)
+    .map((token) => token.norm)
+    .join(' ');
+}
+
+export interface StopPhraseMatch {
+  /** Фраза из списка (в исходном написании). */
+  phrase: string;
+  /** Индекс начала в исходном тексте (по первому слову фразы). */
+  index: number;
+  /** Индекс конца в исходном тексте (после последнего слова фразы). */
+  end: number;
+  length: number;
+}
+
+/**
+ * Первое вхождение любой стоп-фразы в тексте.
+ *
+ * Сравнение идёт по словам: регистр, `ё/е`, пунктуация и апострофы не важны,
+ * но границы слов строгие — «nonstop»/«stopping»/«всё-таки» не срабатывают.
+ * Поддерживаются многословные фразы («that's all»).
+ */
+export function findStopPhrase(
+  text: string,
+  stopWords: readonly string[] | null | undefined,
+): StopPhraseMatch | null {
+  if (!Array.isArray(stopWords) || stopWords.length === 0) return null;
+  const tokens = tokenizeStopText(text);
+  if (tokens.length === 0) return null;
+
+  const phrases = stopWords
+    .map((phrase) => {
+      const normalized = normalizeStopWord(phrase);
+      const words = tokenizeStopText(normalized).map((token) => token.norm);
+      return { phrase: normalized, words };
+    })
+    .filter((entry) => entry.words.length > 0);
+
+  let best: (StopPhraseMatch & { words: number }) | null = null;
+  for (const entry of phrases) {
+    const count = entry.words.length;
+    for (let i = 0; i + count <= tokens.length; i += 1) {
+      let matched = true;
+      for (let j = 0; j < count; j += 1) {
+        const token = tokens[i + j];
+        const word = entry.words[j];
+        if (!token || token.norm !== word) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) continue;
+      const first = tokens[i];
+      const last = tokens[i + count - 1];
+      if (!first || !last) continue;
+      const start = first.start;
+      const end = last.end;
+      if (
+        !best ||
+        start < best.index ||
+        (start === best.index && count > best.words)
+      ) {
+        best = {
+          phrase: entry.phrase,
+          index: start,
+          end,
+          length: end - start,
+          words: count,
+        };
+      }
+    }
+  }
+  if (!best) return null;
+  return { phrase: best.phrase, index: best.index, end: best.end, length: best.length };
+}
+
+/** Есть ли в тексте стоп-фраза (для probe-сегментов). */
+export function hasStopPhrase(
+  text: string,
+  stopWords: readonly string[] | null | undefined,
+): boolean {
+  return findStopPhrase(text, stopWords) !== null;
+}
+
+/**
+ * Вырезает все стоп-фразы из финального текста.
+ *
+ * Вместе с фразой убирается прилегающая пунктуация и лишние пробелы, чтобы
+ * «I like apples, that\'s all.» превратилось в «I like apples», а
+ * «Stop. I want to talk» — в «I want to talk».
+ */
+export function removeStopPhrases(
+  text: string,
+  stopWords: readonly string[] | null | undefined,
+): string {
+  let result = String(text ?? '');
+  if (!Array.isArray(stopWords) || stopWords.length === 0) return result.trim();
+
+  for (let guard = 0; guard < 64; guard += 1) {
+    const match = findStopPhrase(result, stopWords);
+    if (!match) break;
+    let end = match.end;
+    while (end < result.length && /[.,!?;:…"'»”)\]}]/.test(result[end] ?? '')) end += 1;
+    result = `${result.slice(0, match.index)} ${result.slice(end)}`;
+  }
+
+  return result
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.!?;:…])/g, '$1')
+    .replace(/^[\s,;:.!?…]+/, '')
+    .replace(/[\s,;:]+$/, '')
+    .trim();
+}

@@ -84,6 +84,8 @@ export function useSpeechOutput(options: SpeechOutputOptions = {}) {
 
   let controller: AbortController | null = null;
   let audio: SpeechOutputAudio | null = null;
+  /** Текущий плеер — для анализатора амплитуды озвучки (голосовой режим, 12.3). */
+  const audioElement = ref<SpeechOutputAudio | null>(null);
   let blobUrl: string | null = null;
   let token = 0;
 
@@ -115,6 +117,7 @@ export function useSpeechOutput(options: SpeechOutputOptions = {}) {
   function releaseAudio(): void {
     const current = audio;
     audio = null;
+    audioElement.value = null;
     if (current) {
       current.onended = null;
       current.onerror = null;
@@ -219,6 +222,7 @@ export function useSpeechOutput(options: SpeechOutputOptions = {}) {
       blobUrl = url;
       const player = audioFactory(url);
       audio = player;
+      audioElement.value = player;
 
       player.onended = () => {
         if (my !== token) return;
@@ -290,6 +294,7 @@ export function useSpeechOutput(options: SpeechOutputOptions = {}) {
     phase,
     activeKey,
     error,
+    audioElement,
     isPlaying,
     isLoading,
     isActive,

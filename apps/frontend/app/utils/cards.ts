@@ -182,11 +182,27 @@ export interface AppSettings {
   llm: LlmSettings;
   /** Цель «Плана» (этап 8.1): секция `planner`, правится `PATCH /api/planner/goal`. */
   planner: PlannerGoal;
-  /** Озвучка ответов (этап 12.2): скорость речи 0.7..1.3 с шагом 0.05. */
+  /**
+   * Голос (этапы 12.2/12.3): скорость речи 0.7..1.3 с шагом 0.05 и стоп-слова
+   * голосового режима (≤20 фраз, каждая ≤40 символов).
+   */
   speech: {
     ttsSpeed: number;
+    stopWords: string[];
   };
 }
+
+/** Дефолтные стоп-слова — зеркало сервера и `utils/speech.ts`. */
+const DEFAULT_STOP_WORDS = [
+  'stop',
+  'done',
+  "that's all",
+  'finished',
+  'стоп',
+  'готово',
+  'хватит',
+  'всё',
+];
 
 /** Настройки до загрузки с сервера: значения по умолчанию, каталог пуст. */
 export function emptySettings(): AppSettings {
@@ -196,7 +212,7 @@ export function emptySettings(): AppSettings {
     drills: { last: {} },
     llm: { brain: '', chat: '', catalog: [] },
     planner: emptyPlannerGoal(),
-    speech: { ttsSpeed: 1 },
+    speech: { ttsSpeed: 1, stopWords: [...DEFAULT_STOP_WORDS] },
   };
 }
 

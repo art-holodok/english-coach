@@ -65,7 +65,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
 │   │   │   ├── index.vue       # Занятия: список, «Новое занятие», пустое состояние, настройки профиля
-│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter, микрофон голосового ввода), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить»
+│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter, микрофон голосового ввода), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить», кнопка «Голосовой режим»
+│   │   ├── voice/
+│   │   │   └── [id].vue        # Голосовой режим (12.3): полноэкранный экран (`layout: false`), круг `VoiceOrb`, статус `aria-live`, скорость и «Настройки голоса»
 │   │   ├── essays/
 │   │   │   ├── index.vue       # Сочинения: список (тема, дата, статус, ошибки), пустое состояние, «Новое сочинение»
 │   │   │   └── [id].vue        # Сочинение: тема/подсказка/объём, автосохранение черновика, отправка, опрос разбора, удаление
@@ -97,6 +99,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── scenario/           # ScenarioCard (строка-ссылка сценария + удаление), ScenarioDraftPreview (черновик сценария: этапы, банк, пункты с эталонами бледным, чипы чанков с переводом), ScenarioChunkText (предложение с чанками-кнопками для шага `chunk_pick`, `aria-pressed`, тап/Enter)
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message (+ кнопка SpeakButton 36×36 у ответа), Markdown (без v-html), TypingIndicator, Composer (+ микрофон), VoiceButton (36×36, состояния записи), SpeechToggle (переключатель «Озвучка» в шапке, 36×36, aria-pressed), SpeakButton (idle/loading/playing), ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
+│   │   ├── voice/              # VoiceOrb (круг-кнопка голосового режима: состояния, амплитуда, reduced-motion + подписи), VoiceSettingsPanel (стоп-слова через запятую → `settings.speech.stopWords`)
 │   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
 │   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, SpeechSpeed (секция «Голос»: скорость озвучки), LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
@@ -111,8 +114,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useOnline.ts        # Есть ли сеть: `useState('online')` + события `online`/`offline` (слушатели — в плагине)
 │   │   ├── useReviewOutbox.ts  # Офлайн-оценки (D23): outbox → `POST /api/reviews/batch`, пачки ≤50, backoff, `onFlushed`
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
-│   │   ├── useSpeechRecorder.ts # Голосовой ввод (12.1, D24): getUserMedia + MediaRecorder, таймер, `POST /api/speech/transcriptions`, «Повторить» с сохранённым Blob
-│   │   ├── useSpeechOutput.ts  # Озвучка ответов (12.2, D24): `POST /api/speech/tts`, blob URL + Audio, idle/loading/playing, stop, одна озвучка за раз, переключатель в localStorage (`tts-enabled`), тихий onError
+│   │   ├── useSpeechRecorder.ts # Голосовой ввод (12.1, D24): getUserMedia + MediaRecorder, таймер, `POST /api/speech/transcriptions`, «Повторить» с сохранённым Blob; отдаёт `stream` для probe/амплитуды (12.3)
+│   │   ├── useSpeechOutput.ts  # Озвучка ответов (12.2, D24): `POST /api/speech/tts`, blob URL + Audio, idle/loading/playing, stop, одна озвучка за раз, переключатель в localStorage (`tts-enabled`), тихий onError; отдаёт `audioElement` для амплитуды (12.3)
+│   │   ├── useVoiceSession.ts  # Голосовой режим (12.3, D24): стейт-машина `idle`/`listening`/`transcribing`/`thinking`/`speaking`/`error`, barge-in, probe-стоп-слова (8 с, 429 → деградация), автоотправка SSE, автоозвучка и автозапись после `ended`, ошибки шагов, `AnalyserNode`-уровень
 │   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards` (модуль `cards`, включая режим «Упражнения»), `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9); `/exercises`, `/exercises/new` и `/exercises/:id` время не пишут (на `/exercises/:id` замер пока НЕ подключён — 10.2b; минуты не считаются, баллы — только от попыток через `textbook_attempts`, 10.2a)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)
@@ -128,7 +132,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── cards.ts            # Типы ответов /cards/queue, /reviews, /reviews/production, /settings + подписи оценок, cardFront/cardBack, closenessLabel/closenessColor, REVIEW_ANSWER_MAX, `emptyCardsQueue`
 │   │   ├── offline-cards.ts    # Офлайн (D23): снимок и outbox в IndexedDB без библиотек, `newClientEventId`, `snapshotToQueue`, `awaitingSyncLabel`
 │   │   ├── chat.ts             # Типы `/api/sessions*` и `/api/profile`
-│   │   ├── speech.ts           # Голосовой ввод (12.1) и озвучка (12.2): `SpeechPhase`/`SpeechOutputPhase`, русские тексты ошибок/состояний, выбор MIME записи, формат таймера, `appendSpeechText`, `speechErrorForStatus`, `ttsErrorForStatus`, скорость 0.7..1.3/шаг 0.05 + `formatTtsSpeed`, пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
+│   │   ├── speech.ts           # Голосовой ввод (12.1), озвучка (12.2) и голосовой режим (12.3): `SpeechPhase`/`SpeechOutputPhase`/`VoiceState`, русские тексты ошибок/состояний, выбор MIME записи, формат таймера, `appendSpeechText`, `speechErrorForStatus`, `ttsErrorForStatus`, скорость 0.7..1.3/шаг 0.05 + `formatTtsSpeed`, `VOICE_TEXTS`/`VOICE_ORB_LABELS`/`VOICE_STATE_CAPTIONS`, стоп-слова (`STOP_WORDS_DEFAULT`, `normalizeStopWords`, `parseStopWordsText`, `findStopPhrase`/`hasStopPhrase`/`removeStopPhrases`), пределы профиля, подсказки тем для формы (`profileTopicSuggestions`), накопитель SSE
 │   │   ├── essays.ts           # Типы `/api/essays*`, пределы (8000/200/30 слов), подписи/иконки/цвета статусов, `countEssayWords`, интервалы автосохранения и опроса, русские тексты ошибок темы/отправки
 │   │   ├── exercises.ts        # Типы `/api/exercises/*` (набор дня, попытка, разбор), подписи примитивов, `isExerciseAnswerReady`, `exerciseVerdict`, `EXERCISE_LOW_SCORE_HINT`, `newAttemptId()`
 │   │   ├── textbook.ts         # Типы `/api/textbook-exercises/*` (`TextbookSummary`, `TextbookDraft`, `TextbookExerciseView`/`Managed`, `TextbookItemView`, `TextbookAttemptResult`, `TextbookBlankResult`), лимиты (`TEXTBOOK_TEXT_MAX` = 20 000 и др.), подписи вида (`TEXTBOOK_KIND_LABELS`, `TEXTBOOK_KIND_HINTS`), `textbookKindLabel`, `textbookCountsLabel`, `textbookAttemptsLabel`, `textbookBlankCount`/`textbookBlanksTotal`/`textbookBlankNumbers`, `emptyTextbookList`/`emptyTextbookAnswers`, `textbookRemainingLabel`, `textbookResultTitle`, русские тексты ошибок (`textbookParseErrorText`, `textbookSaveErrorText`, `textbookAttemptErrorText`)
@@ -378,6 +382,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 | `/dictionary` | `app/pages/dictionary/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat` | `app/pages/chat/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/chat/:id` | `app/pages/chat/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
+| `/voice/:id` | `app/pages/voice/[id].vue` | нет (`layout: false`, полноэкранный) | Yes (`middleware/auth`) |
 | `/essays` | `app/pages/essays/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/essays/:id` | `app/pages/essays/[id].vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |
 | `/progress` | `app/pages/progress/index.vue` | `app` (`middleware/shell`) | Yes (`middleware/auth`) |

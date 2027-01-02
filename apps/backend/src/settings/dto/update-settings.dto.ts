@@ -16,6 +16,7 @@ import {
   type ValidationArguments,
 } from 'class-validator';
 import { isValidTtsSpeed, ttsSpeedMessage } from '../../speech/tts.validation';
+import { isValidStopWords, stopWordsMessage } from '../../speech/stop-words.validation';
 
 /**
  * Настройки повторения (`cards`).
@@ -103,12 +104,27 @@ export class TtsSpeedSettingConstraint implements ValidatorConstraintInterface {
   }
 }
 
+/** Стоп-слова: массив строк ≤20 фраз, каждая ≤40 символов (задача 12.3). */
+@ValidatorConstraint({ name: 'stopWordsSetting', async: false })
+export class StopWordsSettingConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return isValidStopWords(value);
+  }
+
+  defaultMessage(args: ValidationArguments): string {
+    return stopWordsMessage(args.value);
+  }
+}
+
 /**
- * Настройки голоса (`speech`): скорость озвучки ответов репетитора.
+ * Настройки голоса (`speech`): скорость озвучки ответов репетитора и стоп-слова
+ * голосового режима (задача 12.3).
  *
  * `ttsSpeed` — 0.7..1.3 с шагом 0.05 (дефолт 1.0), общий для устройств:
- * уезжает в `POST /api/speech/tts` как `speed`. Отдельной миграции не нужно —
- * значение живёт JSON-строкой в таблице `settings` (как остальные разделы).
+ * уезжает в `POST /api/speech/tts` как `speed`. `stopWords` — список фраз
+ * (≤20, каждая ≤40 символов; пустой список валиден), по которым голосовой
+ * режим завершает реплику; по умолчанию — 8 русских/английских фраз. Отдельной
+ * миграции не нужно — значения живут JSON-строкой в таблице `settings`.
  */
 export class SpeechSettingsDto {
   // Не `@IsOptional()`: он пропускает и `null`, а `null` в скорости — не «поле не
@@ -116,6 +132,10 @@ export class SpeechSettingsDto {
   @ValidateIf((_object, value) => value !== undefined)
   @Validate(TtsSpeedSettingConstraint)
   ttsSpeed?: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Validate(StopWordsSettingConstraint)
+  stopWords?: string[];
 }
 
 /**

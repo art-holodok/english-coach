@@ -14,6 +14,10 @@ import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { PLANNER_MIX_MODULES, type PlannerMixModule } from '../planner/planner.intensity';
 import { normalizeTtsSpeed, TTS_SPEED_DEFAULT } from '../speech/tts.validation';
 import {
+  STOP_WORDS_DEFAULT,
+  normalizeStopWords,
+} from '../speech/stop-words.validation';
+import {
   PLAN_DAILY_INTENSITY_MAX,
   PLAN_DAILY_INTENSITY_MIN,
   PLAN_MIX_TOTAL,
@@ -109,15 +113,20 @@ export interface LlmSettings {
 }
 
 /**
- * Настройки голоса (секция `speech`, задача 12.2, D24).
+ * Настройки голоса (секция `speech`, задачи 12.2 и 12.3, D24).
  *
  * `ttsSpeed` — скорость озвучки ответов репетитора: 0.7..1.3 с шагом 0.05,
  * дефолт 1.0. Значение общее для устройств (живёт в БД, а не в браузере) и
  * уезжает в `POST /api/speech/tts` как `speed`; Piper получает `--length-scale
  * = 1 / speed`.
+ *
+ * `stopWords` — фразы, по которым голосовой режим завершает реплику
+ * (≤20 фраз, каждая ≤40 символов; дефолт — 8 русских/английских). Пустой
+ * список валиден: «стоп-слов нет, только тап».
  */
 export interface SpeechSettings {
   ttsSpeed: number;
+  stopWords: string[];
 }
 
 /** Все настройки приложения. */
@@ -190,8 +199,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // владелец сам его не поставит. Анкета «зачем учу язык» пустая (`kind: null`),
   // предложения модели нет — и строки о цели в промпте репетитора тоже нет.
   planner: { dailyIntensity: 0, mix: emptyPlannerMix(), plan: emptyPlannerPlan() },
-  // Скорость озвучки: обычный темп Piper (`--length-scale 1`).
-  speech: { ttsSpeed: TTS_SPEED_DEFAULT },
+  // Голос: обычный темп Piper (`--length-scale 1`) и дефолтные стоп-слова
+  // голосового режима.
+  speech: {
+    ttsSpeed: TTS_SPEED_DEFAULT,
+    stopWords: [...STOP_WORDS_DEFAULT],
+  },
 };
 
 /** Настройки + каталог моделей — ответ API (`GET`/`PATCH /api/settings`). */
@@ -371,6 +384,9 @@ export class SettingsService {
   private pickSpeech(dto: UpdateSettingsDto): Partial<SpeechSettings> {
     const patch: Partial<SpeechSettings> = {};
     if (dto.speech?.ttsSpeed !== undefined) patch.ttsSpeed = dto.speech.ttsSpeed;
+    if (dto.speech?.stopWords !== undefined) {
+      patch.stopWords = normalizeStopWords(dto.speech.stopWords);
+    }
     return patch;
   }
 
@@ -459,16 +475,23 @@ export class SettingsService {
   }
 
   /**
-   * Раздел `speech`: битое/вне границ значение читается дефолтом (1.0), как и
-   * остальные секции — ручная правка БД не должна ломать озвучку.
+   * Раздел `speech`: битое/вне границ значение читается дефолтом (1.0 для
+   * скорости, дефолтный список для стоп-слов), как и остальные секции — ручная
+   * правка БД не должна ломать ни озвучку, ни голосовой режим.
    */
   private readSpeech(row: SettingEntity | undefined): SpeechSettings {
-    const fallback: SpeechSettings = { ...DEFAULT_SETTINGS.speech };
+    const fallback: SpeechSettings = {
+      ttsSpeed: DEFAULT_SETTINGS.speech.ttsSpeed,
+      stopWords: [...DEFAULT_SETTINGS.speech.stopWords],
+    };
     if (!row) return fallback;
     const parsed = this.parseSection(row, 'speech');
     if (parsed === undefined) return fallback;
     const section = (parsed ?? {}) as Partial<SpeechSettings>;
-    return { ttsSpeed: normalizeTtsSpeed(section.ttsSpeed, fallback.ttsSpeed) };
+    return {
+      ttsSpeed: normalizeTtsSpeed(section.ttsSpeed, fallback.ttsSpeed),
+      stopWords: normalizeStopWords(section.stopWords, fallback.stopWords),
+    };
   }
 
   /**

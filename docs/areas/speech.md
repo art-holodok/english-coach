@@ -238,10 +238,101 @@ TTS_CACHE_DIR=./data/tts
 повтор → `X-TTS-Cache: hit`; обратная транскрибация Groq
 (`whisper-large-v3-turbo`) совпадает с входным текстом.
 
+## Голосовой режим (12.3, D24)
+
+Полноэкранный голосовой диалог без ленты сообщений: `/voice/:id` (`pages/voice/[id].vue`,
+`layout: false`, вход — кнопка «Голосовой режим» в шапке `/chat/:id`, выход — крестик/`Esc`).
+Реплики сохраняются в то же занятие (`POST /api/sessions/:id/messages`, `kind=chat`), текст ответа
+на экран не выводится — только озвучка.
+
+### Цикл
+
+`idle → listening → transcribing → thinking → speaking → listening` (+ `error`), стейт-машина —
+`composables/useVoiceSession.ts`; запись/финальная транскрибация — `useSpeechRecorder` (12.1),
+озвучка — `useSpeechOutput` (12.2):
+
+1. Тап по кругу (`VoiceOrb.vue`, ≈45% меньшей стороны, max 320px, min 64px) — запись идёт до тапа
+   или стоп-слова (автостопа по тишине нет).
+2. Тап (или стоп-слово) → финальная транскрибация всей записи `POST /api/speech/transcriptions`.
+3. Непустой текст (стоп-фразы вырезаны) → **автоотправка** `POST /api/sessions/:id/messages`;
+   SSE (`start`/`delta`/`done`) собирается целиком, на экране не показывается.
+4. `POST /api/speech/tts` со скоростью `settings.speech.ttsSpeed` → `ended` аудио → автоматически
+   снова `listening` (новая запись без тапа).
+5. Тап во время `transcribing`/`thinking`/`speaking` — **barge-in**: обрыв запроса/SSE/аудио и
+   сразу новая запись.
+6. Пустой текст (или после вырезания стоп-фраз ничего не осталось) не отправляется: возврат в
+   «слушаю» с подсказкой «Не расслышал, попробуйте ещё раз».
+
+### Стоп-слова
+
+`settings.speech = { ttsSpeed, stopWords }` в `GET/PATCH /api/settings`. Дефолт:
+`stop, done, that's all, finished, стоп, готово, хватит, всё`; валидация: массив строк ≤20 фраз,
+каждая после обрезки пробелов ≤40 символов; пустой массив валиден («только ручной тап»);
+битое значение при чтении → дефолт (`apps/backend/src/speech/stop-words.validation.ts`, DTO
+`SpeechSettingsDto`). Панель «Настройки голоса» (`components/voice/VoiceSettingsPanel.vue`,
+`USlideover`) — textarea через запятую, доступна на экране до старта и во время диалога.
+
+Детекция — **probe-запись** параллельно основному `MediaRecorder` на том же потоке: сегменты
+~8 с (отдельный `MediaRecorder`; стоп сегмента → сразу старт следующего), каждый сегмент уходит в
+`POST /api/speech/transcriptions`. Если в тексте сегмента есть стоп-фраза (нормализация:
+регистр, `ё→е`, пунктуация/апострофы, строгие границы слов, ru/en, многословные фразы —
+`utils/speech.ts`: `findStopPhrase`/`hasStopPhrase`/`removeStopPhrases`), основная запись
+останавливается, а стоп-фразы вырезаются из финального текста перед отправкой.
+
+Лимиты Groq free — 10 RPM / 100 RPD / 30 мин в час / 2 ч в сутки: 8-секундные пробы дают
+≈7.5 запросов/мин и ~13 мин монолога в сутки на 100 запросах. При `429` на probe probe-запись
+отключается (деградация до ручного тапа), тост «Лимит распознавания, продолжу без стоп-слов»;
+основная запись продолжается.
+
+### Ошибки и деградация
+
+- Нет доступа к микрофону, браузер без `MediaRecorder`/`getUserMedia`, HTTP не localhost — русский
+  текст ошибки + «Повторить», состояние сбрасывается.
+- `429`/`502`/`503` финальной транскрибации, ошибка/обрыв SSE — статус «Ошибка», русский текст +
+  «Повторить».
+- `503` TTS — диалог продолжается без озвучки: статус/подсказка «Озвучка недоступна», синтез до
+  конца сессии не запрашивается, после ответа снова «слушаю». Прочие ошибки TTS — «Ошибка» +
+  «Повторить».
+- Круг не зависает: каждое состояние сбрасывается в `error` или следующий шаг; `dispose` на
+  уходе освобождает поток, таймеры probe, аудио и `AudioContext`.
+
+### Файлы и настройки
+
+| Файл | Роль |
+|---|---|
+| `apps/backend/src/speech/stop-words.validation.ts` | Чистые правила стоп-слов: дефолт, ≤20 фраз, ≤40 символов, нормализация; общие для DTO и unit |
+| `apps/backend/src/settings/dto/update-settings.dto.ts`, `settings.service.ts` | `speech.stopWords` в `GET/PATCH /api/settings` (частичный PATCH, чтение битого → дефолт) |
+| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, шапка с кнопкой «Голосовой режим» (12.3) |
+| `apps/frontend/app/pages/voice/[id].vue` | `/voice/:id`: полноэкранный экран режима: круг, статус `aria-live`, скорость, настройки, `Esc` |
+| `apps/frontend/app/components/voice/VoiceOrb.vue` | Круг-кнопка: состояния/анимации/`--orb-level`, `prefers-reduced-motion` + подписи |
+| `apps/frontend/app/components/voice/VoiceSettingsPanel.vue` | Панель «Настройки голоса» (стоп-слова через запятую) |
+| `apps/frontend/app/composables/useVoiceSession.ts` | Стейт-машина цикла, barge-in, probe-стоп-слова, SSE, деградация, `AnalyserNode`-уровень |
+| `apps/frontend/app/utils/speech.ts` | `VOICE_TEXTS`, `STOP_WORDS_DEFAULT`, `normalizeStopWords`, `findStopPhrase`/`removeStopPhrases` |
+| `apps/frontend/app/composables/useSpeechRecorder.ts`, `useSpeechOutput.ts` | 12.1/12.2: добавлены `stream` (поток для probe/амплитуды) и `audioElement` (амплитуда озвучки) |
+
+Экран описан в `DESIGN.md` §5 «Голосовой режим». Амплитуда круга: `AnalyserNode` на потоке
+микрофона (`listening`) и на проигрываемом аудио (`speaking`); при `prefers-reduced-motion: reduce`
+анимации выключаются, внутри круга остаются подписи состояний.
+
+### Тесты
+
+- **unit** `apps/frontend/tests/useVoiceSession.test.mjs` (полный цикл, barge-in в озвучке и
+  «думаю», пустой текст, ошибки микрофона/STT/SSE/TTS, probe-сегменты и стоп-слово, 429 →
+  деградация), `apps/frontend/tests/stopWords.test.mjs` (регистр/пунктуация/границы слов/ru/en/
+  многословные фразы/вырезание), `apps/backend/tests/stop-words-validation.test.mjs` (дефолт,
+  ≤20, ≤40, битые значения).
+- **UI e2e** `e2e/tests/voice-mode.spec.ts`: стабы `getUserMedia`/`MediaRecorder`/`AudioContext`/
+  `AnalyserNode`/`HTMLMediaElement.play/pause` через `addInitScript`, `page.route` на
+  `/api/speech/**` и SSE чата; вход из шапки → тап → запись → тап → автоотправка → озвучка →
+  снова «слушаю»; barge-in; отказ микрофона / браузер без API; стоп-слово останавливает запись и
+  вырезается из текста; `prefers-reduced-motion`; настройки стоп-слов и ползунок скорости.
+- **design-check** на `/voice/:id` (390/1440 × light/dark) — 0 ошибок консоли, axe
+  critical/serious 0, `overflowX 0`.
+
 ## Ограничения (осознанно вне рамок)
 
-Голосовой режим без текстового окна (12.3), смена голоса/несколько голосов,
-русский голос, SSML, стриминг аудио частями, озвучка карточек/словаря/читалки
-и упражнений, стоп-слова, хранение аудио и истории голосовых реплик,
-стриминговое/реалтайм-распознавание, оценка произношения. Автопереключателя
-языка нет: язык определяет модель; поле `language` в API оставлено на будущее.
+Смена голоса/несколько голосов, русский голос, SSML, стриминг аудио частями, озвучка
+карточек/словаря/читалки и упражнений, реалтайм-стриминг голоса (WebRTC/OpenAI Realtime),
+голосовые команды кроме стоп-слов, хранение аудио и истории голосовых реплик, оценка
+произношения. Автопереключателя языка нет: язык определяет модель; поле `language` в API
+оставлено на будущее.

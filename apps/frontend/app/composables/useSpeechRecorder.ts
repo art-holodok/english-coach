@@ -48,6 +48,12 @@ export function useSpeechRecorder(options: SpeechRecorderOptions = {}) {
   const seconds = ref(0);
   const error = ref<string | null>(null);
   const supported = ref(true);
+  /**
+   * Текущий поток микрофона (задача 12.3): голосовому режиму он нужен, чтобы
+   * повесить на него параллельную probe-запись стоп-слов и анализатор
+   * амплитуды. Освобождается там же, где и сам поток.
+   */
+  const activeStream = ref<MediaStream | null>(null);
 
   const fetchImpl: typeof fetch =
     options.fetchImpl ?? ((input, init) => fetch(input, init));
@@ -76,6 +82,7 @@ export function useSpeechRecorder(options: SpeechRecorderOptions = {}) {
   function releaseStream(): void {
     const current = stream;
     stream = null;
+    activeStream.value = null;
     current?.getTracks?.().forEach((track) => {
       try {
         track.stop();
@@ -159,6 +166,7 @@ export function useSpeechRecorder(options: SpeechRecorderOptions = {}) {
       }
 
       stream = media;
+      activeStream.value = media;
       const RecorderCtor = (window as any).MediaRecorder as typeof MediaRecorder;
       const mime = pickSpeechMime(
         typeof RecorderCtor.isTypeSupported === 'function'
@@ -297,6 +305,7 @@ export function useSpeechRecorder(options: SpeechRecorderOptions = {}) {
     seconds,
     error,
     supported,
+    stream: activeStream,
     isRecording,
     isBusy,
     canRetry,

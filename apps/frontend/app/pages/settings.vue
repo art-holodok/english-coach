@@ -80,9 +80,12 @@ const settings = computed<AppSettings>(() => {
       dailyIntensity: raw.planner?.dailyIntensity ?? fallback.planner.dailyIntensity,
       mix: { ...fallback.planner.mix, ...raw.planner?.mix },
     },
-    // Скорость озвучки (этап 12.2): битое/отсутствующее значение — дефолт 1.0.
+    // Голос (этапы 12.2/12.3): битое/отсутствующее значение — дефолт.
     speech: {
       ttsSpeed: raw.speech?.ttsSpeed ?? fallback.speech.ttsSpeed,
+      stopWords: Array.isArray(raw.speech?.stopWords)
+        ? raw.speech.stopWords
+        : fallback.speech.stopWords,
     },
   };
 });
