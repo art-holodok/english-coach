@@ -224,13 +224,14 @@ rsync -az --delete --exclude .git --exclude node_modules --exclude docker/env \
   --exclude docker/volumes --exclude logs --exclude screenshots --exclude test-results \
   --exclude playwright-report --exclude .nuxt --exclude 'apps/frontend/.nuxt' \
   --exclude 'apps/frontend/.output' --exclude 'apps/backend/dist' \
+  --exclude 'apps/backend/data' --exclude 'apps/backend/.env.local' \
   -e 'ssh -o BatchMode=yes' ./ tutor:/srv/tutor/
 ssh tutor 'cd /srv/tutor/docker && docker compose --env-file env -f compose.tutor.yml up -d --build'
 ```
 
 **Выкладка 2026-12-24** (этапы 6–9 целиком: сочинения, упражнения на чанках, план 8.1/8.2/8.3, чтение в плане, приоритеты навыков, бэкапы restic): миграции `AddExercises`, `AddPlanner`, `AddReadingEvents` накатились (всего 16, последняя `AddReadingEvents`), контейнеры `healthy`, `/healthz` = `ok`. Если сборка зависает с ошибкой buildkit `only one connection allowed` — помогает перезапуск команды с `setsid nohup docker compose --env-file env -f compose.tutor.yml up -d --build >/tmp/deploy-build.log 2>&1 &` (результат — в `/tmp/deploy-build.log`).
 
-Почему именно так: `--delete` синхронизирует удаления, поэтому исключения обязательны — `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать, они живут только на сервере; `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, они собираются в образе; `.git` не переносится сознательно — сервер только рантайм, история версий в репозитории разработчика.
+Почему именно так: `--delete` синхронизирует удаления, поэтому исключения обязательны — `docker/env` (секреты) и `docker/volumes` (данные SQLite, бэкапы) **нельзя** перетирать, они живут только на сервере; `node_modules`, `.nuxt`, `.output`, `dist`, логи, скриншоты и отчёты Playwright — артефакты сборки/прогонов, они собираются в образе; `apps/backend/data` (дев-БД, книги, загрузки) и `apps/backend/.env.local` (локальный ключ Groq) — только dev, на прод не едут (иначе `--delete` подменяет прод-каталог дев-данными); `.git` не переносится сознательно — сервер только рантайм, история версий в репозитории разработчика.
 
 **Правка только бэкенда** (срочный фикс шлюза и т.п.) — пересобирается один сервис, frontend и Caddy не трогаются (так выложен `bf95036` с отключением рассуждений моделей, 2026-12-11):
 
