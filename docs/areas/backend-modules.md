@@ -4,9 +4,25 @@
 Эндпоинты, guard'ы, seeding и env — **`backend-api-structure.md`**;
 семантика домена — `docs/areas/<area>.md` (например, ошибки — `errors.md`).
 
-**Оглавление** (читать по разделам: `grep -n '^## ' файл` → `sed -n 'A,Bp'`):
+**Оглавление** (модули: `grep -n '^### ' файл` → `sed -n 'A,Bp' файл`):
 
 - Структура модулей
+  - AuthModule
+  - UsersModule
+  - FilesModule
+  - BooksModule
+  - LexemesModule
+  - CardsModule
+  - SettingsModule
+  - ProfileModule / ChatModule
+  - ErrorsModule
+  - EssaysModule
+  - ExercisesModule
+  - TextbookModule
+  - ScenarioExercisesModule
+  - ThemeProfilesModule
+  - PlannerModule
+  - AppOpensModule
 
 ## Структура модулей
 

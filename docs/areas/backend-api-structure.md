@@ -1,10 +1,30 @@
 # Backend API Structure
 
-**Оглавление** (читать по разделам: `grep -n '^## ' файл` → `sed -n 'A,Bp'`):
+**Оглавление** (читать по разделам: `grep -n '^## ' файл`; внутри API Endpoints — `###` домены):
 
 - Описание
 - Ключевые файлы
 - API Endpoints
+  - Auth
+  - Users
+  - Health
+  - Version
+  - App Opens
+  - LLM
+  - Translation
+  - Books
+  - Lexemes
+  - Cards & Reviews
+  - Settings
+  - Chat & Profile
+  - Progress & Errors
+  - Essays
+  - Exercises
+  - Textbook Exercises
+  - Scenario Exercises
+  - Planner
+  - Theme Profiles
+  - Files
 - Структура модулей
 - Auth Guard
 - Seeding
