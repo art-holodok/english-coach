@@ -119,6 +119,13 @@ export interface VoiceSessionOptions {
   stopWords?: MaybeRefOrGetter<string[]>;
   /** Скорость озвучки (`settings.speech.ttsSpeed`). */
   ttsSpeed?: MaybeRefOrGetter<number>;
+  /**
+   * Отправка реплики механизмом страницы (вид «С чатом» на `/chat/:id`):
+   * возвращает текст нового ответа репетитора. Без неё сессия шлёт SSE сама.
+   */
+  sendMessage?: (content: string) => Promise<string>;
+  /** Прервать внешнюю отправку (barge-in, выход из режима). */
+  abortMessage?: () => void;
   /** Всплывающее уведомление (429 probe → тост на экране). */
   onNotice?: (message: string) => void;
 }
@@ -492,6 +499,11 @@ export function useVoiceSession(options: VoiceSessionOptions) {
         /* запрос уже завершён */
       }
     }
+    try {
+      options.abortMessage?.();
+    } catch {
+      /* внешняя отправка уже завершена */
+    }
   }
 
   function handleRecorderError(my: number, message: string): void {
@@ -743,11 +755,17 @@ export function useVoiceSession(options: VoiceSessionOptions) {
 
     let reply: string;
     try {
-      reply = await sendChat(my, cleaned);
+      reply = options.sendMessage ? await options.sendMessage(cleaned) : await sendChat(my, cleaned);
+      if (my !== turn) return;
     } catch (err: any) {
       if (my !== turn) return;
+      // Внешний `sendMessage` (режим «С чатом») отклоняет с обычным `Error` с
+      // русской причиной из ленты — её и показываем, а не общий «нет связи».
+      const own = typeof err?.message === 'string' ? err.message.trim() : '';
       const message =
-        err instanceof VoiceSessionError ? err.message : SPEECH_ERROR_TEXTS.network;
+        err instanceof VoiceSessionError
+          ? err.message
+          : own || SPEECH_ERROR_TEXTS.network;
       fail(message);
       return;
     }
@@ -853,6 +871,12 @@ export function useVoiceSession(options: VoiceSessionOptions) {
     error.value = null;
     hint.value = null;
     level.value = 0;
+    // Деградация (429 на probe) и «Озвучка недоступна» (503 TTS) — свойства
+    // голосового входа, а не страницы: выйдя из режима и войдя снова, цикл
+    // снова пробует стоп-слова и озвучку.
+    degraded.value = false;
+    ttsUnavailable.value = false;
+    notice.value = null;
   }
 
   if (getCurrentInstance()) {

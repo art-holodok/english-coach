@@ -65,9 +65,9 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   │   └── index.vue       # Словарь: счётчики, поиск/фильтры в URL, строки с деталью, форма, удаление
 │   │   ├── chat/
 │   │   │   ├── index.vue       # Занятия: список, «Новое занятие», пустое состояние, настройки профиля
-│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter, микрофон голосового ввода), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить», кнопка «Голосовой режим»
+│   │   │   └── [id].vue        # Занятие: лента, композер (Enter/Shift+Enter, микрофон голосового ввода), «Стоп», тумблер «Разбор», автоскролл, ошибка + «Повторить», меню «Голосовой режим» («С чатом» / «Без чата»), панель `VoiceChatPanel` вида «С чатом» вместо композера, кнопка-поповер скорости речи
 │   │   ├── voice/
-│   │   │   └── [id].vue        # Голосовой режим (12.3): полноэкранный экран (`layout: false`), круг `VoiceOrb`, статус `aria-live`, скорость и «Настройки голоса»
+│   │   │   └── [id].vue        # Голосовой режим «Без чата» (12.3): полноэкранный экран (`layout: false`), круг `VoiceOrb`, статус `aria-live`, скорость и «Настройки голоса»
 │   │   ├── essays/
 │   │   │   ├── index.vue       # Сочинения: список (тема, дата, статус, ошибки), пустое состояние, «Новое сочинение»
 │   │   │   └── [id].vue        # Сочинение: тема/подсказка/объём, автосохранение черновика, отправка, опрос разбора, удаление
@@ -99,7 +99,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── scenario/           # ScenarioCard (строка-ссылка сценария + удаление), ScenarioDraftPreview (черновик сценария: этапы, банк, пункты с эталонами бледным, чипы чанков с переводом), ScenarioChunkText (предложение с чанками-кнопками для шага `chunk_pick`, `aria-pressed`, тап/Enter)
 │   │   ├── dictionary/         # StatusBadge, LexemeRow, LexemeDetail, LexemeForm, FormDialog
 │   │   ├── chat/               # Message (+ кнопка SpeakButton 36×36 у ответа), Markdown (без v-html), TypingIndicator, Composer (+ микрофон), VoiceButton (36×36, состояния записи), SpeechToggle (переключатель «Озвучка» в шапке, 36×36, aria-pressed), SpeakButton (idle/loading/playing), ProfileForm, ProfilePanel, CoachingToggle, LexemeCandidates (+ обёртка LexemeExtractionDialog)
-│   │   ├── voice/              # VoiceOrb (круг-кнопка голосового режима: состояния, амплитуда, reduced-motion + подписи), VoiceSettingsPanel (стоп-слова через запятую → `settings.speech.stopWords`)
+│   │   ├── voice/              # VoiceOrb (круг-кнопка голосового режима: состояния, амплитуда, reduced-motion + подписи; `size="lg"` 45vmin / `size="sm"` 80px), VoiceChatPanel (панель вида «С чатом»: мини-круг, статус, «Настройки голоса», выход), VoiceSettingsPanel (стоп-слова через запятую → `settings.speech.stopWords`)
 │   │   ├── essays/             # Row (строка-ссылка), StatusBadge, TopicDialog (тема от репетитора или своя), TopicForm, ReviewBlock («тема · было → надо», feedback, failed), LexemeDialog (обёртка)
 │   │   ├── lexemes/            # ExtractionDialog — общий диалог предпросмотра лексики для занятия и сочинения (endpoint/title/source пропами)
 │   │   ├── settings/           # CardsLimit, ChatMode, SpeechSpeed (секция «Голос»: скорость озвучки), LlmModels, PasswordForm, AppearanceSummary — блоки экрана /settings
@@ -116,7 +116,7 @@ apps/frontend/                  # Nuxt 4: код приложения в app/, s
 │   │   ├── useChatStream.ts    # Стриминг ответа репетитора: fetch + ReadableStream + AbortController (SSE)
 │   │   ├── useSpeechRecorder.ts # Голосовой ввод (12.1, D24): getUserMedia + MediaRecorder, таймер, `POST /api/speech/transcriptions`, «Повторить» с сохранённым Blob; отдаёт `stream` для probe/амплитуды (12.3)
 │   │   ├── useSpeechOutput.ts  # Озвучка ответов (12.2, D24): `POST /api/speech/tts`, blob URL + Audio, idle/loading/playing, stop, одна озвучка за раз, переключатель в localStorage (`tts-enabled`), тихий onError; отдаёт `audioElement` для амплитуды (12.3)
-│   │   ├── useVoiceSession.ts  # Голосовой режим (12.3, D24): стейт-машина `idle`/`listening`/`transcribing`/`thinking`/`speaking`/`error`, barge-in, probe-стоп-слова (8 с, 429 → деградация), автоотправка SSE, автоозвучка и автозапись после `ended`, ошибки шагов, `AnalyserNode`-уровень
+│   │   ├── useVoiceSession.ts  # Голосовой режим (12.3, D24): стейт-машина `idle`/`listening`/`transcribing`/`thinking`/`speaking`/`error`, barge-in, probe-стоп-слова (8 с, 429 → деградация), автоотправка SSE (или `sendMessage`/`abortMessage` страницы для вида «С чатом»), автоозвучка и автозапись после `ended`, ошибки шагов, `AnalyserNode`-уровень
 │   │   ├── useActivityTime.ts  # Замер активного времени (этап 8.1): видимая вкладка, без простоя >60 с, флаш ≤ раз в 30 с и на уходе (`sendBeacon`), буфер 1800 с, офлайн — сброс; `POST /api/planner/time`; подключён на `/cards` (модуль `cards`, включая режим «Упражнения»), `/essays/:id`, `/chat/:id`, `/progress/drill/:topic` и `/reading/:id` (`reading`, этап 9); `/exercises`, `/exercises/new` и `/exercises/:id` время не пишут (на `/exercises/:id` замер пока НЕ подключён — 10.2b; минуты не считаются, баллы — только от попыток через `textbook_attempts`, 10.2a)
 │   │   ├── useThemeProfile.ts  # Профили вида: cookie `theme_profile` (id) + черновик `theme_draft`, CRUD `/api/theme-profiles`
 │   │   └── useThemeMode.ts     # Тема: cookie → isDark/toggle (совпадает на сервере и клиенте)

@@ -198,6 +198,8 @@ export const VOICE_TEXTS = {
   title: 'Голосовой режим',
   entry: 'Голосовой режим',
   exit: 'Выйти из голосового режима',
+  menuWithChat: 'С чатом',
+  menuWithoutChat: 'Без чата',
   idle: 'Нажмите, чтобы говорить',
   listening: 'Слушаю…',
   thinking: 'Думаю…',

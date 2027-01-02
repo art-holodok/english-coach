@@ -156,10 +156,12 @@ NO_PROXY=localhost,127.0.0.1,::1 npx playwright test --config=playwright.config.
 
 ### Настройки
 
-`settings.speech = { ttsSpeed: 1.0 }` — секция в `GET/PATCH /api/settings`
-(валидация 0.7..1.3/шаг 0.05, чтение битого значения → 1.0; отдельной миграции
-не нужно — JSON в `settings`). Одно значение на все устройства; уезжает в
-`POST /api/speech/tts`. Экран — `/settings` → «Голос» (`SpeechSpeed.vue`).
+`settings.speech = { ttsSpeed: 1.0, stopWords: [...] }` — секция в `GET/PATCH /api/settings`
+(`ttsSpeed`: 0.7..1.3/шаг 0.05, чтение битого значения → 1.0; `stopWords`: ≤20 фраз × ≤40
+символов, дефолт — 8 фраз, см. «Голосовой режим»; отдельной миграции не нужно — JSON в
+`settings`). Значения общие на все устройства; `ttsSpeed` уезжает в `POST /api/speech/tts`.
+Правятся на `/settings` → «Голос» (`SpeechSpeed.vue`), в чате — кнопкой текущей скорости в
+шапке `/chat/:id`, и на экранах голосового режима.
 
 ### Фронтенд: сценарий
 
@@ -240,10 +242,34 @@ TTS_CACHE_DIR=./data/tts
 
 ## Голосовой режим (12.3, D24)
 
-Полноэкранный голосовой диалог без ленты сообщений: `/voice/:id` (`pages/voice/[id].vue`,
-`layout: false`, вход — кнопка «Голосовой режим» в шапке `/chat/:id`, выход — крестик/`Esc`).
-Реплики сохраняются в то же занятие (`POST /api/sessions/:id/messages`, `kind=chat`), текст ответа
-на экран не выводится — только озвучка.
+Два вида одного hands-free цикла (решение владельца 2027-01-02), общий вход — кнопка
+«Голосовой режим» в шапке `/chat/:id`: открывает меню **«С чатом»** / **«Без чата»**. Реплики
+сохраняются в то же занятие (`POST /api/sessions/:id/messages`, `kind=chat`), настройки общие —
+`settings.speech.stopWords` и `settings.speech.ttsSpeed`.
+
+- **С чатом (стандартный)** — на `/chat/:id` без перехода: лента сообщений остаётся видимой,
+  вместо композера — голосовая панель `VoiceChatPanel` (мини-`VoiceOrb` 80px с той же анимацией
+  состояний, строка статуса `aria-live` с теми же текстами, «Настройки голоса», крестик выхода).
+  Распознанный текст (стоп-фразы вырезаны) **автоотправляется** обычным `POST
+  /api/sessions/:id/messages` и появляется в ленте сообщением ученика (видимая транскрибация);
+  ответ репетитора приходит тем же SSE-механизмом в ленту текстом и озвучивается; по окончании
+  аудио — снова «слушаю». Промежуточный текст во время записи не показывается. Выход — крестик
+  панели или `Esc`: сессия/озвучка останавливаются, возвращается обычный композер. Лента и SSE не
+  дублируются: `useVoiceSession` получает `sendMessage`/`abortMessage`, которые используют
+  `useChatStream` и `refresh()` страницы.
+- **Без чата** — существующий полноэкранный экран `/voice/:id` (`pages/voice/[id].vue`,
+  `layout: false`): большой круг, ленты нет, текст ответа только озвучивается; выход —
+  крестик/`Esc` → назад в `/chat/:id`.
+
+### Скорость речи в чате
+
+Рядом с переключателем «Озвучка» в шапке `/chat/:id` — компактная кнопка текущей скорости
+(подпись `1.00×`/`1.20×`, `aria-label="Скорость речи: 1.00×"`), видна всегда (нужна и ручной кнопке
+«Озвучить»). Клик открывает поповер: ползунок «Скорость речи» 0.7–1.3 (шаг 0.05), значение и
+подсказка диапазона. Изменение сразу применяется к следующей озвучке (ручная «Озвучить»,
+автоозвучка, голосовая сессия) и сохраняется с debounce 350 мс через `PATCH /api/settings
+{ speech: { ttsSpeed } }` в тот же `settings.speech.ttsSpeed`, что `/settings` и `/voice/:id`;
+ошибка сохранения — тихий русский тост.
 
 ### Цикл
 
@@ -251,8 +277,9 @@ TTS_CACHE_DIR=./data/tts
 `composables/useVoiceSession.ts`; запись/финальная транскрибация — `useSpeechRecorder` (12.1),
 озвучка — `useSpeechOutput` (12.2):
 
-1. Тап по кругу (`VoiceOrb.vue`, ≈45% меньшей стороны, max 320px, min 64px) — запись идёт до тапа
-   или стоп-слова (автостопа по тишине нет).
+1. Вход в режим (оба вида) сразу начинает слушать — «включаешь режим — тебя слушают»;
+   тап по кругу (`VoiceOrb.vue`, ≈45% меньшей стороны, max 320px, min 64px) останавливает
+   реплику (запись идёт до тапа или стоп-слова, автостопа по тишине нет).
 2. Тап (или стоп-слово) → финальная транскрибация всей записи `POST /api/speech/transcriptions`.
 3. Непустой текст (стоп-фразы вырезаны) → **автоотправка** `POST /api/sessions/:id/messages`;
    SSE (`start`/`delta`/`done`) собирается целиком, на экране не показывается.
@@ -282,7 +309,8 @@ TTS_CACHE_DIR=./data/tts
 Лимиты Groq free — 10 RPM / 100 RPD / 30 мин в час / 2 ч в сутки: 8-секундные пробы дают
 ≈7.5 запросов/мин и ~13 мин монолога в сутки на 100 запросах. При `429` на probe probe-запись
 отключается (деградация до ручного тапа), тост «Лимит распознавания, продолжу без стоп-слов»;
-основная запись продолжается.
+основная запись продолжается. Деградация и «Озвучка недоступна» живут в пределах голосового
+входа: выход из режима (`dispose`) и повторный вход снова пробуют стоп-слова и озвучку.
 
 ### Ошибки и деградация
 
@@ -302,11 +330,12 @@ TTS_CACHE_DIR=./data/tts
 |---|---|
 | `apps/backend/src/speech/stop-words.validation.ts` | Чистые правила стоп-слов: дефолт, ≤20 фраз, ≤40 символов, нормализация; общие для DTO и unit |
 | `apps/backend/src/settings/dto/update-settings.dto.ts`, `settings.service.ts` | `speech.stopWords` в `GET/PATCH /api/settings` (частичный PATCH, чтение битого → дефолт) |
-| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, шапка с кнопкой «Голосовой режим» (12.3) |
-| `apps/frontend/app/pages/voice/[id].vue` | `/voice/:id`: полноэкранный экран режима: круг, статус `aria-live`, скорость, настройки, `Esc` |
-| `apps/frontend/app/components/voice/VoiceOrb.vue` | Круг-кнопка: состояния/анимации/`--orb-level`, `prefers-reduced-motion` + подписи |
+| `apps/frontend/app/pages/chat/[id].vue` | `/chat/:id`: лента, композер, шапка с меню «Голосовой режим» («С чатом» / «Без чата»), inline-панель `VoiceChatPanel` вида «С чатом», кнопка-поповер скорости речи (12.3) |
+| `apps/frontend/app/pages/voice/[id].vue` | `/voice/:id` (вид «Без чата»): полноэкранный экран режима: круг, статус `aria-live`, скорость, настройки, `Esc` |
+| `apps/frontend/app/components/voice/VoiceChatPanel.vue` | Панель вида «С чатом» вместо композера: мини-круг, статус `aria-live`, «Настройки голоса», выход |
+| `apps/frontend/app/components/voice/VoiceOrb.vue` | Круг-кнопка: состояния/анимации/`--orb-level`, `prefers-reduced-motion` + подписи; `size="lg"` (45vmin ≤ 320px) и `size="sm"` (80px) |
 | `apps/frontend/app/components/voice/VoiceSettingsPanel.vue` | Панель «Настройки голоса» (стоп-слова через запятую) |
-| `apps/frontend/app/composables/useVoiceSession.ts` | Стейт-машина цикла, barge-in, probe-стоп-слова, SSE, деградация, `AnalyserNode`-уровень |
+| `apps/frontend/app/composables/useVoiceSession.ts` | Стейт-машина цикла, barge-in, probe-стоп-слова, SSE (или `sendMessage`/`abortMessage` страницы для «С чатом»), деградация, `AnalyserNode`-уровень |
 | `apps/frontend/app/utils/speech.ts` | `VOICE_TEXTS`, `STOP_WORDS_DEFAULT`, `normalizeStopWords`, `findStopPhrase`/`removeStopPhrases` |
 | `apps/frontend/app/composables/useSpeechRecorder.ts`, `useSpeechOutput.ts` | 12.1/12.2: добавлены `stream` (поток для probe/амплитуды) и `audioElement` (амплитуда озвучки) |
 
@@ -323,11 +352,14 @@ TTS_CACHE_DIR=./data/tts
   ≤20, ≤40, битые значения).
 - **UI e2e** `e2e/tests/voice-mode.spec.ts`: стабы `getUserMedia`/`MediaRecorder`/`AudioContext`/
   `AnalyserNode`/`HTMLMediaElement.play/pause` через `addInitScript`, `page.route` на
-  `/api/speech/**` и SSE чата; вход из шапки → тап → запись → тап → автоотправка → озвучка →
-  снова «слушаю»; barge-in; отказ микрофона / браузер без API; стоп-слово останавливает запись и
-  вырезается из текста; `prefers-reduced-motion`; настройки стоп-слов и ползунок скорости.
-- **design-check** на `/voice/:id` (390/1440 × light/dark) — 0 ошибок консоли, axe
-  critical/serious 0, `overflowX 0`.
+  `/api/speech/**` и SSE чата; меню → «Без чата» → экран, тап → запись → тап → автоотправка →
+  озвучка → снова «слушаю»; barge-in; отказ микрофона / браузер без API; стоп-слово
+  останавливает запись и вырезается из текста; `prefers-reduced-motion`; настройки стоп-слов и
+  ползунок скорости. `e2e/tests/chat-voice-mode.spec.ts` — вид «С чатом» (панель вместо
+  композера, лента видит распознанный текст и ответ, озвучка, `Esc`/крестик) и кнопка скорости
+  в шапке (`PATCH /api/settings` → `speed` в TTS, ошибка → тост).
+- **design-check** на `/voice/:id` и `/chat/:id` (390/1440 × light/dark) — 0 ошибок консоли,
+  axe critical/serious 0, `overflowX 0`.
 
 ## Ограничения (осознанно вне рамок)
 

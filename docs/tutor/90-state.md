@@ -1,11 +1,14 @@
 # 90 · Текущее состояние и следующий шаг
 
 > Обновлён: **2027-01-02** — **шаг 12.3 «Голосовой режим в чате» (D24) + шаг 12.2 «Озвучка ответов»; на прод не выложены**.
-> `/voice/:id` — полноэкранный голосовой диалог без ленты: круг `VoiceOrb` (idle/listening/thinking/
-> speaking/error + reduced-motion), статус `aria-live`, цикл hands-free (тап → запись → транскрибация →
+> Голосовой режим двух видов: меню «Голосовой режим» в шапке `/chat/:id` → **«С чатом»** (лента видна,
+> вместо композера панель `VoiceChatPanel`: мини-`VoiceOrb` 80px, статус `aria-live`, «Настройки голоса»,
+> крестик/`Esc`; распознанный текст автоотправляется и виден в ленте, ответ приходит текстом и озвучивается)
+> и **«Без чата»** — `/voice/:id` (большой круг, без ленты). Цикл hands-free (тап → запись → транскрибация →
 > автоотправка в занятие → озвучка → снова запись), barge-in, probe-стоп-слова (~8 с, 429 → деградация),
-> `settings.speech.stopWords` (≤20 фраз × ≤40 символов) и ползунок `ttsSpeed` на экране.
-> Тесты: unit `useVoiceSession`/`stopWords`/`stop-words-validation`, UI e2e `voice-mode.spec.ts`;
+> `settings.speech.stopWords` (≤20 фраз × ≤40 символов) и `ttsSpeed`; рядом с «Озвучкой» в шапке — кнопка
+> скорости (`1.00×`) с поповером-ползунком → `PATCH /api/settings`.
+> Тесты: unit `useVoiceSession`/`stopWords`/`stop-words-validation`, UI e2e `voice-mode.spec.ts` + `chat-voice-mode.spec.ts`;
 > `POST /api/speech/tts` синтезирует ответ в wav (кэш с `X-TTS-Cache`), в чате — переключатель «Озвучка» в шапке
 > (localStorage, автоозвучка после SSE), кнопка «Озвучить» 36×36 у ответа и «Стоп»/новое сообщение/уход глушат звук;
 > скорость 0.7–1.3 (шаг 0.05) — `/settings` → «Голос» (`settings.speech.ttsSpeed`); блок «Озвучка» на `/design`.
@@ -86,7 +89,7 @@
 | Этап 10 «Упражнения» — шаг 10.2: учебниковые упражнения (Мёрфи) (D32) | ✅ закрыт 2026-12-24: `/exercises` — библиотека (счётчики попыток, удаление), `/exercises/new` — вставка текста и разбор моделью с предпросмотром (typing при пустом банке, drag/тап при непустом), `/exercises/:id` — прохождение, разбор ошибок и итог; секция на `/design`; приёмка `design-tester` PASS (0 ошибок, axe 0 critical/serious, overflowX 0 на `/exercises`, `/exercises/new`, `/exercises/:id` bank/typing, `/design`; контраст алертов `variant="outline"` 5.07:1); e2e `textbook-exercises-ui` (9 кейсов), `exercises-ui` (8), `page-titles` +вложенные экраны, `waitForHydration` (`isHydrating === false`); полный прогон 232 passed / 0 failed / 5 skipped; выложено на прод 2026-12-24 (`AddTextbookExercises`) |
 | Этап 10 «Упражнения» — шаг 10.3: конструктор сценария (D32) | ✅ закрыт 2026-12-31: `ScenarioExercisesModule` (`propose` через LLM `scenario_build`, `chunk_grade`, идемпотентная попытка, деградация модели без 500), лексемы+карточки, `error_events`, темы в промпте репетитора, +3 балла в «План»; `/exercises/constructor`, `/exercises/scenario/:id`, секция «Сценарии» на `/exercises`, блок на `/design`; e2e 17 passed / 1 skipped, design-check 6/6 без проблем; **на прод не выложен** |
 | Этап 12 «Голос» — шаг 12.2: озвучка ответов локальным Piper (D24) | ✅ 2027-01-02: `POST /api/speech/tts` (JWT, `audio/wav`, кэш wav с `X-TTS-Cache`, Piper `--length-scale 1/speed`, 400/502/503, русские тексты), `settings.speech.ttsSpeed` (0.7..1.3, шаг 0.05, `/settings` → «Голос»); переключатель «Озвучка» в шапке `/chat/:id` (localStorage) + автоозвучка после SSE, кнопка «Озвучить» 36×36 у ответа, «Стоп»/новое сообщение/уход глушат, тихий тост при ошибке; блок «Озвучка» на `/design`; голос `en_US-ryan-high` + `piper-tts==1.9.3` в образе (`scripts/fetch-piper-voice.mjs`, `Dockerfile.backend`), `TTS_ENABLED=true` в `docker/env`. Тесты: e2e `tts` (заглушка `fake-piper.sh`) + `chat-tts`, unit `useSpeechOutput`/`tts-validation`; живьём на стенде: wav 174 КБ, 4.04 с, синтез 2.6 с, STT Groq совпал. **На прод не выложено** (нужна пересборка backend с piper-tts и голосом, миграций нет) |
-| Этап 12 «Голос» — шаг 12.3: голосовой режим в чате (D24) | ✅ 2027-01-02: `/voice/:id` (полноэкранный, `layout:false`; вход из шапки `/chat/:id`, выход крестик/`Esc`), `VoiceOrb` (≈45vmin ≤320px, role=button, состояния покой/слушаю/думаю/говорю/ошибка, амплитуда `AnalyserNode`, `prefers-reduced-motion` + подписи), `useVoiceSession` (цикл idle→listening→transcribing→thinking→speaking→listening, barge-in, пустой текст, ошибки шагов, 503 TTS → «Озвучка недоступна» без озвучки), probe-стоп-слова ~8 с, `settings.speech.stopWords` (дефолт 8 фраз, ≤20 × ≤40 символов) + панель «Настройки голоса» и ползунок `ttsSpeed`; реплики в то же занятие via SSE. Тесты: unit `useVoiceSession`/`stopWords`/`stop-words-validation`, UI e2e `voice-mode.spec.ts`; доки `DESIGN.md` §5, `areas/speech.md`, `areas/chat.md`, `frontend-structure.md`. **На прод не выложено** |
+| Этап 12 «Голос» — шаг 12.3: голосовой режим в чате (D24) | ✅ 2027-01-02: два вида по решению владельца — меню «Голосовой режим» в шапке `/chat/:id` → «С чатом» (лента видна, вместо композера `VoiceChatPanel`: мини-`VoiceOrb` 80px, статус `aria-live`, «Настройки голоса», крестик/`Esc`; распознанный текст автоотправляется через `useChatStream` и виден в ленте, ответ приходит текстом и озвучивается) и «Без чата» (`/voice/:id`, полноэкранный, `layout:false`, `VoiceOrb` ≤320px, `prefers-reduced-motion`); `useVoiceSession` (цикл idle→listening→transcribing→thinking→speaking→listening, barge-in, пустой текст, ошибки шагов, 503 TTS → «Озвучка недоступна» без озвучки; `sendMessage`/`abortMessage` для переиспользования ленты/SSE), probe-стоп-слова ~8 с, `settings.speech.stopWords` (дефолт 8 фраз, ≤20 × ≤40 символов), панель «Настройки голоса», ползунок `ttsSpeed` на `/voice/:id`; кнопка скорости в шапке `/chat/:id` (`1.00×`, поповер-ползунок 0.7–1.3/0.05 → `PATCH /api/settings { speech: { ttsSpeed } }`, ошибка → тост), применяется к ручной/авто/голосовой озвучке. Тесты: unit `useVoiceSession`/`stopWords`/`stop-words-validation`, UI e2e `voice-mode.spec.ts` + `chat-voice-mode.spec.ts`; доки `DESIGN.md` §5, `areas/speech.md`, `areas/chat.md`, `frontend-structure.md`. **На прод не выложено** |
 
 Кроме оболочки есть **восемь** рабочих разделов продукта — **«Чтение»** (`/reading`),
 **«Карточки»** (`/cards`), **«Упражнения»** (`/exercises`), **«Словарь»** (`/dictionary`),
@@ -155,8 +158,10 @@ a по действию — перевод предложения или абз�
 ## Следующий шаг
 
 1. **Этап 12, шаг 12.3 закрыт** (2027-01-02, D24): голосовой режим в чате —
-   `/voice/:id`, `VoiceOrb`, `useVoiceSession`, probe-стоп-слова и
-   `settings.speech.stopWords`; тесты `voice-mode.spec.ts` + unit. Детали —
+   два вида (меню в шапке: «С чатом» — inline-панель на `/chat/:id`, «Без чата» —
+   `/voice/:id`), `VoiceOrb`/`VoiceChatPanel`, `useVoiceSession`, probe-стоп-слова,
+   `settings.speech.stopWords` и кнопка-поповер скорости в шапке чата; тесты
+   `voice-mode.spec.ts` + `chat-voice-mode.spec.ts` и unit. Детали —
    `areas/speech.md` §«Голосовой режим». **На прод не выложено** (нужна
    выкладка фронтенда/бэкенда; миграций нет). Шаг 12.2 (Piper) тоже ждёт выкладки.
 2. **Дальше — пустая очередь Todo** (этап 12 закрыт: 12.1–12.3). Кандидат — этап 11

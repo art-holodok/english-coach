@@ -542,6 +542,11 @@ test('ошибка TTS 502: error + «Повторить»; 503: диалог б
     instances[2].emitText('Third');
     await waitFor(() => session.state.value === 'listening' && instances.length === 4);
     assert.equal(output.calls.length, speaksBefore, 'повторный TTS не запрашивается');
+
+    // Выход из режима сбрасывает «Озвучка недоступна»: повторный вход пробует TTS снова.
+    session.dispose();
+    assert.equal(session.ttsUnavailable.value, false);
+    assert.equal(session.degraded.value, false);
   } finally {
     session.dispose();
   }
@@ -650,6 +655,34 @@ test('429 на probe: тост «Лимит распознавания…», д�
     // Ручной тап по-прежнему завершает запись и отправляет реплику.
     await session.tap();
     assert.equal(instances[0].stopCalls, 1);
+  } finally {
+    session.dispose();
+  }
+});
+
+test('внешний sendMessage с обычным Error: русская причина показывается, а не общий «нет связи»', async () => {
+  const { factory, instances } = makeRecorderFactory({ behaviors: [{}] });
+  const output = makeOutput();
+  const session = useVoiceSession({
+    sessionId: 17,
+    fetchImpl: async () => {
+      throw new Error('неожиданный сетевой вызов');
+    },
+    recorderFactory: factory,
+    output,
+    stopWords: [],
+    sendMessage: async () => {
+      throw new Error('Репетитор не ответил');
+    },
+  });
+
+  try {
+    await session.tap();
+    await waitFor(() => instances.length === 1 && instances[0].state.value === 'recording');
+    await session.tap();
+    instances[0].emitText('Hello there');
+    await waitFor(() => session.state.value === 'error');
+    assert.equal(session.error.value, 'Репетитор не ответил');
   } finally {
     session.dispose();
   }

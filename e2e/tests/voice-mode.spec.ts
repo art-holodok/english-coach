@@ -15,8 +15,8 @@ import axios from 'axios';
 //     в `finally`), но UI ленты сообщений в голосовом режиме нет.
 //
 // Что проверяем:
-//   1. кнопка «Голосовой режим» в шапке `/chat/:id` → полноэкранный экран,
-//      круг-кнопка ≈45vmin (≤320px, ≥64px), статус `aria-live`; тап → запись →
+//   1. меню «Голосовой режим» в шапке `/chat/:id` → «Без чата» ведёт на
+//      полноэкранный экран, круг-кнопка ≈45vmin (≤320px, ≥64px), статус `aria-live`; тап → запись →
 //      тап → автоотправка → озвучка играет → по `ended` снова «слушаю»; `Esc`
 //      возвращает в занятие;
 //   2. barge-in во время озвучки: тап останавливает аудио и сразу начинает запись;
@@ -414,19 +414,25 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/chat/${sessionId}`);
       await waitForHydration(page);
 
-      // В шапке занятия есть кнопка входа в голосовой режим.
-      const entry = page.getByRole('link', { name: 'Голосовой режим' });
+      // В шапке занятия есть кнопка «Голосовой режим» — она открывает меню из
+      // двух видов; «Без чата» ведёт на полноэкранный экран `/voice/:id`.
+      const entry = page.getByRole('button', { name: 'Голосовой режим' });
       await expect(entry).toBeVisible();
       await entry.click();
+      await page.getByRole('menuitem', { name: 'Без чата' }).click();
       await page.waitForURL(new RegExp(`/voice/${sessionId}$`), { timeout: 15_000 });
       await waitForHydration(page);
 
-      const orbIdle = page.getByRole('button', { name: 'Нажмите, чтобы говорить' });
-      await expect(orbIdle).toBeVisible();
-      await expect(page.getByRole('status').filter({ hasText: 'Нажмите, чтобы говорить' })).toBeVisible();
+      // Вход в режим сразу начинает слушать (решение владельца: «включаешь
+      // режим — тебя слушают»): круг уже в записи, отдельный тап не нужен.
+      const orbListening = page.getByRole('button', {
+        name: 'Слушаю — нажмите, чтобы остановить',
+      });
+      await expect(orbListening).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('status').filter({ hasText: 'Слушаю…' })).toBeVisible();
 
       // Круг — кнопка ≈45% меньшей стороны, не меньше 64px и не больше 320px.
-      const orbBox = await orbIdle.boundingBox();
+      const orbBox = await orbListening.boundingBox();
       expect(orbBox, 'у круга есть размер').toBeTruthy();
       expect(Math.round(orbBox!.width)).toBe(Math.round(orbBox!.height));
       expect(orbBox!.width).toBeGreaterThanOrEqual(64);
@@ -438,13 +444,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       await expect(page.getByRole('button', { name: 'Настройки голоса' })).toBeVisible();
       await expect(page.getByRole('slider', { name: 'Скорость речи' })).toBeVisible();
 
-      // Тап → запись идёт, круг и статус говорят «слушаю».
-      await orbIdle.click();
-      const orbListening = page.getByRole('button', {
-        name: 'Слушаю — нажмите, чтобы остановить',
-      });
-      await expect(orbListening).toBeVisible();
-      await expect(page.getByRole('status').filter({ hasText: 'Слушаю…' })).toBeVisible();
+      // Запись уже идёт с входа в режим; круг и статус говорят «слушаю».
       await expect
         .poll(async () => page.evaluate(() => (window as any).__voice.started), { timeout: 10_000 })
         .toBeGreaterThanOrEqual(1);
@@ -509,7 +509,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);
 
-      await page.getByRole('button', { name: 'Нажмите, чтобы говорить' }).click();
+      // Вход в режим сразу начинает слушать — отдельного тапа не нужно.
       await expect
         .poll(async () => page.evaluate(() => (window as any).__voice.started), { timeout: 10_000 })
         .toBeGreaterThanOrEqual(1);
@@ -556,8 +556,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);
 
-      await page.getByRole('button', { name: 'Нажмите, чтобы говорить' }).click();
-
+      // Вход в режим сразу просит микрофон — отказ даёт состояние ошибки.
       await expect(page.getByRole('status').filter({ hasText: 'Ошибка' })).toBeVisible({
         timeout: 10_000,
       });
@@ -600,8 +599,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);
 
-      await page.getByRole('button', { name: 'Нажмите, чтобы говорить' }).click();
-
+      // Автостарт записи на входе упирается в отсутствие API — понятная ошибка.
       await expect(page.getByRole('status').filter({ hasText: 'Ошибка' })).toBeVisible({
         timeout: 10_000,
       });
@@ -638,7 +636,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);
 
-      await page.getByRole('button', { name: 'Нажмите, чтобы говорить' }).click();
+      // Запись стартует сама со входа в режим — тапа нет.
       await expect
         .poll(async () => page.evaluate(() => (window as any).__voice.started), { timeout: 10_000 })
         .toBeGreaterThanOrEqual(1);
@@ -687,23 +685,15 @@ uiDescribe('Голосовой режим (UI)', () => {
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);
 
-      // Покой: подпись внутри круга видна, анимации выключены.
-      await expect(page.getByText('Покой', { exact: true })).toBeVisible();
+      // Запись стартует сразу на входе в режим — подпись «Слушаю», анимаций нет.
+      await expect(page.getByText('Слушаю', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect
+        .poll(async () => page.evaluate(() => (window as any).__voice.started), { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(1);
       const haloAnimation = await page
         .locator('.orb-halo')
         .evaluate((el) => getComputedStyle(el).animationName);
       expect(haloAnimation).toBe('none');
-
-      // Слушаю: подпись меняется, анимации по-прежнему нет.
-      await page.getByRole('button', { name: 'Нажмите, чтобы говорить' }).click();
-      await expect(page.getByText('Слушаю', { exact: true })).toBeVisible();
-      await expect
-        .poll(async () => page.evaluate(() => (window as any).__voice.started), { timeout: 10_000 })
-        .toBeGreaterThanOrEqual(1);
-      const listeningAnimation = await page
-        .locator('.orb-halo')
-        .evaluate((el) => getComputedStyle(el).animationName);
-      expect(listeningAnimation).toBe('none');
 
       // Думаю: подпись «Думаю» статична (транскрибация придерживается до проверки).
       let releaseTranscription: (() => void) | null = null;
@@ -746,7 +736,7 @@ uiDescribe('Голосовой режим (UI)', () => {
       created.push(sessionId);
       await patchSpeech(token, { ttsSpeed: 1, stopWords: DEFAULT_STOP_WORDS });
 
-      await page.addInitScript(voiceInitScript, { mode: 'ok' });
+      await page.addInitScript(voiceInitScript, { mode: 'denied' });
       await loginInBrowser(page);
       await page.goto(`${BASE_URL}/voice/${sessionId}`);
       await waitForHydration(page);

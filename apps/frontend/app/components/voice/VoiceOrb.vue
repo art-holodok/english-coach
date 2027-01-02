@@ -28,8 +28,10 @@ const props = withDefaults(
     /** Уровень звука 0..1 (амплитуда микрофона/озвучки). */
     level?: number;
     disabled?: boolean;
+    /** `lg` — полноэкранный круг (45vmin ≤ 320px), `sm` — компактный для панели в чате (80px). */
+    size?: 'lg' | 'sm';
   }>(),
-  { state: 'idle', level: 0, disabled: false },
+  { state: 'idle', level: 0, disabled: false, size: 'lg' },
 );
 
 const emit = defineEmits<{ tap: [] }>();
@@ -65,18 +67,28 @@ const clampedLevel = computed(() => {
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, value));
 });
+
+const sizeClass = computed(() =>
+  props.size === 'sm'
+    ? 'size-20 max-h-20 max-w-20'
+    : 'w-[45vmin] max-h-[320px] max-w-[320px]',
+);
+const iconClass = computed(() => (props.size === 'sm' ? 'size-6' : 'size-8 sm:size-10'));
+const captionClass = computed(() => (props.size === 'sm' ? 'text-xs' : 'text-sm'));
 </script>
 
 <template>
   <button
     type="button"
-    class="voice-orb group relative flex aspect-square w-[45vmin] max-h-[320px] max-w-[320px] min-h-16 min-w-16 shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-default disabled:opacity-50"
-    :class="
+    class="voice-orb group relative flex aspect-square min-h-16 min-w-16 shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-default disabled:opacity-50"
+    :class="[
+      sizeClass,
       isError
         ? 'border-error bg-elevated text-error'
-        : 'border-primary bg-primary-soft text-primary'
-    "
+        : 'border-primary bg-primary-soft text-primary',
+    ]"
     :data-state="visualState"
+    :data-size="size"
     :aria-label="label"
     :disabled="disabled"
     :style="{ '--orb-level': String(clampedLevel) }"
@@ -96,12 +108,12 @@ const clampedLevel = computed(() => {
     >
       <UIcon
         :name="icon"
-        class="size-8 sm:size-10"
-        :class="visualState === 'thinking' ? 'motion-reduce:animate-none animate-spin' : ''"
+        :class="[iconClass, visualState === 'thinking' ? 'motion-reduce:animate-none animate-spin' : '']"
         aria-hidden="true"
       />
       <span
-        class="hidden px-2 text-sm font-medium text-highlighted motion-reduce:block"
+        class="hidden px-2 font-medium text-highlighted motion-reduce:block"
+        :class="captionClass"
       >
         {{ caption }}
       </span>

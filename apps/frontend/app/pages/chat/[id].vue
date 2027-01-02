@@ -5,6 +5,15 @@ import { useBranding } from '~/composables/useBranding';
 import { useChatStream } from '~/composables/useChatStream';
 import { TTS_SPEED_DEFAULT, normalizeTtsSpeed } from '~/utils/speech';
 import {
+  TTS_SPEED_MAX,
+  TTS_SPEED_MIN,
+  TTS_SPEED_STEP,
+  TTS_TEXTS,
+  VOICE_TEXTS,
+  formatTtsSpeed,
+  normalizeStopWords,
+} from '~/utils/speech';
+import {
   chatErrorTitle,
   emptySessionDetail,
   messagesCountLabel,
@@ -53,8 +62,13 @@ useActivityTime('chat');
  * остаётся на экране. Вызов до первых `await`: композабл вешает `onMounted`
  * (чтение переключателя из localStorage) и `onBeforeUnmount` (стоп).
  */
+/** Вид «С чатом» (12.3): на время сессии вместо композера — голосовая панель. */
+const voiceActive = ref(false);
+
 const speechOutput = useSpeechOutput({
   onError: (message) => {
+    // В голосовом режиме ошибку показывает статус/подсказка панели, не тост.
+    if (voiceActive.value) return;
     toast.add({
       title: message,
       icon: 'i-lucide-volume-x',
@@ -85,15 +99,39 @@ const { data, status, refresh, error: fetchError } = await useAsyncData<ChatSess
 
 const messages = computed(() => data.value?.messages ?? []);
 
-/** Скорость озвучки из общих настроек (`settings.speech.ttsSpeed`, дефолт 1.0). */
-const { data: voiceSettings } = await useAsyncData<{ speech?: { ttsSpeed?: number } }>(
+/**
+ * Голосовые настройки (`settings.speech`, задача 12.3): скорость озвучки
+ * (`ttsSpeed`) — общая с `/settings` и `/voice/:id`, стоп-слова — для панели
+ * «Настройки голоса». Скорость в шапке сохраняется частичным
+ * `PATCH /api/settings { speech: { ttsSpeed } }` с задержкой на конце движения
+ * ползунка; локальное значение применяется к следующей озвучке сразу.
+ */
+interface ChatSpeechSettings {
+  speech?: {
+    ttsSpeed?: number;
+    stopWords?: string[];
+  };
+}
+
+const { data: voiceSettings } = await useAsyncData<ChatSpeechSettings>(
   'chat-speech-settings',
-  () => api.request<{ speech?: { ttsSpeed?: number } }>('/settings'),
+  () => api.request<ChatSpeechSettings>('/settings'),
   { default: () => ({}) },
 );
-const ttsSpeed = computed(() =>
+const savedSpeed = computed(() =>
   normalizeTtsSpeed(voiceSettings.value?.speech?.ttsSpeed, TTS_SPEED_DEFAULT),
 );
+const stopWords = computed(() => normalizeStopWords(voiceSettings.value?.speech?.stopWords));
+/** Текущая скорость для озвучки (меняется сразу, сохраняется с задержкой). */
+const ttsSpeed = ref(savedSpeed.value);
+/** Таймер отложенного сохранения скорости (`PATCH /api/settings`). */
+let speedTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(savedSpeed, (value) => {
+  // Пока пользователь двигает ползунок, локальное значение не перетираем.
+  if (!speedTimer && ttsSpeed.value !== value) ttsSpeed.value = value;
+});
+
 /** Заголовок из события `start` — чтобы шапка обновилась, не дожидаясь перезагрузки. */
 const startedTitle = ref('');
 const sessionTitle = computed(() => startedTitle.value || data.value?.title || 'Занятие');
@@ -152,6 +190,17 @@ const { streaming, send, stop } = useChatStream({
       streamDraft.value = '';
     }
 
+    // Голосовой режим «С чатом» (12.3): отдаём ответ в цикл сессии (она его
+    // озвучит) или ошибку — как только лента перечитана с сервера.
+    if (voiceTurn) {
+      const voiceError = chatError.value?.message
+        ?? (streamStoppedByUser ? 'Ответ прерван' : undefined);
+      // Ошибку голосового хода показывает панель режима со своим «Повторить»
+      // (перезапуск записи), а не страничный алерт с текстовым повтором.
+      chatError.value = null;
+      settleVoiceTurn(voiceError);
+    }
+
     // Автоозвучка нового ответа (задача 12.2): только успешный ответ, не «Стоп»
     // и не ошибка; одновременно звучит максимум одна озвучка (композабл сам
     // останавливает прежнюю). Оборванный/пустой ответ не читаем.
@@ -177,6 +226,103 @@ const { streaming, send, stop } = useChatStream({
 const loadError = computed(() => {
   if (status.value !== 'error') return null;
   return (fetchError.value as any)?.data?.message || 'Не удалось загрузить занятие';
+});
+
+/* ───────────────────────── голосовой режим «С чатом» (12.3) ───────────────────────── */
+
+/**
+ * Вид «С чатом»: лента остаётся на экране, вместо композера — `VoiceChatPanel`;
+ * цикл — тот же `useVoiceSession`, но отправка/лента — механизмом страницы:
+ * `sendMessage` кладёт распознанный текст в ленту через обычный `useChatStream`
+ * (`send` + `refresh` в `onClose`), а готовый ответ возвращает сессии для
+ * озвучки. Так SSE и история не дублируются, а `pendingUser`/`streamDraft`/
+ * автоскролл работают как в обычном чате.
+ */
+interface PendingVoiceTurn {
+  resolve: (text: string) => void;
+  reject: (error: Error) => void;
+}
+
+/** Ожидающая отправка голосовой реплики через ленту (одна за раз). */
+let voiceTurn: PendingVoiceTurn | null = null;
+
+/** Завершить ожидание голосовой реплики ответом из ленты или ошибкой. */
+function settleVoiceTurn(errorMessage?: string): void {
+  const current = voiceTurn;
+  voiceTurn = null;
+  if (!current) return;
+  if (errorMessage !== undefined) {
+    current.reject(new Error(errorMessage));
+    return;
+  }
+  const lastAssistant = [...messages.value].reverse().find((item) => item.role === 'assistant');
+  if (!lastAssistant || !lastAssistant.content.trim()) {
+    current.reject(new Error('Репетитор не ответил'));
+    return;
+  }
+  current.resolve(lastAssistant.content);
+}
+
+/** Автоотправка распознанной реплики в ленту (как `submit`, но без поля ввода). */
+async function voiceSendMessage(content: string): Promise<string> {
+  if (streaming.value) throw new Error('Репетитор ещё отвечает');
+  // Прошлую реплику (если её ожидание так и не завершилось) отпускаем, чтобы
+  // поздний `onClose` не разбудил уже новую.
+  if (voiceTurn) {
+    const stale = voiceTurn;
+    voiceTurn = null;
+    stale.reject(new Error('Ответ прерван'));
+  }
+  return new Promise<string>((resolve, reject) => {
+    voiceTurn = { resolve, reject };
+    stopSpeech();
+    autoSpeakPending = false;
+    streamStoppedByUser = false;
+    chatError.value = null;
+    lastSent.value = content;
+    pendingUser.value = content;
+    pinned.value = true;
+    void nextTick().then(() => scrollToBottom(true));
+    void send(sessionId, content);
+  });
+}
+
+/** Barge-in/выход: оборвать внешнюю отправку (SSE закроется, onClose разбудит ожидание). */
+function abortVoiceMessage(): void {
+  if (!voiceTurn) return;
+  if (streaming.value) {
+    streamStoppedByUser = true;
+    stop();
+    return;
+  }
+  settleVoiceTurn('Ответ прерван');
+}
+
+const voiceSettingsOpen = ref(false);
+
+const {
+  state: voiceState,
+  error: voiceError,
+  hint: voiceHint,
+  level: voiceLevel,
+  statusText: voiceStatusText,
+  tap: voiceTap,
+  retry: voiceRetry,
+  dispose: disposeVoice,
+} = useVoiceSession({
+  sessionId,
+  stopWords,
+  ttsSpeed,
+  output: speechOutput,
+  sendMessage: voiceSendMessage,
+  abortMessage: abortVoiceMessage,
+  onNotice: (message) => {
+    toast.add({
+      title: message,
+      icon: 'i-lucide-circle-alert',
+      color: 'neutral',
+    });
+  },
 });
 
 /* ───────────────────────── автоскролл ───────────────────────── */
@@ -274,6 +420,130 @@ function openExtraction(): void {
   extractionOpen.value = true;
 }
 
+/* ───────────────────────── скорость речи в шапке (12.3) ───────────────────────── */
+
+/** Поповер компактной кнопки скорости рядом с «Озвучка». */
+const speedOpen = ref(false);
+let speedRequestId = 0;
+
+/** Локально применить скорость к источникам страницы (озвучка/сессия). */
+function applyLocalSpeed(speed: number): void {
+  const current = voiceSettings.value ?? {};
+  voiceSettings.value = {
+    ...current,
+    speech: {
+      ...(current.speech ?? {}),
+      ttsSpeed: speed,
+      stopWords: stopWords.value,
+    },
+  };
+}
+
+async function saveSpeed(speed: number): Promise<void> {
+  speedTimer = null;
+  const my = (speedRequestId += 1);
+  try {
+    const result = await api.request<ChatSpeechSettings>('/settings', {
+      method: 'PATCH',
+      body: { speech: { ttsSpeed: speed } },
+    });
+    if (my !== speedRequestId) return;
+    if (result?.speech) {
+      voiceSettings.value = result;
+      const next = normalizeTtsSpeed(result.speech.ttsSpeed, speed);
+      if (!speedTimer) ttsSpeed.value = next;
+    }
+  } catch (e: any) {
+    if (my !== speedRequestId) return;
+    toast.add({
+      title: e?.data?.message || VOICE_TEXTS.exitError,
+      icon: 'i-lucide-circle-alert',
+      color: 'neutral',
+    });
+  }
+}
+
+function onSpeedChange(value: number | number[] | undefined): void {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const next = normalizeTtsSpeed(Number(raw ?? TTS_SPEED_DEFAULT), TTS_SPEED_DEFAULT);
+  ttsSpeed.value = next;
+  applyLocalSpeed(next);
+  if (speedTimer) clearTimeout(speedTimer);
+  speedTimer = setTimeout(() => {
+    void saveSpeed(next);
+  }, 350);
+}
+
+/* ───────────────────────── вход/выход голосового режима (12.3) ───────────────────────── */
+
+/** Меню кнопки «Голосовой режим» в шапке: два вида — с чатом и без чата. */
+const voiceMenuItems = computed(() => [
+  [
+    {
+      label: VOICE_TEXTS.menuWithChat,
+      icon: 'i-lucide-message-square-text',
+      onSelect: () => enterVoiceMode(),
+    },
+    {
+      label: VOICE_TEXTS.menuWithoutChat,
+      icon: 'i-lucide-audio-lines',
+      onSelect: () => {
+        void openVoiceScreen();
+      },
+    },
+  ],
+]);
+
+function enterVoiceMode(): void {
+  if (voiceActive.value) return;
+  if (streaming.value) stopGeneration();
+  else stopSpeech();
+  voiceActive.value = true;
+  // Режим включается — и сразу слушает (решение владельца); тап по кругу
+  // остаётся для остановки реплики и barge-in.
+  void voiceTap();
+}
+
+function exitVoiceMode(): void {
+  if (!voiceActive.value) return;
+  voiceSettingsOpen.value = false;
+  disposeVoice();
+  if (streaming.value) stop();
+  settleVoiceTurn('Ответ прерван');
+  voiceActive.value = false;
+}
+
+/** «Без чата» — существующий полноэкранный экран `/voice/:id`. */
+async function openVoiceScreen(): Promise<void> {
+  exitVoiceMode();
+  await navigateTo(`/voice/${sessionId}`);
+}
+
+function onVoiceTap(): void {
+  void voiceTap();
+}
+
+function onVoiceRetry(): void {
+  void voiceRetry();
+}
+
+function onStopWordsSaved(saved: string[]): void {
+  const current = voiceSettings.value ?? {};
+  voiceSettings.value = {
+    ...current,
+    speech: {
+      ...(current.speech ?? {}),
+      ttsSpeed: savedSpeed.value,
+      stopWords: saved,
+    },
+  };
+  toast.add({
+    title: VOICE_TEXTS.saved,
+    icon: 'i-lucide-check',
+    color: 'neutral',
+  });
+}
+
 /* `Esc` — сначала закрыть настройки, потом остановить стрим. Своими силами нужно
    потому, что Nuxt UI на совпадении шортката делает `preventDefault()`, и слой
    reka-ui сам не закроется.
@@ -293,6 +563,16 @@ const pageShortcuts = computed<PageShortcuts>(() => {
   // Диалог лексики закрывает `Esc` сам (reka-ui): страница в это время молчит,
   // иначе первый `Esc` остановил бы ответ репетитора под открытым диалогом.
   if (extractionOpen.value) return shortcuts;
+  // Открытые панели (настройки голоса/профиля/скорость) закрывает reka-ui.
+  if (voiceActive.value) {
+    if (voiceSettingsOpen.value || speedOpen.value) return shortcuts;
+    shortcuts.escape = {
+      usingInput: true,
+      handler: () => exitVoiceMode(),
+    };
+    return shortcuts;
+  }
+  if (speedOpen.value) return shortcuts;
   if (!profileOpen.value && !streaming.value) return shortcuts;
 
   shortcuts.escape = {
@@ -316,7 +596,13 @@ defineShortcuts(pageShortcuts);
 // браузер обрывает сам.
 onUnmounted(() => {
   stop();
+  disposeVoice();
   disposeSpeech();
+  if (speedTimer) {
+    clearTimeout(speedTimer);
+    speedTimer = null;
+    void saveSpeed(ttsSpeed.value);
+  }
 });
 
 // Переход на другое занятие по тому же маршруту (`/chat/:id`) Nuxt делает без
@@ -324,6 +610,7 @@ onUnmounted(() => {
 // на чужой странице.
 onBeforeRouteUpdate((to, from) => {
   if (to.params.id !== from.params.id) {
+    exitVoiceMode();
     stop();
     disposeSpeech();
   }
@@ -352,20 +639,60 @@ onBeforeRouteUpdate((to, from) => {
       </template>
 
       <template #actions>
-        <!-- Голосовой режим (12.3): полноэкранный hands-free диалог по тому же занятию -->
-        <UButton
-          :to="`/voice/${sessionId}`"
-          color="neutral"
-          variant="outline"
-          size="lg"
-          icon="i-lucide-audio-lines"
-          aria-label="Голосовой режим"
+        <!-- Голосовой режим (12.3): меню из двух видов — «С чатом» (панель на этом экране) и «Без чата» (`/voice/:id`) -->
+        <UDropdownMenu
+          :items="voiceMenuItems"
+          :content="{ side: 'bottom', align: 'end' }"
+          :ui="{ item: 'min-h-9' }"
         >
-          <span class="hidden sm:inline">Голосовой режим</span>
-        </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="lg"
+            icon="i-lucide-audio-lines"
+            aria-label="Голосовой режим"
+          >
+            <span class="hidden sm:inline">Голосовой режим</span>
+          </UButton>
+        </UDropdownMenu>
 
         <!-- Озвучка (12.2): автопроигрывание новых ответов, localStorage устройства -->
         <ChatSpeechToggle :enabled="speechEnabled" @toggle="toggleSpeechEnabled" />
+
+        <!-- Скорость речи (12.3): всегда доступна — и для «Озвучить», и для автоозвучки/голосового режима -->
+        <UPopover v-model:open="speedOpen" :content="{ side: 'bottom', align: 'end' }">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="lg"
+            :aria-label="`${TTS_TEXTS.speedLabel}: ${formatTtsSpeed(ttsSpeed)}`"
+          >
+            <span class="tabular-nums">{{ formatTtsSpeed(ttsSpeed) }}</span>
+          </UButton>
+
+          <template #content>
+            <div class="w-72 space-y-3 p-4">
+              <div class="flex items-baseline justify-between gap-2">
+                <p class="text-sm text-highlighted">{{ TTS_TEXTS.speedLabel }}</p>
+                <span class="text-sm font-medium tabular-nums text-highlighted">
+                  {{ formatTtsSpeed(ttsSpeed) }}
+                </span>
+              </div>
+              <USlider
+                :model-value="ttsSpeed"
+                :min="TTS_SPEED_MIN"
+                :max="TTS_SPEED_MAX"
+                :step="TTS_SPEED_STEP"
+                :aria-label="TTS_TEXTS.speedLabel"
+                @update:model-value="onSpeedChange"
+              />
+              <p class="text-sm text-muted">
+                {{ TTS_SPEED_MIN }} — медленнее, {{ TTS_SPEED_MAX }} — быстрее; обычный темп —
+                {{ TTS_SPEED_DEFAULT.toFixed(1) }}.
+              </p>
+            </div>
+          </template>
+        </UPopover>
 
         <!-- Лексика из занятия: предпросмотр слов и чанков из диалога -->
         <UButton
@@ -497,8 +824,8 @@ onBeforeRouteUpdate((to, from) => {
       </template>
     </UAlert>
 
-    <!-- Композер: Enter — отправить, Shift+Enter — новая строка, «Стоп» во время стрима -->
-    <div class="shrink-0" :style="{ paddingBottom: 'env(safe-area-inset-bottom)' }">
+    <!-- Композер (обычный режим) или голосовая панель «С чатом» (12.3) -->
+    <div v-if="!voiceActive" class="shrink-0" :style="{ paddingBottom: 'env(safe-area-inset-bottom)' }">
       <ChatComposer
         v-model="draft"
         :streaming="streaming"
@@ -506,8 +833,26 @@ onBeforeRouteUpdate((to, from) => {
         @stop="stopGeneration"
       />
     </div>
+    <div v-else class="shrink-0" :style="{ paddingBottom: 'env(safe-area-inset-bottom)' }">
+      <VoiceChatPanel
+        :state="voiceState"
+        :level="voiceLevel"
+        :status-text="voiceStatusText"
+        :hint="voiceHint"
+        :error="voiceError"
+        @tap="onVoiceTap"
+        @retry="onVoiceRetry"
+        @settings="voiceSettingsOpen = true"
+        @exit="exitVoiceMode"
+      />
+    </div>
 
     <ChatProfilePanel v-model:open="profileOpen" />
     <ChatLexemeExtractionDialog v-model:open="extractionOpen" :session-id="sessionId" />
+    <VoiceSettingsPanel
+      v-model:open="voiceSettingsOpen"
+      :stop-words="stopWords"
+      @saved="onStopWordsSaved"
+    />
   </div>
 </template>

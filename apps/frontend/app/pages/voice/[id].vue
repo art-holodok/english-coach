@@ -214,6 +214,12 @@ const pageShortcuts = computed<PageShortcuts>((): PageShortcuts => {
 
 defineShortcuts(pageShortcuts);
 
+// Вход в режим сразу начинает слушать (решение владельца: «включаешь режим —
+// тебя слушают»); нет доступа к микрофону — остаётся состояние ошибки с «Повторить».
+onMounted(() => {
+  void tap();
+});
+
 onBeforeUnmount(() => {
   if (speedTimer) clearTimeout(speedTimer);
   dispose();
