@@ -1,12 +1,19 @@
 # 90 · Текущее состояние и следующий шаг
 
-> Обновлён: **2027-01-02** — **шаг 12.2 «Озвучка ответов» принят (D24, локальный Piper `en_US-ryan-high`); на прод не выложен**.
+> Обновлён: **2027-01-02** — **шаг 12.2 «Озвучка ответов» принят (D24, локальный Piper `en_US-ryan-high`) и выложен на прод**.
 > `POST /api/speech/tts` синтезирует ответ в wav (кэш с `X-TTS-Cache`), в чате — переключатель «Озвучка» в шапке
 > (localStorage, автоозвучка после SSE), кнопка «Озвучить» 36×36 у ответа и «Стоп»/новое сообщение/уход глушат звук;
 > скорость 0.7–1.3 (шаг 0.05) — `/settings` → «Голос» (`settings.speech.ttsSpeed`); блок «Озвучка» на `/design`.
-> Тесты: e2e `tts` (9 кейсов с заглушкой `fake-piper.sh`) и `chat-tts` (5 UI), unit `useSpeechOutput`/`tts-validation`;
-> `npm run typecheck` и `npm run build` зелёные; design-check `/chat/51` и `/settings` 8/8 без проблем.
-> Живой smoke: 200 `audio/wav` 178 220 байт (4.04 с), синтез 2.6 с, повтор `hit`, STT Groq совпал с текстом.
+> Тесты: e2e `tts` (11 кейсов с заглушкой `fake-piper.sh`) и `chat-tts` (5 UI), unit `useSpeechOutput`/`tts-validation`;
+> `npm run typecheck` и `npm run build` зелёные; design-check `/chat/:id` и `/settings` 8/8 без проблем.
+> Живой smoke на стенде: 200 `audio/wav` 22.05 кГц mono, 3.8 с, синтез 2.6 с, повтор `hit`; STT Groq совпал с текстом.
+> **Выложено на прод 2027-01-02** (коммит `c2a8c44`): образ backend пересобран с `piper-tts==1.9.3` и голосом
+> `en_US-ryan-high` (115 МБ, качается на сборке), в `docker/env` добавлен `TTS_ENABLED=true`; контейнеры healthy,
+> `/healthz` = `ok`, миграций 21, в логах `TTS: enabled=да, piper=python3 -m piper, model=/app/apps/backend/data/tts/
+> en_US-ryan-high.onnx, cache=/data/tts`, `excerpt=0`; живой синтез на проде 200 `audio/wav` 159 276 байт (3.61 с,
+> 22050 Гц mono, 2.6 с синтеза), повтор `X-TTS-Cache: hit` (в логе 1 мс), обратный STT Groq вернул текст фразы;
+> `ui:check:prod` exit 0, `design:check:prod` — 18 конфигураций, 0 critical/serious a11y, 0 ошибок консоли
+> (замечания только на `/design`: декоративные круги и витринные кнопки — штатно).
 > Детали — `areas/speech.md`; выкладка — пересборка backend (`piper-tts==1.9.3` + голос в образе) и `TTS_ENABLED=true` в `docker/env`.
 >
 > До этого, 2026-12-31 — **этап 10 закрыт: шаг 10.3 «Конструктор сценария» принят (D32); на прод не выложен**.
